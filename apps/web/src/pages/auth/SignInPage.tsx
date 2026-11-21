@@ -19,7 +19,7 @@ import { PasswordInput } from "../../components/password-input";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { GitHubButton } from "../../components/auth/GitHubButton";
 import { GoogleButton } from "../../components/auth/GoogleButton";
-import { signInWithEmail } from "../../lib/auth/email-auth.ts";
+import { signInWithEmail, type EmailSignInInput } from "../../lib/auth/email-auth.ts";
 import { ensureAccountProvisioned } from "../../lib/auth/provisioning.ts";
 import { formatAuthUserFacingError } from "../../lib/auth/auth-errors.ts";
 import { useAuthStore } from "../../lib/auth/auth-store";
@@ -57,7 +57,7 @@ export default function SignInPage() {
   async function onSubmit(values: SignInValues) {
     setError(null);
     try {
-      const { user } = await signInWithEmail(values);
+      const { user } = await signInWithEmail(values as EmailSignInInput);
       if (!user) throw new Error("Sign-in did not return an account.");
 
       // The workspace mapping refuses sessions without a profile, so make

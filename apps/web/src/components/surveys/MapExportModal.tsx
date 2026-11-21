@@ -508,7 +508,7 @@ export default function MapExportModal({
               <PlacementRow
                 label="Orientation"
                 value={orientation}
-                onChange={setOrientation}
+                onChange={(value) => setOrientation(value)}
                 options={[
                   ["landscape", "Landscape"],
                   ["portrait", "Portrait"],
@@ -517,7 +517,7 @@ export default function MapExportModal({
               <PlacementRow
                 label="Title panel"
                 value={panelSide}
-                onChange={setPanelSide}
+                onChange={(value) => setPanelSide(value)}
                 options={[
                   ["right", "Right"],
                   ["left", "Left"],
@@ -526,7 +526,7 @@ export default function MapExportModal({
               <PlacementRow
                 label="Sheet extent"
                 value={frame}
-                onChange={setFrame}
+                onChange={(value) => setFrame(value)}
                 options={[
                   ["view", "Map view"],
                   ["survey", "Survey area"],
@@ -580,7 +580,7 @@ export default function MapExportModal({
               <PlacementRow
                 label="Coordinates"
                 value={coordMode}
-                onChange={setCoordMode}
+                onChange={(value) => setCoordMode(value)}
                 options={[
                   ["utm", "UTM X/Y"],
                   ["degrees", "Degrees"],
@@ -631,7 +631,7 @@ export default function MapExportModal({
               <PlacementRow
                 label="North arrow"
                 value={northPlacement}
-                onChange={setNorthPlacement}
+                onChange={(value) => setNorthPlacement(value)}
                 options={[
                   ["panel", "Title panel"],
                   ["map", "On map"],
@@ -640,7 +640,7 @@ export default function MapExportModal({
               <PlacementRow
                 label="Scale bar"
                 value={scalePlacement}
-                onChange={setScalePlacement}
+                onChange={(value) => setScalePlacement(value)}
                 options={[
                   ["panel", "Title panel"],
                   ["map", "On map"],
@@ -669,7 +669,7 @@ export default function MapExportModal({
             <PlacementRow
               label="Format"
               value={format}
-              onChange={setFormat}
+              onChange={(value) => setFormat(value)}
               options={[
                 ["pdf", "PDF"],
                 ["png", "PNG"],

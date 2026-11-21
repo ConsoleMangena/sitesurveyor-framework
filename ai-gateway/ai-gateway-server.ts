@@ -184,7 +184,7 @@ const AI_CREDITS_OPERATION = "ai.chat";
 // re-used turn id carrying a new question must still be billed — so the ledger
 // key binds the turn id to the message it was issued for.
 async function turnOperationId(turnId: string, message: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(message));
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(new TextEncoder().encode(message)));
   const hex = Array.from(new Uint8Array(digest))
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("")

@@ -8,6 +8,7 @@ import {
   forget,
   loadMemory,
   remember,
+  type DbFetchOpts,
 } from "../../supabase/functions/_shared/memory.ts";
 
 interface MemoryRow {
@@ -21,11 +22,10 @@ function makeDb(initial: MemoryRow[] = []) {
   const rows: MemoryRow[] = initial.map((r) => ({ ...r }));
   return {
     rows,
-    async supabaseFetch(opts: {
-      method: string;
-      path: string;
-      body?: { value?: unknown; updated_at?: string; conversation_id?: string; key?: string };
-    }): Promise<{ ok: boolean; status: number; json: unknown; count: number | null }> {
+    async supabaseFetch(opts: DbFetchOpts): Promise<{ ok: boolean; status: number; json: unknown; count: number | null }> {
+      const body = opts.body as
+        | { value?: unknown; updated_at?: string; conversation_id?: string; key?: string }
+        | undefined;
       const q = (opts.path.split("?")[1] ?? "");
       const params = new URLSearchParams(q);
       const convFilter = params.get("conversation_id")?.replace("eq.", "");
@@ -45,22 +45,22 @@ function makeDb(initial: MemoryRow[] = []) {
             (!convFilter || r.conversation_id === convFilter) &&
             (!keyFilter || r.key === keyFilter)
           ) {
-            if (opts.body?.value !== undefined) r.value = opts.body.value;
-            if (opts.body?.updated_at) r.updated_at = opts.body.updated_at;
+            if (body?.value !== undefined) r.value = body.value;
+            if (body?.updated_at) r.updated_at = body.updated_at;
             changed += 1;
           }
         }
         return { ok: true, status: 200, json: [], count: changed };
       }
       if (opts.method === "POST") {
-        if (!opts.body?.conversation_id || !opts.body?.key) {
+        if (!body?.conversation_id || !body?.key) {
           return { ok: false, status: 400, json: { error: "missing" }, count: 0 };
         }
         rows.push({
-          conversation_id: opts.body.conversation_id,
-          key: opts.body.key,
-          value: opts.body.value ?? null,
-          updated_at: opts.body.updated_at ?? new Date().toISOString(),
+          conversation_id: body.conversation_id,
+          key: body.key,
+          value: body.value ?? null,
+          updated_at: body.updated_at ?? new Date().toISOString(),
         });
         return { ok: true, status: 201, json: [rows[rows.length - 1]], count: 1 };
       }

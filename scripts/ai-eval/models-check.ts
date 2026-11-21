@@ -126,7 +126,7 @@ check("score-zero-skills", scoreComplexity("hi", 0) === "simple");
 // hitting the network. Proves the hard allowlist is enforced at the agent
 // core (not just the serve paths).
 const { runAgent } = await import("../../supabase/functions/_shared/ai-agent.ts");
-async function firstEvent(model: string) {
+async function firstEvent(model: string | undefined) {
   const gen = runAgent({
     history: [],
     userMessage: "hi",

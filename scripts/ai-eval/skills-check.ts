@@ -7,7 +7,9 @@ import {
   formatSkillContext,
   promoteExample,
   parseExamples,
+  type Skill,
 } from "../../supabase/functions/_shared/skills.ts";
+import type { Db, DbFetchOpts } from "../../supabase/functions/_shared/memory.ts";
 import { seed } from "./fixtures.ts";
 
 const skills = (seed as unknown as { ai_skills: Record<string, unknown>[] }).ai_skills.map(
@@ -15,7 +17,7 @@ const skills = (seed as unknown as { ai_skills: Record<string, unknown>[] }).ai_
     ...s,
     examples: parseExamples(s.examples),
   }),
-);
+) as Skill[];
 
 let pass = 0;
 let fail = 0;
@@ -91,11 +93,8 @@ const rows: Record<string, { id: string; key: string; examples: unknown[] }> = {
 rows.c1 = { id: "c1", key: "close-overdue-invoices", examples: [] };
 const byKey = (k: string) => Object.values(rows).find((r) => r.key === k);
 const fakeDb = {
-  async supabaseFetch(opts: {
-    method: string;
-    path: string;
-    body?: { examples?: unknown[] };
-  }): Promise<{ ok: boolean; status: number; json: unknown[]; count: number }> {
+  async supabaseFetch(opts: DbFetchOpts): Promise<{ ok: boolean; status: number; json: unknown[]; count: number }> {
+    const body = opts.body as { examples?: unknown[] } | undefined;
     const q = (opts.path.split("?")[1] ?? "");
     const g = q.match(/(?:key|id)=eq\.([^&]+)/);
     if (!g) return { ok: true, status: 200, json: [], count: 0 };
@@ -109,14 +108,14 @@ const fakeDb = {
         count: row ? 1 : 0,
       };
     }
-    if (opts.method === "PATCH" && row && opts.body?.examples) {
-      row.examples = opts.body.examples;
+    if (opts.method === "PATCH" && row && body?.examples) {
+      row.examples = body.examples;
     }
     return { ok: true, status: 200, json: row ? [row] : [], count: row ? 1 : 0 };
   },
 };
-const dbOpts = { supabaseFetch: fakeDb.supabaseFetch.bind(fakeDb) } as {
-  supabaseFetch: typeof fakeDb.supabaseFetch;
+const dbOpts: { supabaseFetch: Db["supabaseFetch"] } = {
+  supabaseFetch: fakeDb.supabaseFetch.bind(fakeDb),
 };
 const dbCfg = { supabaseUrl: "https://x.invalid", serviceKey: "k" };
 await promoteExample(dbOpts, dbCfg, "close-overdue-invoices", {
