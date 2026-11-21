@@ -345,7 +345,7 @@ export async function verifyFullFileAnchor(
     throw new Error("This anchor has no stored manifest to verify against.");
   }
   const manifest = operation.manifest as unknown as FullFileManifest;
-  const wrapped = operation.encryption as WrappedAnchorKey | null;
+  const wrapped = operation.encryption as unknown as WrappedAnchorKey | null;
   const key = wrapped ? await unlockAnchorKey(anchoringPassphrase ?? "", wrapped) : null;
   const chunks: Blob[] = [];
   const errors: string[] = [];

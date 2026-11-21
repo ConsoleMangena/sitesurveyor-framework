@@ -102,7 +102,11 @@ export function RecentWorkspacesTable({ workspaces, ownerLabels }: RecentWorkspa
           <div className="flex items-center gap-2.5">
             <Checkbox
               aria-label="Select all"
-              checked={table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && "indeterminate")}
+              checked={table.getIsAllPageRowsSelected()
+                ? true
+                : table.getIsSomePageRowsSelected()
+                ? "indeterminate"
+                : false}
               onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
             />
             Workspace

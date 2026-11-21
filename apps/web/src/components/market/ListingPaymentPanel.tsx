@@ -176,7 +176,7 @@ function PaymentForm({
       signature,
       orderId: order.id,
       confirmed: verification.verified,
-      note: verification.verified ? null : verification.reason,
+      note: verification.verified ? null : (verification as { reason: string }).reason,
     });
     setBusy(false);
     onPaid?.(order.id);

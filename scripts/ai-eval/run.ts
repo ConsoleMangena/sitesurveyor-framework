@@ -119,7 +119,7 @@ async function main(): Promise<void> {
     }
 
     const logged = fixture.loggedRows;
-    const log = logged.length ? (logged[logged.length - 1] as RunLog) : null;
+    const log = logged.length ? (logged[logged.length - 1] as unknown as RunLog) : null;
     if (runError && log) {
       (log as { error?: string | null }).error = runError;
       (log as { outcome?: string }).outcome = "error";
