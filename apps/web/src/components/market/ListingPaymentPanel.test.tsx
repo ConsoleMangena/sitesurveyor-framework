@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ChangeEvent } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const maybeSingle = vi.hoisted(() => vi.fn());
@@ -39,37 +38,35 @@ vi.mock("../../lib/repositories/marketplaceOrders.ts", () => ({
   resolveListingPayout,
   verifyMarketPayment,
 }));
-vi.mock("../SelectDropdown.tsx", () => ({
-  default: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
-    <select
-      aria-label="Token"
-      value={value}
-      onChange={(event: ChangeEvent<HTMLSelectElement>) => onChange(event.target.value)}
-    >
-      <option value="USDC">USDC</option>
-      <option value="SOL">SOL</option>
-    </select>
-  ),
-}));
-
 import { ListingPaymentPanel } from "./ListingPaymentPanel";
 
 const listing = {
   id: "L1",
   name: "Trimble S9 Total Station",
   price: 250,
-  currency: "USD",
+  currency: "USDC",
   listingType: "hire",
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   resolveListingPayout.mockResolvedValue({
-    workspaceId: "ws-seller",
     walletAddress: "So11111111111111111111111111111111111111112",
   });
-  sendTokens.mockResolvedValue({ signature: "5sig" });
-  createMarketplaceOrder.mockResolvedValue({ id: "order-123456789" });
+  wallet.connect.mockResolvedValue(wallet.address);
+  sendTokens.mockResolvedValue({ signature: "5sig", walletAddress: wallet.address });
+  createMarketplaceOrder.mockResolvedValue({
+    id: "order-123456789",
+    amount: 250,
+    currency: "USDC",
+    metadata: {
+      listing_currency: "USDC",
+      listing_price: 250,
+      token: "USDC",
+      seller_wallet_address: "So11111111111111111111111111111111111111112",
+      payer_wallet_address: wallet.address,
+    },
+  });
   attachPaymentSignature.mockResolvedValue(undefined);
   cancelPendingOrder.mockResolvedValue(undefined);
   verifyMarketPayment.mockResolvedValue({ verified: true, status: "completed" });
@@ -83,11 +80,30 @@ describe("ListingPaymentPanel", () => {
     const code = await screen.findByText("So11111111111111111111111111111111111111112");
     expect(code).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pay 250 USDC/ })).toBeEnabled();
+    expect(screen.queryByRole("combobox", { name: "Token" })).not.toBeInTheDocument();
+    expect(sendTokens).not.toHaveBeenCalled();
+  });
+
+  it("derives the payment token from a SOL listing", async () => {
+    render(<ListingPaymentPanel listing={{ ...listing, currency: "SOL" }} buyerWorkspaceId="ws-buyer" />);
+
+    const button = await screen.findByRole("button", { name: /Pay 250 SOL/ });
+    expect(button).toBeEnabled();
+    expect(screen.queryByRole("combobox", { name: "Token" })).not.toBeInTheDocument();
+  });
+
+  it("blocks unsupported listing currencies before creating an order", async () => {
+    render(<ListingPaymentPanel listing={{ ...listing, currency: "USD" }} buyerWorkspaceId="ws-buyer" />);
+
+    expect(screen.getByRole("button", { name: "Checkout unavailable" })).toBeDisabled();
+    expect(screen.getByText(/not priced in SOL or USDC/)).toBeInTheDocument();
+    expect(resolveListingPayout).not.toHaveBeenCalled();
+    expect(createMarketplaceOrder).not.toHaveBeenCalled();
     expect(sendTokens).not.toHaveBeenCalled();
   });
 
   it("blocks payment when the seller has no wallet", async () => {
-    resolveListingPayout.mockResolvedValue({ workspaceId: "ws-seller", walletAddress: null });
+    resolveListingPayout.mockResolvedValue({ walletAddress: null });
     render(<ListingPaymentPanel listing={listing} buyerWorkspaceId="ws-buyer" />);
 
     await screen.findByText("The seller has not added a Solana wallet to this listing.");
@@ -104,7 +120,6 @@ describe("ListingPaymentPanel", () => {
 
   it("rejects a malformed seller address instead of attempting a transfer", async () => {
     resolveListingPayout.mockResolvedValue({
-      workspaceId: "ws-seller",
       walletAddress: "definitely-not-a-key",
     });
     render(<ListingPaymentPanel listing={listing} buyerWorkspaceId="ws-buyer" />);
@@ -123,20 +138,19 @@ describe("ListingPaymentPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Pay 250 USDC/ }));
 
     await screen.findByText("Payment confirmed on chain.");
-    expect(createMarketplaceOrder).toHaveBeenCalledWith(
-      expect.objectContaining({
-        listing_id: "L1",
-        listing_workspace_id: "ws-seller",
-        buyer_workspace_id: "ws-buyer",
-        amount: 250,
-        currency: "USDC",
-        provider: "solana",
-        payment_status: "pending",
-      }),
+    expect(wallet.connect).toHaveBeenCalledBefore(createMarketplaceOrder);
+    expect(createMarketplaceOrder).toHaveBeenCalledWith({
+      listingId: "L1",
+      buyerWorkspaceId: "ws-buyer",
+      currency: "USDC",
+      payerWalletAddress: wallet.address,
+    });
+    // Seller, amount, status and destination are not supplied by the browser.
+    expect(createMarketplaceOrder.mock.invocationCallOrder[0]).toBeLessThan(
+      sendTokens.mock.invocationCallOrder[0],
     );
-    // The claim is never written by the browser.
-    expect(createMarketplaceOrder.mock.calls[0][0].payment_status).not.toBe("completed");
-    expect(createMarketplaceOrder.mock.calls[0][0].external_payment_ref).toBeUndefined();
+    expect(createMarketplaceOrder.mock.calls[0][0]).not.toHaveProperty("listing_workspace_id");
+    expect(createMarketplaceOrder.mock.calls[0][0]).not.toHaveProperty("metadata");
 
     expect(sendTokens).toHaveBeenCalledWith({
       token: "USDC",
@@ -151,12 +165,31 @@ describe("ListingPaymentPanel", () => {
     ).toHaveAttribute("href", expect.stringContaining("/tx/5sig"));
   });
 
+  it("cancels an order whose returned denomination or amount differs from the listing", async () => {
+    createMarketplaceOrder.mockResolvedValue({
+      id: "order-123456789",
+      amount: 1,
+      currency: "SOL",
+      metadata: {
+        seller_wallet_address: "So11111111111111111111111111111111111111112",
+      },
+    });
+    render(<ListingPaymentPanel listing={listing} buyerWorkspaceId="ws-buyer" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Pay 250 USDC/ }));
+
+    await screen.findByText(/no valid Solana payment intent/);
+    expect(cancelPendingOrder).toHaveBeenCalledWith("order-123456789");
+    expect(sendTokens).not.toHaveBeenCalled();
+  });
+
   it("keeps the payment honest when the verifier has not confirmed it yet", async () => {
+    const onPaid = vi.fn();
     verifyMarketPayment.mockResolvedValue({
       verified: false,
       reason: "The transaction is not confirmed yet. Try again shortly.",
     });
-    render(<ListingPaymentPanel listing={listing} buyerWorkspaceId="ws-buyer" />);
+    render(<ListingPaymentPanel listing={listing} buyerWorkspaceId="ws-buyer" onPaid={onPaid} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Pay 250 USDC/ }));
 
@@ -165,6 +198,7 @@ describe("ListingPaymentPanel", () => {
       screen.getByText("The transaction is not confirmed yet. Try again shortly."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Payment confirmed on chain.")).toBeNull();
+    expect(onPaid).not.toHaveBeenCalled();
   });
 
   it("cancels the pending order when the wallet declines, and never sends", async () => {

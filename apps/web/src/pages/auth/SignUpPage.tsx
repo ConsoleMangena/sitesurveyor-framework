@@ -164,7 +164,7 @@ export default function SignUpPage() {
         </p>
       }
     >
-      <div className="auth-content">
+      <div className="auth-content gap-3 sm:gap-4">
         {error ? (
           <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
             {error}
@@ -174,21 +174,21 @@ export default function SignUpPage() {
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(onSubmit)}
-            className="space-y-4"
+            className="grid grid-cols-1 gap-x-3 gap-y-4 min-[380px]:grid-cols-2 sm:gap-x-4"
             noValidate
           >
             <FormField
               control={form.control}
               name="accountType"
               render={({ field }) => (
-                <FormItem className="space-y-2">
+                <FormItem className="col-span-2 space-y-2">
                   <FormLabel>Account scope</FormLabel>
                   <FormControl>
                     <RadioGroup
                       value={field.value}
                       onValueChange={field.onChange}
                       disabled={submitting}
-                      className="auth-choice-set"
+                      className="auth-choice-set grid-cols-1 min-[380px]:grid-cols-2"
                     >
                       <LabelCard
                         id="signup-scope-personal"
@@ -310,7 +310,7 @@ export default function SignUpPage() {
               )}
             />
 
-            <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+            <Button type="submit" size="lg" className="col-span-2 w-full" disabled={submitting}>
               {submitting ? (
                 <>
                   <Loader2 className="animate-spin" aria-hidden="true" />

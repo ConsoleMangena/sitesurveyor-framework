@@ -36,12 +36,12 @@ export function ThemeToggle() {
       type="button"
       variant="ghost"
       size="icon"
-      className="size-8 rounded-full shrink-0"
+      className="size-8 rounded-full shrink-0 coarse:size-11"
       onClick={toggle}
       title={isDark ? "Switch to light theme" : "Switch to dark theme"}
       aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
     >
-      {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      {isDark ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
     </Button>
   );
 }

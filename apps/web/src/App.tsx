@@ -225,7 +225,7 @@ export default function App() {
         setUser(mappedUser);
         setPendingOnboarding(false);
       } else {
-        const cached = loadCachedUser();
+        const cached = !isOnline() ? loadCachedUser() : null;
         if (cached && cached.id === session.user.id) {
           setUser(cached);
           setPendingOnboarding(false);
@@ -273,6 +273,9 @@ export default function App() {
           return;
         }
         clearCachedUser();
+        setUser(null);
+        setLoading(false);
+        setAuthLoading(false);
         setSessionExpired(true);
         setPendingOnboarding(false);
         return;
@@ -292,7 +295,7 @@ export default function App() {
       isMounted = false;
       subscription.unsubscribe();
     };
-  }, [syncUser, setSessionExpired, setAuthLoading, setPendingOnboarding]);
+  }, [syncUser, setSessionExpired, setAuthLoading, setPendingOnboarding, setLoading, setUser]);
 
   if (isLoading) {
     return <SplashScreen hold />;

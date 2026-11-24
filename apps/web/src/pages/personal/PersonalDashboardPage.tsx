@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import {
   Briefcase,
@@ -11,6 +11,8 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import ErrorNotice from "@/components/errors/ErrorNotice";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   DashboardHeader,
   DashboardShell,
@@ -55,6 +57,38 @@ function getFirstName(name?: string): string {
   return firstName || "there";
 }
 
+type Domain = "projects" | "invoices" | "quotes" | "calibrations" | "schedule" | "assets";
+type DomainStatus = "loading" | "loaded" | "error";
+
+const DOMAIN_LABELS: Record<Domain, string> = {
+  projects: "projects",
+  invoices: "invoices",
+  quotes: "quotes",
+  calibrations: "calibrations",
+  schedule: "today's schedule",
+  assets: "equipment",
+};
+
+function DomainError({ domain, message, onRetry }: { domain: Domain; message: string; onRetry: () => void }) {
+  return (
+    <ErrorNotice
+      title={`Unable to load ${DOMAIN_LABELS[domain]}`}
+      action={<Button type="button" variant="outline" size="sm" onClick={onRetry} aria-label={`Retry ${DOMAIN_LABELS[domain]}`}>Retry</Button>}
+    >
+      {message}
+    </ErrorNotice>
+  );
+}
+
+function KpiError({ domain, onRetry }: { domain: Domain; onRetry: () => void }) {
+  return (
+    <span className="mt-1 flex items-center justify-between gap-1">
+      <span className="truncate text-[11px] text-destructive">Unavailable</span>
+      <Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-[11px]" onClick={onRetry} aria-label={`Retry ${DOMAIN_LABELS[domain]}`}>Retry</Button>
+    </span>
+  );
+}
+
 type AssetTone = "success" | "warning" | "info" | "muted";
 
 const ASSET_TONE_BADGE: Record<AssetTone, string> = {
@@ -82,7 +116,17 @@ export default function PersonalDashboardPage({
   workspaceId,
   onNavigate,
 }: PersonalDashboardPageProps) {
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [domains, setDomains] = useState<Record<Domain, DomainStatus>>({
+    projects: "loading",
+    invoices: "loading",
+    quotes: "loading",
+    calibrations: "loading",
+    schedule: "loading",
+    assets: "loading",
+  });
+  const [domainErrors, setDomainErrors] = useState<Partial<Record<Domain, string>>>({});
+  const requestRef = useRef(0);
   const [projects, setProjects] = useState<ProjectWithOrg[]>([]);
   const [invoices, setInvoices] = useState<InvoiceWithDetails[]>([]);
   const [quotes, setQuotes] = useState<{ status: string }[]>([]);
@@ -93,56 +137,66 @@ export default function PersonalDashboardPage({
     { name: string; status: string; tone: AssetTone }[]
   >([]);
 
-  useEffect(() => {
-    if (!workspaceId) return;
+  const loadDomain = useCallback(async (domain: Domain, loader: () => Promise<void>) => {
+    const request = requestRef.current;
+    setDomains((current) => ({ ...current, [domain]: "loading" }));
+    try {
+      await loader();
+      if (request !== requestRef.current) return;
+      setDomains((current) => ({ ...current, [domain]: "loaded" }));
+      setDomainErrors((current) => ({ ...current, [domain]: undefined }));
+    } catch (error: unknown) {
+      if (request !== requestRef.current) return;
+      setDomains((current) => ({ ...current, [domain]: "error" }));
+      setDomainErrors((current) => ({ ...current, [domain]: error instanceof Error ? error.message : "Please try again." }));
+    }
+  }, []);
 
-    Promise.all([
-      listProjects(workspaceId).catch(() => []),
-      listInvoices(workspaceId).catch(() => []),
-      listCalibrations(workspaceId).catch(() => []),
-      listJobEvents(workspaceId).catch(() => []),
-      listAssets(workspaceId).catch(() => []),
-      listQuotes(workspaceId).catch(() => []),
-    ])
-      .then(([p, i, calibrations, events, assets, q]) => {
-        setProjects(p);
-        setInvoices(i);
-        setQuotes(q);
-        const upcomingCalibrations = calibrations
-          .filter((item) => item.next_calibration_date)
-          .sort((a, b) =>
-            (a.next_calibration_date ?? "").localeCompare(b.next_calibration_date ?? ""),
-          );
-        if (upcomingCalibrations.length > 0) {
-          const nextDate = new Date(upcomingCalibrations[0].next_calibration_date!);
-          const dayDiff = Math.max(
-            0,
-            Math.ceil((nextDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)),
-          );
-          setNextCalibrationDays(dayDiff);
-          setNextCalibrationDate(
-            nextDate.toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }),
-          );
-        } else {
+  const retryDomain = useCallback((domain: Domain) => {
+    const loaders: Record<Domain, () => Promise<void>> = {
+      projects: async () => setProjects(await listProjects(workspaceId)),
+      invoices: async () => setInvoices(await listInvoices(workspaceId)),
+      quotes: async () => setQuotes(await listQuotes(workspaceId)),
+      calibrations: async () => {
+        const calibrations = await listCalibrations(workspaceId);
+        const upcoming = calibrations.filter((item) => item.next_calibration_date).sort((a, b) => (a.next_calibration_date ?? "").localeCompare(b.next_calibration_date ?? ""));
+        if (upcoming.length === 0) {
           setNextCalibrationDays(null);
           setNextCalibrationDate(null);
+          return;
         }
+        const nextDate = new Date(upcoming[0].next_calibration_date!);
+        setNextCalibrationDays(Math.max(0, Math.ceil((nextDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24))));
+        setNextCalibrationDate(nextDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }));
+      },
+      schedule: async () => setJobEvents(await listJobEvents(workspaceId)),
+      assets: async () => setAssetSnapshot((await listAssets(workspaceId)).slice(0, 5).map((asset) => {
+        const { label, tone } = assetStatus(asset.status);
+        return { name: asset.name, status: label, tone };
+      })),
+    };
+    void loadDomain(domain, loaders[domain]);
+  }, [loadDomain, workspaceId]);
 
-        setJobEvents(events);
-
-        setAssetSnapshot(
-          assets.slice(0, 5).map((asset) => {
-            const { label, tone } = assetStatus(asset.status);
-            return { name: asset.name, status: label, tone };
-          }),
-        );
-      })
-      .finally(() => setLoading(false));
-  }, [workspaceId]);
+  useEffect(() => {
+    if (!workspaceId) return;
+    const request = ++requestRef.current;
+    setProjects([]);
+    setInvoices([]);
+    setQuotes([]);
+    setNextCalibrationDays(null);
+    setNextCalibrationDate(null);
+    setJobEvents([]);
+    setAssetSnapshot([]);
+    const domains: Domain[] = ["projects", "invoices", "quotes", "calibrations", "schedule", "assets"];
+    void Promise.all(domains.map((domain) => retryDomain(domain)))
+      .finally(() => {
+        if (request === requestRef.current) setInitialLoading(false);
+      });
+    return () => {
+      if (request === requestRef.current) requestRef.current += 1;
+    };
+  }, [retryDomain, workspaceId]);
 
   const activeProjectsCount = projects.filter((p) => p.status === "active").length;
   const pendingInvoices = invoices.filter(
@@ -227,76 +281,82 @@ export default function PersonalDashboardPage({
         }
       />
 
-      {loading ? (
+      {initialLoading ? (
         <DashboardSkeleton kpis={4} />
       ) : (
         <div className="flex flex-col gap-4 sm:gap-5">
             <KpiGrid>
               <KpiCard
                 title="Active projects"
-                value={activeProjectsCount}
-                subtext={`${projects.length} total`}
-                tone="primary"
+                value={domains.projects === "error" ? "—" : domains.projects === "loading" ? "…" : activeProjectsCount}
+                subtext={domains.projects === "error" ? <KpiError domain="projects" onRetry={() => retryDomain("projects")} /> : domains.projects === "loading" ? "Loading projects…" : `${projects.length} total`}
+                tone={domains.projects === "error" ? "danger" : "primary"}
                 icon={<Briefcase />}
-                onClick={() => onNavigate?.("projects")}
+                onClick={domains.projects === "loaded" ? () => onNavigate?.("projects") : undefined}
               />
               <KpiCard
                 title="Outstanding billing"
-                value={`$${pendingInvoicesTotal.toLocaleString()}`}
-                subtext={`${pendingInvoices.length} open`}
-                tone="warning"
+                value={domains.invoices === "error" ? "—" : domains.invoices === "loading" ? "…" : `$${pendingInvoicesTotal.toLocaleString()}`}
+                subtext={domains.invoices === "error" ? <KpiError domain="invoices" onRetry={() => retryDomain("invoices")} /> : domains.invoices === "loading" ? "Loading invoices…" : `${pendingInvoices.length} open`}
+                tone={domains.invoices === "error" ? "danger" : "warning"}
                 icon={<DollarSign />}
-                onClick={() => onNavigate?.("invoices")}
+                onClick={domains.invoices === "loaded" ? () => onNavigate?.("invoices") : undefined}
               />
               <KpiCard
                 title="Quotes pending"
-                value={pendingQuotesCount}
-                subtext="awaiting client decision"
-                tone="info"
+                value={domains.quotes === "error" ? "—" : domains.quotes === "loading" ? "…" : pendingQuotesCount}
+                subtext={domains.quotes === "error" ? <KpiError domain="quotes" onRetry={() => retryDomain("quotes")} /> : domains.quotes === "loading" ? "Loading quotes…" : pendingQuotesCount === 0 ? "None awaiting decision" : "awaiting client decision"}
+                tone={domains.quotes === "error" ? "danger" : "info"}
                 icon={<FileCheck />}
-                onClick={() => onNavigate?.("quotes")}
+                onClick={domains.quotes === "loaded" ? () => onNavigate?.("quotes") : undefined}
               />
               <KpiCard
                 title="Next calibration"
-                value={nextCalibrationDays == null ? "—" : `${nextCalibrationDays}d`}
-                subtext={nextCalibrationDate ?? "Nothing scheduled"}
-                tone={
-                  nextCalibrationDays != null && nextCalibrationDays <= 14
-                    ? "danger"
-                    : "neutral"
-                }
+                value={domains.calibrations === "error" ? "—" : domains.calibrations === "loading" ? "…" : nextCalibrationDays == null ? "—" : `${nextCalibrationDays}d`}
+                subtext={domains.calibrations === "error" ? <KpiError domain="calibrations" onRetry={() => retryDomain("calibrations")} /> : domains.calibrations === "loading" ? "Loading calibrations…" : nextCalibrationDate ?? (domains.calibrations === "loaded" ? "Nothing scheduled" : "Unavailable")}
+                tone={domains.calibrations === "error" ? "danger" : nextCalibrationDays != null && nextCalibrationDays <= 14 ? "danger" : "neutral"}
                 icon={<Clock />}
-                onClick={() => onNavigate?.("assets")}
+                onClick={domains.calibrations === "loaded" ? () => onNavigate?.("assets") : undefined}
               />
             </KpiGrid>
 
             {/* Start with the work that needs attention today. */}
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-7">
               <div className="col-span-1 xl:col-span-4">
-                <TodaysSchedule
-                  events={jobEvents}
-                  maxItems={5}
-                  footer={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => onNavigate?.("schedule")}
-                    >
-                      Open schedule
-                    </Button>
-                  }
-                />
+                {domains.schedule === "error" ? (
+                  <DomainError domain="schedule" message={domainErrors.schedule ?? ""} onRetry={() => retryDomain("schedule")} />
+                ) : domains.schedule === "loading" && jobEvents.length === 0 ? (
+                  <Skeleton className="h-64 w-full rounded-xl" />
+                ) : (
+                  <TodaysSchedule
+                    events={jobEvents}
+                    maxItems={5}
+                    footer={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => onNavigate?.("schedule")}
+                      >
+                        Open schedule
+                      </Button>
+                    }
+                  />
+                )}
               </div>
 
               <DashboardCard
                 title="Equipment snapshot"
                 icon={<Gauge />}
-                titleAction={<PanelMeta>{assetSnapshot.length} tracked</PanelMeta>}
+                titleAction={<PanelMeta>{domains.assets === "loaded" ? `${assetSnapshot.length} tracked` : domains.assets === "loading" ? "Loading…" : "Unavailable"}</PanelMeta>}
                 className="col-span-1 xl:col-span-3"
               >
-                {assetSnapshot.length > 0 ? (
+                {domains.assets === "error" ? (
+                  <DomainError domain="assets" message={domainErrors.assets ?? ""} onRetry={() => retryDomain("assets")} />
+                ) : domains.assets === "loading" && assetSnapshot.length === 0 ? (
+                  <Skeleton className="h-40 w-full" />
+                ) : assetSnapshot.length > 0 ? (
                   <div className="flex flex-col divide-y divide-border">
                     {assetSnapshot.map((asset) => (
                       <div
@@ -329,7 +389,13 @@ export default function PersonalDashboardPage({
             {/* Active records and storage belong beside daily operations. */}
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-7">
               <div className="col-span-1 xl:col-span-5">
-                <RecentProjectsTable projects={projects} />
+                {domains.projects === "error" ? (
+                  <DomainError domain="projects" message={domainErrors.projects ?? ""} onRetry={() => retryDomain("projects")} />
+                ) : domains.projects === "loading" && projects.length === 0 ? (
+                  <Skeleton className="h-80 w-full rounded-xl" />
+                ) : (
+                  <RecentProjectsTable projects={projects} />
+                )}
               </div>
               <div className="col-span-1 xl:col-span-2">
                 <DatabaseStorageCard
@@ -340,33 +406,51 @@ export default function PersonalDashboardPage({
             </div>
 
             {/* Financial overview */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-7">
-              <DashboardCard
-                title="Monthly billings"
-                titleAction={<PanelMeta>{new Date().getFullYear()}</PanelMeta>}
-                className="col-span-1 xl:col-span-4"
-              >
-                <Overview data={overviewData} />
-              </DashboardCard>
+            {domains.invoices === "error" ? (
+              <DomainError domain="invoices" message={domainErrors.invoices ?? ""} onRetry={() => retryDomain("invoices")} />
+            ) : domains.invoices === "loading" && invoices.length === 0 ? (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-7" aria-busy="true" aria-label="Loading invoices">
+                <Skeleton className="h-72 xl:col-span-4" />
+                <Skeleton className="h-72 xl:col-span-3" />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-7">
+                <DashboardCard
+                  title="Monthly billings"
+                  titleAction={<PanelMeta>{new Date().getFullYear()}</PanelMeta>}
+                  className="col-span-1 xl:col-span-4"
+                >
+                  <Overview data={overviewData} />
+                </DashboardCard>
 
-              <DashboardCard
-                title="Recent invoices"
-                titleAction={<PanelMeta>{invoices.length} issued</PanelMeta>}
-                className="col-span-1 xl:col-span-3"
-              >
-                <RecentSales items={recentInvoices} />
-              </DashboardCard>
-            </div>
+                <DashboardCard
+                  title="Recent invoices"
+                  titleAction={<PanelMeta>{invoices.length} issued</PanelMeta>}
+                  className="col-span-1 xl:col-span-3"
+                >
+                  <RecentSales items={recentInvoices} />
+                </DashboardCard>
+              </div>
+            )}
 
             {/* Lower-priority trends stay out of the way of current work. */}
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-7">
-              <div className="col-span-1 xl:col-span-4">
-                <ProjectTimelineChart projects={projects} />
+            {domains.projects === "error" ? (
+              <DomainError domain="projects" message={domainErrors.projects ?? ""} onRetry={() => retryDomain("projects")} />
+            ) : domains.projects === "loading" && projects.length === 0 ? (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-7" aria-busy="true" aria-label="Loading project trends">
+                <Skeleton className="h-72 xl:col-span-4" />
+                <Skeleton className="h-72 xl:col-span-3" />
               </div>
-              <div className="col-span-1 xl:col-span-3">
-                <ProjectStatusChart projects={projects} />
+            ) : (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-7">
+                <div className="col-span-1 xl:col-span-4">
+                  <ProjectTimelineChart projects={projects} />
+                </div>
+                <div className="col-span-1 xl:col-span-3">
+                  <ProjectStatusChart projects={projects} />
+                </div>
               </div>
-            </div>
+            )}
 
             <MarketGlobeCard onNavigate={onNavigate} />
         </div>

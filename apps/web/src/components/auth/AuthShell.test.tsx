@@ -37,7 +37,7 @@ describe("AuthShell", () => {
   it("keeps the marketplace escape hatch and theme toggle", () => {
     renderShell();
 
-    const marketLink = screen.getByRole("link", { name: /surveyor's market|market/i });
+    const marketLink = screen.getByRole("link", { name: "Surveyor's Market" });
     expect(marketLink).toHaveAttribute("href", "/market");
     expect(
       screen.getByRole("button", { name: /switch to (light|dark) theme/i }),

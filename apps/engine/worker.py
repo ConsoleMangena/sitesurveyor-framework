@@ -375,7 +375,7 @@ def execute(payload: dict) -> dict:
         payload["longitude"],
         half_deg=payload["half_deg"],
         client=payload["client_name"],
-        address=payload["address"] or None,
+        address=payload["address"],
     )
     sources = cfg.set_data_sources(payload["data_sources"])
     cfg.set_composite(payload["composite"], sources)
@@ -425,6 +425,7 @@ def report_progress(platform: Platform, run_id: str, status: str):
                 "update_survey_run_progress",
                 {
                     "p_run_id": run_id,
+                    "p_worker_id": WORKER_ID,
                     "p_stage": stage,
                     "p_progress": int(percent),
                     "p_status": status,
@@ -467,6 +468,7 @@ def publish(platform: Platform, run: dict, result: dict) -> None:
         "publish_survey_run",
         {
             "p_run_id": run_id,
+            "p_worker_id": WORKER_ID,
             "p_result": result,
             "p_targets": targets,
             "p_deliverables": deliverables,
@@ -481,17 +483,28 @@ def handle(platform: Platform, run: dict) -> None:
     logger.info("claimed run %s at (%s, %s)", run_id, run.get("latitude"), run.get("longitude"))
 
     set_progress_callback(report_progress(platform, run_id, "surveying"))
+    publishing = False
     try:
         result = execute(run_payload(run))
+        publishing = True
         set_progress_callback(report_progress(platform, run_id, "publishing"))
         web_tiles_payload(run)
         publish(platform, run, result)
     except Exception as exc:  # noqa: BLE001 - a worker must survive any single job
         logger.exception("run %s failed", run_id)
+        # A rejected publish means this process no longer owns the run. Do not turn
+        # that ownership error into a failure of a run another worker has reclaimed.
+        if publishing and isinstance(exc, PlatformError) and "Stale survey worker claim" in str(exc):
+            logger.warning("skipping failure write for stale/lost claim on run %s", run_id)
+            return
         try:
             platform.rpc(
                 "fail_survey_run",
-                {"p_run_id": run_id, "p_error": f"{type(exc).__name__}: {exc}"},
+                {
+                    "p_run_id": run_id,
+                    "p_worker_id": WORKER_ID,
+                    "p_error": f"{type(exc).__name__}: {exc}",
+                },
             )
         except Exception as inner:  # noqa: BLE001
             # Nothing else can do it: the claim branch in `claim_next_survey_run`

@@ -101,7 +101,7 @@ export default function WorkspaceShell({
           )}
         >
           <FoldSidebarWhileActive active={activeView === "satellite"} />
-          {shouldHideGlobalChrome ? null : <SkipToMain />}
+          <SkipToMain />
           {shouldHideGlobalChrome ? null : (
             <AppSidebar
               user={user}

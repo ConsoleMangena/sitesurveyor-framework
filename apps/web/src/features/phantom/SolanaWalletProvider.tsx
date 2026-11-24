@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
 import { type Adapter, type WalletError } from "@solana/wallet-adapter-base";
-import { PhantomWalletAdapter } from "@solana/wallet-adapter-wallets";
+import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SOLANA_RPC_URL } from "./lib/config.ts";
 import { customWalletAdapter } from "./lib/customWalletAdapter.ts";
 import { shouldAutoConnectWallet } from "./lib/shouldAutoConnectWallet.ts";

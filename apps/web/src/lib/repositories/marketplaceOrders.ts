@@ -1,12 +1,10 @@
 import { supabase } from '../supabase/client.ts'
-import type { Tables, TablesInsert } from '../supabase/types.ts'
+import type { Tables } from '../supabase/types.ts'
 
 export type MarketplaceOrderRow = Tables<'marketplace_orders'>
-export type MarketplaceOrderInsert = TablesInsert<'marketplace_orders'>
 
 /** Where a listing should be paid *today*, resolved from the seller workspace. */
 export interface ListingPayout {
-  workspaceId: string | null
   walletAddress: string | null
 }
 
@@ -28,24 +26,31 @@ export async function resolveListingPayout(listingId: string): Promise<ListingPa
   }
 
   const row = Array.isArray(data) ? data[0] : data
-  return {
-    workspaceId: row?.workspace_id ?? null,
-    walletAddress: row?.wallet_address ?? null,
-  }}
+  return { walletAddress: row?.wallet_address ?? null }
+}
 
-export async function createMarketplaceOrder(
-  insert: MarketplaceOrderInsert,
-): Promise<MarketplaceOrderRow> {
-  const { data, error } = await supabase
-    .from('marketplace_orders')
-    .insert(insert)
-    .select()
-    .single()
+/** Create the server-derived order intent before asking the wallet to sign. */
+export async function createMarketplaceOrder(input: {
+  listingId: string
+  buyerWorkspaceId: string
+  currency: 'SOL' | 'USDC'
+  payerWalletAddress: string
+}): Promise<MarketplaceOrderRow> {
+  const { data, error } = await supabase.rpc('market_create_order', {
+    p_listing_id: input.listingId,
+    p_buyer_workspace_id: input.buyerWorkspaceId,
+    p_currency: input.currency,
+    p_payer_wallet_address: input.payerWalletAddress,
+  })
 
   if (error) {
     throw new Error(`Failed to record marketplace order: ${error.message}`)
   }
-  return data as MarketplaceOrderRow
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) {
+    throw new Error('Failed to record marketplace order: no order was returned.')
+  }
+  return row as unknown as MarketplaceOrderRow
 }
 
 /**
@@ -103,19 +108,5 @@ export async function verifyMarketPayment(orderId: string): Promise<PaymentVerif
       verified: false,
       reason: err instanceof Error ? err.message : 'The payment verifier is unreachable.',
     }
-  }
-}
-
-export async function updateMarketplaceOrderPayment(
-  id: string,
-  patch: Pick<MarketplaceOrderRow, 'external_payment_ref' | 'payment_status' | 'metadata'>,
-): Promise<void> {
-  const { error } = await supabase
-    .from('marketplace_orders')
-    .update({ ...patch, updated_at: new Date().toISOString() })
-    .eq('id', id)
-
-  if (error) {
-    throw new Error(`Failed to update marketplace order: ${error.message}`)
   }
 }

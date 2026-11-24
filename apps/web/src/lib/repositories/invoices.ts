@@ -72,30 +72,16 @@ export async function createInvoice(
   const user = await getCurrentUser();
   if (!user) throw new Error("You must be signed in to create an invoice.");
 
-  const { data: invoice, error: invoiceError } = await supabase
-    .from("invoices")
-    .insert({ ...input, workspace_id: workspaceId, created_by: user.id })
-    .select("*")
-    .single();
+  const { data, error } = await supabase.rpc("create_invoice_with_items", {
+    p_workspace_id: workspaceId,
+    p_invoice: input,
+    p_items: items,
+  });
+  if (error) throw error;
 
-  if (invoiceError) throw invoiceError;
-
-  if (items.length > 0) {
-    const { error: itemsError } = await supabase
-      .from("invoice_items")
-      .insert(
-        items.map((item, i) => ({
-          ...item,
-          workspace_id: workspaceId,
-          invoice_id: invoice.id,
-          line_number: i + 1,
-        })),
-      );
-
-    if (itemsError) throw itemsError;
-  }
-
-  return invoice;
+  const result = data as { invoice: InvoiceRow } | null;
+  if (!result?.invoice) throw new Error("Invoice creation returned no invoice.");
+  return result.invoice;
 }
 
 export async function updateInvoice(
@@ -132,27 +118,16 @@ export async function saveInvoiceItems(
   const user = await getCurrentUser();
   if (!user) throw new Error("You must be signed in to update invoice items.");
 
-  const { error: deleteError } = await supabase
-    .from("invoice_items")
-    .delete()
-    .eq("invoice_id", invoiceId);
-
-  if (deleteError) throw deleteError;
-
-  if (items.length === 0) return [];
-
-  const { data, error } = await supabase
-    .from("invoice_items")
-    .insert(
-      items.map((item, i) => ({
-        ...item,
-        workspace_id: workspaceId,
-        invoice_id: invoiceId,
-        line_number: i + 1,
-      })),
-    )
-    .select("*");
-
+  const { data, error } = await supabase.rpc("replace_invoice_items", {
+    p_workspace_id: workspaceId,
+    p_invoice_id: invoiceId,
+    p_items: items,
+  });
   if (error) throw error;
-  return data ?? [];
+
+  const result = data as { items: InvoiceItemRow[] } | null;
+  if (!result || !Array.isArray(result.items)) {
+    throw new Error("Invoice item replacement returned no items.");
+  }
+  return result.items;
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -96,6 +96,31 @@ type ExperienceRange = "all" | "0-2" | "3-5" | "6-plus";
 /** Flat results batch size — "Load more" appends this many rows at a time. */
 const FLAT_PAGE_SIZE = 12;
 
+/** Defer offscreen work without changing the section's place in document order. */
+function useSectionVisibility<T extends HTMLElement>(enabled = true, once = false) {
+  const ref = useRef<T>(null);
+  const [visible, setVisible] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!enabled || !node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        setVisible(entry.isIntersecting);
+        if (entry.isIntersecting && once) observer.disconnect();
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [enabled, once]);
+
+  return [ref, visible] as const;
+}
+
 const SCOPE_TABS = [
   { value: "all", label: "All" },
   { value: "listing", label: "Equipment" },
@@ -192,7 +217,8 @@ function syncItemParam(kind: MarketDotKind | null, id?: string): void {
 export default function PublicMarketPage() {
   const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
-  const market = useSolanaMarketFeed();
+  const [terminalRef, terminalVisible] = useSectionVisibility<HTMLElement>();
+  const market = useSolanaMarketFeed({ enabled: terminalVisible });
   usePublicMeta("/market", {
     title: "Surveyor's Market: instruments, surveyors, jobs and training | SiteSurveyor",
     jsonLd: (origin) =>
@@ -218,6 +244,7 @@ export default function PublicMarketPage() {
   const [data, setData] = useState<MarketData | null>(null);
   const [failure, setFailure] = useState<LoadFailure | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [savedSearch, setSavedSearch] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -236,6 +263,8 @@ export default function PublicMarketPage() {
   const [country, setCountry] = useState("");
   const [marketView, setMarketView] = useState<MarketView>("split");
   const [flatLimit, setFlatLimit] = useState(FLAT_PAGE_SIZE);
+  const [mapSectionRef, mapVisible] = useSectionVisibility<HTMLElement>(marketView !== "list", true);
+  const mapReady = mapVisible && marketView !== "list";
 
   // Device GPS: when the visitor shares their location the registry ranges
   // every row by distance and can group the results into nearby bands.
@@ -250,6 +279,7 @@ export default function PublicMarketPage() {
   );
   const registryRef = useRef<HTMLDivElement | null>(null);
   const globeRef = useRef<MarketGlobeHandle>(null);
+  const mapWasReadyRef = useRef(false);
   const highlightTimerRef = useRef<number | null>(null);
   const [selectedId, setSelectedId] = useState<{
     kind: MarketDotKind;
@@ -725,6 +755,19 @@ export default function PublicMarketPage() {
     registryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  const clearSearch = () => {
+    setSearchInput("");
+    setSearch("");
+    setFlatLimit(FLAT_PAGE_SIZE);
+  };
+
+  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSearch(searchInput.trim());
+    setFlatLimit(FLAT_PAGE_SIZE);
+    scrollToRegistry();
+  };
+
   const handleScopeChange = (nextScope: Scope) => {
     setScope(nextScope);
     setFlatLimit(FLAT_PAGE_SIZE);
@@ -809,6 +852,17 @@ export default function PublicMarketPage() {
       lng: source.longitude,
     };
   }, [selectedId, data]);
+
+  // A card can be opened before its below-fold map mounts. Center the selected
+  // row as soon as the map becomes ready so deferred loading preserves sync.
+  useEffect(() => {
+    const justReady = mapReady && !mapWasReadyRef.current;
+    mapWasReadyRef.current = mapReady;
+    if (justReady && selectedDot) {
+      globeRef.current?.panTo(selectedDot.lat, selectedDot.lng);
+    }
+  }, [mapReady, selectedDot]);
+
   const selectedListing =
     selectedId?.kind === "listing"
       ? (data?.listings ?? []).find((row) => row.id === selectedId.id) ?? null
@@ -856,10 +910,7 @@ export default function PublicMarketPage() {
       key: "search",
       label: "Search",
       value: search.trim(),
-      clear: () => {
-        setSearch("");
-        setFlatLimit(FLAT_PAGE_SIZE);
-      },
+      clear: clearSearch,
     });
   }
   if (listingType !== "all" && showPanel("listing")) {
@@ -926,7 +977,7 @@ export default function PublicMarketPage() {
   }
 
   const resetFilters = () => {
-    setSearch("");
+    clearSearch();
     setSort("newest");
     setScope("all");
     setListingCategory("all");
@@ -983,7 +1034,7 @@ export default function PublicMarketPage() {
         ) : undefined}
       />
 
-      <main>
+      <main id="public-main-content" tabIndex={-1}>
         <section aria-labelledby="market-heading" className="border-b border-border/70 bg-card">
           <div className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-6 sm:py-9">
             <div className="flex flex-wrap items-end justify-between gap-5">
@@ -998,15 +1049,29 @@ export default function PublicMarketPage() {
               )}
             </div>
 
-            <div className="mt-5 flex max-w-4xl gap-2">
-              <div className="relative min-w-0 flex-1">
-                <label htmlFor="market-search-hero" className="sr-only">Search the marketplace</label>
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input id="market-search-hero" type="search" value={search} onChange={(event) => { setSearch(event.target.value); setFlatLimit(FLAT_PAGE_SIZE); }} placeholder="Search equipment, surveyors, firms, jobs, or training" className="h-10 rounded-lg border-border bg-background pl-9 pr-9 text-sm shadow-none" />
-                {search ? <button type="button" onClick={() => setSearch("")} className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Clear search"><X className="size-3.5" /></button> : null}
-              </div>
-              <Button type="button" className="h-10 gap-1.5 rounded-lg px-3.5 text-sm" onClick={scrollToRegistry}>Search<ArrowRight className="size-3.5" /></Button>
-            </div>
+            <search className="mt-5 block max-w-4xl" aria-label="Search the marketplace">
+              <form action="/market" method="get" onSubmit={handleSearchSubmit} className="flex gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <label htmlFor="market-search-hero" className="sr-only">Search the marketplace</label>
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    id="market-search-hero"
+                    name="q"
+                    type="search"
+                    value={searchInput}
+                    onChange={(event) => setSearchInput(event.target.value)}
+                    placeholder="Search equipment, surveyors, firms, jobs, or training"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="search"
+                    className="h-10 rounded-lg border-border bg-background pl-9 pr-9 text-sm shadow-none"
+                  />
+                  {searchInput ? <button type="button" onClick={clearSearch} className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Clear search"><X className="size-3.5" aria-hidden="true" /></button> : null}
+                </div>
+                <Button type="submit" className="h-10 gap-1.5 rounded-lg px-3.5 text-sm">Search<ArrowRight className="size-3.5" aria-hidden="true" /></Button>
+              </form>
+            </search>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-live="polite">
@@ -1075,36 +1140,10 @@ export default function PublicMarketPage() {
 
             <div className="overflow-hidden rounded-2xl border border-border/80 bg-background shadow-[0_1px_2px_rgba(15,23,20,0.05)]">
               <div className="space-y-2.5 p-2.5 sm:p-3">
-                <div className="flex gap-2.5">
-                  <div className="relative min-w-0 flex-1">
-                    <label htmlFor="market-search" className="sr-only">
-                      Search the market
-                    </label>
-                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                    <Input
-                      id="market-search"
-                      placeholder="Search instruments, people, places…"
-                      value={search}
-                      onChange={(event) => {
-                        setSearch(event.target.value);
-                        setFlatLimit(FLAT_PAGE_SIZE);
-                      }}
-                      className="h-9 rounded-lg border-border/80 bg-background pl-9 pr-9 text-sm shadow-none"
-                    />
-                    {search ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearch("");
-                          setFlatLimit(FLAT_PAGE_SIZE);
-                        }}
-                        aria-label="Clear search"
-                        className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      >
-                        <X className="size-3.5" aria-hidden="true" />
-                      </button>
-                    ) : null}
-                  </div>
+                <div className="flex items-center justify-between gap-2.5">
+                  <p className="text-xs text-muted-foreground">
+                    {search.trim() ? `Results for “${search.trim()}”` : "Refine and sort the published results"}
+                  </p>
                   <Select
                     value={sort}
                     onValueChange={(value) => {
@@ -1304,7 +1343,7 @@ export default function PublicMarketPage() {
                   : cn("grid grid-cols-1", marketView === "split" && "xl:grid-cols-[minmax(0,1fr)_340px]"),
               )}
             >
-              <div className="min-w-0 space-y-7">
+              <div data-testid="market-results" className="min-w-0 space-y-7">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm text-muted-foreground" aria-live="polite">
                     {loading ? "Loading results…" : failed ? "Marketplace unavailable" : `${kindCounts[scope]} ${kindCounts[scope] === 1 ? "result" : "results"}${search.trim() ? ` for “${search.trim()}”` : ""}`}
@@ -1389,7 +1428,7 @@ export default function PublicMarketPage() {
               </div>
 
               {marketView !== "list" ? (
-                <aside aria-label="Synchronized marketplace map" className={cn("overflow-hidden rounded-2xl border border-border bg-card", marketView === "split" ? "order-first xl:order-none xl:sticky xl:top-[calc(var(--public-header-h)+4rem)]" : "order-first w-full")}>
+                <aside ref={mapSectionRef} data-testid="market-map" aria-label="Synchronized marketplace map" className={cn("overflow-hidden rounded-2xl border border-border bg-card", marketView === "split" ? "xl:sticky xl:top-[calc(var(--public-header-h)+4rem)]" : "order-first w-full")}>
                   <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
                     <div className="flex items-center gap-2">
                       <MapPinned className="size-4 text-primary" aria-hidden="true" />
@@ -1412,18 +1451,24 @@ export default function PublicMarketPage() {
                     </div>
                   </div>
                   <Suspense fallback={<div className={cn("animate-pulse bg-muted/40", marketView === "map" ? "h-[65dvh] min-h-[440px]" : "h-[42svh] min-h-[300px] xl:h-[440px]")} />}>
-                    <PublicMarketGlobe
-                      ref={globeRef}
-                      dots={dots}
-                      totalPoints={totalPoints}
-                      matchKeys={matchKeys}
-                      fitKey={`${scope}:${marketView}`}
-                      userLocation={geo.location}
-                      failed={failed}
-                      onSelect={handlePinSelect}
-                      onRetry={retry}
-                      heightClassName={marketView === "map" ? "h-[65dvh] min-h-[440px]" : "h-[42svh] min-h-[300px] xl:h-[440px]"}
-                    />
+                    {mapReady ? (
+                      <PublicMarketGlobe
+                        ref={globeRef}
+                        dots={dots}
+                        totalPoints={totalPoints}
+                        matchKeys={matchKeys}
+                        fitKey={`${scope}:${marketView}`}
+                        userLocation={geo.location}
+                        failed={failed}
+                        onSelect={handlePinSelect}
+                        onRetry={retry}
+                        heightClassName={marketView === "map" ? "h-[65dvh] min-h-[440px]" : "h-[42svh] min-h-[300px] xl:h-[440px]"}
+                      />
+                    ) : (
+                      <div role="status" className={cn("flex items-center justify-center bg-muted/20 text-xs text-muted-foreground", marketView === "map" ? "h-[65dvh] min-h-[440px]" : "h-[42svh] min-h-[300px] xl:h-[440px]")}>
+                        Map loads when it comes into view
+                      </div>
+                    )}
                   </Suspense>
                   <div className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">Select a pin to view its listing. Selecting a card centers its location.</div>
                 </aside>
@@ -1438,7 +1483,7 @@ export default function PublicMarketPage() {
           </div>
         </section>
 
-        <section aria-label="Web3 market terminal" className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
+        <section ref={terminalRef} aria-label="Web3 market terminal" className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
           <Web3MarketTerminal
             snapshot={market.snapshot}
             loading={market.loading}
@@ -1661,22 +1706,18 @@ function LoadErrorPanel({
   onRetry: () => void;
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-background px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,20,0.05)]">
+    <div role="alert" className="rounded-2xl border border-border bg-background px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,20,0.05)]">
       <Globe2 className="mx-auto size-9 text-muted-foreground/50" aria-hidden="true" />
       <h3 className="mt-4 text-lg font-semibold">
         Couldn&rsquo;t reach the market
       </h3>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="mt-1 max-w-md mx-auto text-sm leading-6 text-muted-foreground">
         {failure.reason === "timeout"
-          ? "The request didn't complete in time. Check your connection."
-          : "The market data couldn't be loaded."}
+          ? "The market is taking longer than expected. Check your connection and try again."
+          : failure.missingRelation
+            ? "The marketplace is temporarily unavailable. Please try again in a moment."
+            : "We couldn't load the marketplace right now. Check your connection and try again."}
       </p>
-      {failure.missingRelation ? (
-        <p className="mx-auto mt-3 max-w-md rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-left text-xs text-warning">
-          public_market views not found. Apply backend/sql migrations 0001-0004
-          to this Supabase project (supabase db push).
-        </p>
-      ) : null}
       <Button size="sm" variant="outline" onClick={onRetry} className="mt-5">
         <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
         Try again

@@ -159,6 +159,7 @@ export default function BillingPage({
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [invoices, setInvoices] = useState<InvoiceWithDetails[]>([]);
   const [invoicesLoading, setInvoicesLoading] = useState(true);
+  const [invoicesError, setInvoicesError] = useState<string | null>(null);
   const [membership, setMembership] = useState<WorkspaceMemberRow | null>(null);
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>("rails");
@@ -331,11 +332,13 @@ export default function BillingPage({
   useAsyncAction(fetchHistory, [fetchHistory]);
 
   const fetchInvoices = useCallback(async () => {
+    setInvoicesLoading(true);
     try {
       const data = await listInvoices(workspaceId);
       setInvoices(data);
-    } catch {
-      setInvoices([]);
+      setInvoicesError(null);
+    } catch (err: unknown) {
+      setInvoicesError(err instanceof Error ? err.message : "Failed to load invoices.");
     } finally {
       setInvoicesLoading(false);
     }
@@ -760,19 +763,36 @@ export default function BillingPage({
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <ComboboxField
-                    label="Invoice"
-                    value={paymentInvoiceId}
-                    onChange={(val) => setPaymentInvoiceId(val)}
-                    options={payableInvoices.map((inv) => ({
-                      value: inv.id,
-                      label: `${inv.invoice_number} - ${formatCurrency(inv.total)}`,
-                    }))}
-                    placeholder="Select invoice"
-                    emptyText="No open invoices found."
-                    optional
-                    optionalLabel="Select invoice"
-                  />
+                  {invoicesError ? (
+                    <ErrorNotice
+                      title="Invoices could not be loaded"
+                      action={<Button type="button" variant="outline" size="sm" onClick={() => void fetchInvoices()}>Retry invoices</Button>}
+                    >
+                      Payment is unavailable until the invoice list loads. {invoicesError}
+                    </ErrorNotice>
+                  ) : invoicesLoading ? (
+                    <div className="space-y-2" aria-busy="true" aria-label="Loading invoices">
+                      <Skeleton className="h-4 w-16" />
+                      <Skeleton className="h-9 w-full" />
+                    </div>
+                  ) : (
+                    <ComboboxField
+                      label="Invoice"
+                      value={paymentInvoiceId}
+                      onChange={(val) => setPaymentInvoiceId(val)}
+                      options={payableInvoices.map((inv) => ({
+                        value: inv.id,
+                        label: `${inv.invoice_number} - ${formatCurrency(inv.total)}`,
+                      }))}
+                      placeholder="Select invoice"
+                      emptyText="No open invoices found."
+                      optional
+                      optionalLabel="Select invoice"
+                    />
+                  )}
+                  {!invoicesLoading && !invoicesError && payableInvoices.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">There are no open invoices to pay.</p>
+                  ) : null}
 
                   {selectedInvoice ? (
                     <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-border bg-muted/50 p-4">
@@ -799,7 +819,7 @@ export default function BillingPage({
                 <ErrorNotice tone="danger">{recordPaymentError}</ErrorNotice>
               ) : null}
 
-              {railsMode ? (
+              {railsMode && !invoicesError ? (
                 <>
                   {/* ── Payment rail ─────────────────────────── */}
                   <Card className="gap-4 border-border">
@@ -1135,6 +1155,10 @@ export default function BillingPage({
                     </p>
                   ) : null}
                 </>
+              ) : railsMode ? (
+                <ErrorNotice title="Payment options are temporarily unavailable">
+                  Retry loading the invoices above before choosing a payment rail.
+                </ErrorNotice>
               ) : (
                 <>
                   {/* ── Offline payment ──────────────────────── */}
@@ -1300,7 +1324,8 @@ export default function BillingPage({
               <Button
                 size="sm"
                 onClick={openPaymentComposer}
-                disabled={invoicesLoading || payableInvoices.length === 0}
+                disabled={invoicesLoading}
+                title={invoicesError ? "Retry invoice loading from the payment form" : !invoicesLoading && payableInvoices.length === 0 ? "No open invoices available" : undefined}
                 className="gap-2"
               >
                 <Plus className="h-4 w-4" />
@@ -1310,6 +1335,15 @@ export default function BillingPage({
           </>
         }
       />
+
+      {invoicesError ? (
+        <ErrorNotice
+          title="Unable to load invoices"
+          action={<Button type="button" variant="outline" size="sm" onClick={() => void fetchInvoices()}>Retry invoices</Button>}
+        >
+          Invoice totals and payment options may be incomplete. {invoicesError}
+        </ErrorNotice>
+      ) : null}
 
       {/* ── Sections ─────────────────────────────────────── */}
       <nav className="flex flex-wrap items-center gap-2" aria-label="Billing sections">
@@ -1367,14 +1401,24 @@ export default function BillingPage({
                 Invoicing & settlements
               </p>
             </div>
-            <MetricsTiles
-              collected={history.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)}
-              outstanding={invoices.reduce(
-                (sum, invoice) => sum + (invoice.status === "paid" ? 0 : Number(invoice.total || 0)),
-                0,
-              )}
-              invoiceCount={invoices.length}
-            />
+            {invoicesLoading || historyLoading ? (
+              <div className="grid gap-3 sm:grid-cols-3" aria-busy="true" aria-label="Loading billing totals">
+                {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-24" />)}
+              </div>
+            ) : invoicesError || historyError ? (
+              <ErrorNotice title="Billing totals are incomplete">
+                {invoicesError ?? historyError} Successful sections remain available below.
+              </ErrorNotice>
+            ) : (
+              <MetricsTiles
+                collected={history.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)}
+                outstanding={invoices.reduce(
+                  (sum, invoice) => sum + (invoice.status === "paid" ? 0 : Number(invoice.total || 0)),
+                  0,
+                )}
+                invoiceCount={invoices.length}
+              />
+            )}
           </section>
         </div>
       ) : null}

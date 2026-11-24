@@ -3,13 +3,13 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { PublicKey } from "@solana/web3.js";
 
 import FieldError from "../errors/FieldError.tsx";
-import SelectDropdown from "../SelectDropdown.tsx";
 import { Alert, AlertDescription } from "../ui/alert.tsx";
 import { Button } from "../ui/button.tsx";
 import { Label } from "../ui/label.tsx";
 import { SOLANA_CLUSTER } from "../../features/phantom/lib/config.ts";
 import { usePhantomWallet } from "../../features/phantom/hooks/usePhantomWallet.ts";
 import { sendTokens } from "../../features/phantom/payments/phantomPay.ts";
+import type { MarketplaceOrderRow } from "../../lib/repositories/marketplaceOrders.ts";
 import {
   attachPaymentSignature,
   cancelPendingOrder,
@@ -54,11 +54,7 @@ function PaymentForm({
   buyerWorkspaceId: string;
   onPaid?: (orderId: string) => void;
 }) {
-  const [seller, setSeller] = useState<{
-    workspaceId: string | null;
-    walletAddress: string | null;
-  } | null>(null);
-  const [token, setToken] = useState<"SOL" | "USDC">("USDC");
+  const [seller, setSeller] = useState<{ walletAddress: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{
@@ -69,16 +65,19 @@ function PaymentForm({
   } | null>(null);
 
   const phantomWallet = usePhantomWallet();
+  const { connect: connectWallet } = phantomWallet;
+  const listingCurrency = listing.currency?.trim().toUpperCase() ?? "";
+  const token = listingCurrency === "SOL" || listingCurrency === "USDC"
+    ? listingCurrency
+    : null;
 
   useEffect(() => {
+    if (!token) return;
     let cancelled = false;
     resolveListingPayout(listing.id)
       .then((payout) => {
         if (cancelled) return;
-        setSeller({
-          workspaceId: payout.workspaceId,
-          walletAddress: payout.walletAddress,
-        });
+        setSeller({ walletAddress: payout.walletAddress });
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -87,21 +86,20 @@ function PaymentForm({
     return () => {
       cancelled = true;
     };
-  }, [listing.id]);
+  }, [listing.id, token]);
 
   const pay = useCallback(async () => {
-    const recipient = seller?.walletAddress;
-    const listingWorkspaceId = seller?.workspaceId;
-    if (!recipient) {
+    if (!token) {
+      setError("This listing cannot be paid with Solana.");
+      return;
+    }
+    const payoutWallet = seller?.walletAddress;
+    if (!payoutWallet) {
       setError("This listing has no Solana payment address yet.");
       return;
     }
-    if (!listingWorkspaceId) {
-      setError("This listing has no seller workspace to record the order against.");
-      return;
-    }
     try {
-      new PublicKey(recipient);
+      new PublicKey(payoutWallet);
     } catch {
       setError("The seller wallet address on this listing is invalid.");
       return;
@@ -111,22 +109,16 @@ function PaymentForm({
 
     // 1. Record the intent first. If the wallet never signs, the row survives
     //    as `cancelled` and the buyer has something to point at.
-    let order: { id: string };
+    let order: MarketplaceOrderRow;
+    let payerWalletAddress: string;
     try {
+      payerWalletAddress = await connectWallet();
+      new PublicKey(payerWalletAddress);
       order = await createMarketplaceOrder({
-        listing_id: listing.id,
-        listing_workspace_id: listingWorkspaceId,
-        buyer_workspace_id: buyerWorkspaceId,
-        amount: listing.price,
+        listingId: listing.id,
+        buyerWorkspaceId,
         currency: token,
-        provider: "solana",
-        payment_status: "pending",
-        platform_fee_amount: 0,
-        metadata: {
-          listing_type: listing.listingType,
-          token,
-          seller_wallet_address: recipient,
-        },
+        payerWalletAddress,
       });
     } catch (err) {
       setBusy(false);
@@ -138,13 +130,33 @@ function PaymentForm({
       return;
     }
 
+    // Use the intent recorded by the server, not the preview: a seller may have
+    // rotated their wallet between the payout lookup and order creation.
+    const metadata = order.metadata && typeof order.metadata === "object" &&
+        !Array.isArray(order.metadata)
+      ? order.metadata
+      : {};
+    const recipient = metadata.seller_wallet_address;
+    const orderToken = order.currency;
+    const amount = Number(order.amount);
+    if (
+      typeof recipient !== "string" ||
+      orderToken !== token ||
+      !Number.isFinite(amount) || amount !== listing.price
+    ) {
+      await cancelPendingOrder(order.id).catch(() => undefined);
+      setBusy(false);
+      setError("The recorded order has no valid Solana payment intent, so nothing was sent.");
+      return;
+    }
+
     // 2. Sign and send.
     let signature: string;
     try {
       ({ signature } = await sendTokens({
-        token,
+        token: orderToken,
         recipient,
-        amount: listing.price,
+        amount,
       }));
     } catch (err) {
       await cancelPendingOrder(order.id).catch(() => {
@@ -179,8 +191,8 @@ function PaymentForm({
       note: verification.verified ? null : (verification as { reason: string }).reason,
     });
     setBusy(false);
-    onPaid?.(order.id);
-  }, [seller, token, listing, buyerWorkspaceId, onPaid]);
+    if (verification.verified) onPaid?.(order.id);
+  }, [seller, token, listing, buyerWorkspaceId, onPaid, connectWallet]);
 
   return (
     <div className="w-full space-y-3 rounded-lg border border-border bg-muted/40 p-4">
@@ -189,7 +201,7 @@ function PaymentForm({
       </h4>
 
       {receipt ? (
-        <Alert variant="success">
+        <Alert variant={receipt.confirmed ? "success" : "warning"}>
           <CheckCircle2 className="size-4" />
           <AlertDescription className="space-y-1">
             <p>
@@ -227,29 +239,18 @@ function PaymentForm({
             )}
           </div>
 
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex items-center justify-between gap-4 text-sm">
             <span className="text-muted-foreground">Amount</span>
-            <span className="font-medium text-foreground">
-              {listing.price.toLocaleString()} {token}
-              <span className="ml-1 text-xs text-muted-foreground">
-                {listing.currency && listing.currency !== token
-                  ? `listing priced ${listing.price.toLocaleString()} ${listing.currency}`
-                  : ""}
-              </span>
+            <span className="text-right font-medium text-foreground">
+              {listing.price.toLocaleString()} {token ?? listing.currency ?? "currency not set"}
             </span>
           </div>
 
-          <div className="space-y-1">
-            <Label className="text-xs">Token</Label>
-            <SelectDropdown
-              options={[
-                { value: "USDC", label: "USDC" },
-                { value: "SOL", label: "SOL" },
-              ]}
-              value={token}
-              onChange={(value) => setToken(value as "SOL" | "USDC")}
-            />
-          </div>
+          {!token ? (
+            <FieldError>
+              This listing is not priced in SOL or USDC, so Solana checkout is unavailable.
+            </FieldError>
+          ) : null}
 
           {!phantomWallet.installed ? (
             <FieldError>
@@ -274,7 +275,7 @@ function PaymentForm({
             <Button
               size="sm"
               className="h-10 px-4 text-sm font-semibold"
-              disabled={busy || !phantomWallet.installed || !seller?.walletAddress}
+              disabled={busy || !token || !phantomWallet.installed || !seller?.walletAddress}
               onClick={() => void pay()}
             >
               {busy ? (
@@ -282,8 +283,10 @@ function PaymentForm({
                   <Loader2 className="mr-1.5 size-4 animate-spin" />
                   Sending…
                 </>
-              ) : (
+              ) : token ? (
                 `Pay ${listing.price.toLocaleString()} ${token}`
+              ) : (
+                "Checkout unavailable"
               )}
             </Button>
           </div>

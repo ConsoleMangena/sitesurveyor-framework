@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   BarChart2,
   ChevronDown,
@@ -76,6 +76,7 @@ export function Web3MarketTerminal({
   defaultToken = "SOL",
   defaultExpanded = true,
 }: Web3MarketTerminalProps) {
+  const chartId = useId();
   const [activeToken, setActiveToken] = useState<MarketToken>(defaultToken);
   const [isChartExpanded, setIsChartExpanded] = useState<boolean>(defaultExpanded);
 
@@ -140,12 +141,7 @@ export function Web3MarketTerminal({
                   Web3 Market Terminal
                 </span>
                 <span
-                  className="rounded px-1.5 py-0.5 text-micro font-semibold tracking-wide uppercase"
-                  style={{
-                    background: "rgba(153, 69, 255, 0.12)",
-                    color: "#9945FF",
-                    border: "1px solid rgba(153, 69, 255, 0.2)",
-                  }}
+                  className="web3-mainnet-badge rounded px-1.5 py-0.5 text-micro font-semibold tracking-wide uppercase"
                 >
                   Solana Mainnet
                 </span>
@@ -266,7 +262,7 @@ export function Web3MarketTerminal({
             disabled={loading}
             title="Refresh on-chain market feed"
             aria-label="Refresh feed"
-            className="inline-flex items-center justify-center rounded-lg p-2 transition-colors hover:bg-black/5 dark:hover:bg-white/5 max-sm:min-h-9 max-sm:min-w-9"
+            className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-2 transition-colors hover:bg-black/5 dark:hover:bg-white/5"
             style={{
               color: "var(--web3-text-muted)",
               border: "1px solid var(--web3-border)",
@@ -281,6 +277,8 @@ export function Web3MarketTerminal({
           <button
             type="button"
             onClick={() => setIsChartExpanded((prev) => !prev)}
+            aria-expanded={isChartExpanded}
+            aria-controls={chartId}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all max-sm:min-h-9"
             style={{
               background: isChartExpanded ? "var(--web3-panel)" : "var(--web3-bg)",
@@ -314,7 +312,7 @@ export function Web3MarketTerminal({
 
       {/* ── Main Terminal Body ───────────────────────────────── */}
       {isChartExpanded ? (
-        <div className="p-3 sm:p-5">
+        <div id={chartId} className="p-3 sm:p-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* Left Column (8 cols): Candlestick Chart */}
             <div className="lg:col-span-8 flex flex-col justify-between">

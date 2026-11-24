@@ -11,24 +11,30 @@ export type PasswordInputProps = Omit<
 };
 
 export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
-  ({ className, disabled, ...props }, ref) => {
+  ({ className, disabled, id: providedId, ...props }, ref) => {
     const [showPassword, setShowPassword] = React.useState(false);
+    const inputId = React.useId();
+    const revealId = `${providedId ?? inputId}-reveal`;
 
     return (
       <div className={cn("relative rounded-md", className)}>
         <input
           type={showPassword ? "text" : "password"}
-          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 pr-10"
+          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 pr-12 text-base shadow-xs transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:pr-10 md:text-sm"
           ref={ref}
           disabled={disabled}
           {...props}
+          id={providedId ?? inputId}
         />
         <Button
           type="button"
           size="icon"
           variant="ghost"
           disabled={disabled}
-          className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2 rounded-md text-muted-foreground"
+          id={revealId}
+          aria-controls={providedId ?? inputId}
+          aria-pressed={showPassword}
+          className="absolute right-1 top-1/2 h-9 w-9 -translate-y-1/2 rounded-md text-muted-foreground coarse:right-0 md:h-8 md:w-8"
           onClick={() => setShowPassword((prev) => !prev)}
         >
           {showPassword ? <Eye size={16} /> : <EyeOff size={16} />}

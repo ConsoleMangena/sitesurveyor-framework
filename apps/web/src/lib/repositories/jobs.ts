@@ -5,7 +5,8 @@ import { getLocalDatabase, isUuid, type LocalDb } from "../localDb/db.ts";
 import { startWorkspaceSync } from "../localDb/sync.ts";
 import { generateLocalId, nowIso, omitNullish } from "../localDb/utils.ts";
 import type { JobDocType } from "../localDb/schemas.ts";
-import { deleteSurveyRunsForJob } from "./satelliteSurveys.ts";
+
+const SURVEY_BUCKET = "survey-deliverables";
 
 export type JobRow = Tables<"jobs">;
 export type JobInsert = TablesInsert<"jobs">;
@@ -184,79 +185,79 @@ export async function deleteJob(id: string): Promise<void> {
   const session = await getCurrentSession();
   if (!session?.user) throw new Error("You must be signed in to delete a job.");
 
-  let jobTitle: string | null = null;
-  let workspaceId: string | null = null;
+  // Use the server's job scope rather than trusting an offline/local copy.
+  const { data: job, error: jobError } = await supabase
+    .from("jobs")
+    .select("workspace_id, title")
+    .eq("id", id)
+    .maybeSingle();
+  if (jobError) throw jobError;
+  if (!job) throw new Error(`Job not found: ${id}`);
+  const workspaceId = job.workspace_id;
 
-  const db = await getLocalDb();
-  try {
-    const doc = await db.jobs.findOne(id).exec();
-    if (doc) {
-      const row = toJobRow(doc.toMutableJSON());
-      jobTitle = row.title;
-      workspaceId = row.workspace_id;
-      await doc.remove();
-    }
-  } catch (err) {
-    console.warn("Could not remove local job doc:", err);
+  const linkedQuery = supabase
+    .from("survey_runs")
+    .select("id")
+    .eq("workspace_id", workspaceId)
+    .or(`job_id.eq.${id},project_id.eq.${id}`);
+  const { data: linkedRuns, error: runsError } = await linkedQuery;
+  if (runsError) throw runsError;
+  const runIds = new Set((linkedRuns ?? []).map((run) => run.id));
+
+  // Preserve the legacy survey cleanup convention: older runs may only carry
+  // the job title as client_name. Use an exact equality filter, not interpolated
+  // PostgREST filter syntax, so titles containing punctuation stay data.
+  if (job.title.trim()) {
+    const { data: titleRuns, error: titleError } = await supabase
+      .from("survey_runs")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("client_name", job.title.trim());
+    if (titleError) throw titleError;
+    for (const run of titleRuns ?? []) runIds.add(run.id);
   }
 
-  // Also query Supabase if we did not get workspaceId or title
-  if (!workspaceId || !jobTitle) {
-    try {
-      const { data } = await (supabase as any)
-        .from("jobs")
-        .select("workspace_id, title")
-        .eq("id", id)
-        .maybeSingle();
-      if (data) {
-        if (!workspaceId) workspaceId = data.workspace_id;
-        if (!jobTitle) jobTitle = data.title;
-      }
-    } catch (err) {
-      console.warn("Could not query job before deletion:", err);
-    }
+  const surveyIds = [...runIds];
+  let storagePaths: string[] = [];
+  if (surveyIds.length > 0) {
+    const { data: deliverables, error: deliverablesError } = await supabase
+      .from("survey_deliverables")
+      .select("storage_path")
+      .in("run_id", surveyIds);
+    if (deliverablesError) throw deliverablesError;
+    storagePaths = (deliverables ?? [])
+      .map((deliverable) => deliverable.storage_path)
+      .filter(Boolean);
   }
 
-  // In case workspace_id was not on jobs, check survey_runs
-  if (!workspaceId) {
-    try {
-      const { data: runDoc } = await (supabase as any)
-        .from("survey_runs")
-        .select("workspace_id")
-        .or(`job_id.eq.${id},project_id.eq.${id}`)
-        .limit(1)
-        .maybeSingle();
-      if (runDoc?.workspace_id) {
-        workspaceId = runDoc.workspace_id;
-      }
-    } catch {
-      // Ignore
-    }
+  // Storage is not transactional. Remove it first and surface every failure so a
+  // failed cleanup leaves the job and all database records available for retry.
+  const bucket = supabase.storage.from(SURVEY_BUCKET);
+  for (const runId of surveyIds) {
+    const prefix = `${workspaceId}/${runId}`;
+    const { data: files, error: listError } = await bucket.list(prefix);
+    if (listError) throw listError;
+    storagePaths.push(...(files ?? [])
+      .filter((file) => file.name && file.id !== null)
+      .map((file) => `${prefix}/${file.name}`));
+  }
+  if (storagePaths.length > 0) {
+    const { data: removed, error: removeError } = await bucket.remove(
+      [...new Set(storagePaths)],
+    );
+    if (removeError) throw removeError;
+    if (!removed) throw new Error(`Could not remove survey files for job: ${id}`);
   }
 
-  // Delete all associated Earth Observation data (storage files, deliverables, targets, and survey runs)
-  if (workspaceId) {
-    try {
-      await deleteSurveyRunsForJob(workspaceId, id, jobTitle);
-    } catch (err) {
-      console.warn("Could not delete Earth Observation survey data for job:", err);
-    }
-  }
+  const { error: deleteError } = await supabase.rpc("delete_job_transaction", {
+    p_workspace_id: workspaceId,
+    p_job_id: id,
+    p_job_title: job.title,
+  });
+  if (deleteError) throw deleteError;
 
-  // Delete directly from Supabase
-  try {
-    const { error } = await (supabase as any)
-      .from("jobs")
-      .delete()
-      .eq("id", id);
-    if (error) {
-      console.warn("Could not hard delete job from Supabase, attempting soft delete:", error.message);
-      await (supabase as any)
-        .from("jobs")
-        .update({ _deleted: true, updated_at: nowIso() })
-        .eq("id", id);
-    }
-  } catch (err) {
-    console.warn("Error deleting job from Supabase:", err);
-  }
+  // Only remove the local tombstone after the authoritative delete succeeds.
+  const db = await getLocalDb(workspaceId);
+  const doc = await db.jobs.findOne(id).exec();
+  if (doc) await doc.remove();
 }
