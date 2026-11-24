@@ -1,7 +1,7 @@
 -- Worker claim fencing. Run with: supabase start && supabase db reset && supabase test db
 begin;
 create extension if not exists pgtap;
-select plan(20);
+select plan(23);
 
 insert into auth.users (id, email, instance_id, aud, role, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 values (
@@ -149,6 +149,30 @@ select throws_ok(
   $$select public.fail_survey_run('cccccccc-cccc-cccc-cccc-ccccccccccc1', null, 'missing token')$$,
   '42501', 'Stale survey worker claim for run cccccccc-cccc-cccc-cccc-ccccccccccc1',
   'a missing claim token fails closed');
+
+-- Queue priority: a higher-priority run claims before older normal-priority runs,
+-- and equal priority falls back to first-in-first-out.
+insert into public.survey_runs (id, workspace_id, created_by, latitude, longitude, status, priority)
+values
+  ('cccccccc-cccc-cccc-cccc-ccccccccccc4', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', -21.0, 28.0, 'queued', 50),
+  ('cccccccc-cccc-cccc-cccc-ccccccccccc5', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', -21.5, 28.5, 'queued', 0),
+  ('cccccccc-cccc-cccc-cccc-ccccccccccc6', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', -22.0, 27.5, 'queued', 0);
+update public.survey_runs set created_at = now() - interval '10 minutes'
+where id = 'cccccccc-cccc-cccc-cccc-ccccccccccc4';
+update public.survey_runs set created_at = now() - interval '5 minutes'
+where id = 'cccccccc-cccc-cccc-cccc-ccccccccccc5';
+update public.survey_runs set created_at = now() - interval '1 minute'
+where id = 'cccccccc-cccc-cccc-cccc-ccccccccccc6';
+
+select ok((public.claim_next_survey_run('worker-p1')->>'id') = 'cccccccc-cccc-cccc-cccc-ccccccccccc4',
+          'a high-priority run claims before older normal-priority runs');
+select ok((public.claim_next_survey_run('worker-p2')->>'id') = 'cccccccc-cccc-cccc-cccc-ccccccccccc5',
+          'equal priority claims first-in-first-out');
+select ok((public.claim_next_survey_run('worker-p3')->>'id') = 'cccccccc-cccc-cccc-cccc-ccccccccccc6',
+          'the last queued run is still claimable');
 
 select * from finish();
 rollback;

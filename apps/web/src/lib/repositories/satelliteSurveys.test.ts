@@ -256,6 +256,7 @@ describe("startSurvey", () => {
     categories: ["water"] as const,
     clientName: "Kopje Farm",
     address: "",
+    priority: 0,
   };
 
   it.each([

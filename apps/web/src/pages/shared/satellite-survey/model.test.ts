@@ -18,6 +18,7 @@ function form(overrides: Partial<SurveyFormValues> = {}): SurveyFormValues {
     address: "Masvingo",
     halfDeg: DEFAULT_HALF_DEG,
     categories: [DEFAULT_CATEGORY],
+    priority: 0,
     ...overrides,
   };
 }
@@ -35,6 +36,7 @@ describe("validateForm", () => {
       clientName: "Kopje Farm",
       address: "Masvingo",
       halfDeg: DEFAULT_HALF_DEG,
+      priority: 0,
       // A form that never opened the coverage panel asks for the engine's defaults, and
       // says so with empty objects rather than by leaving the keys out.
       dataSources: {},

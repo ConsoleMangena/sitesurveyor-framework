@@ -49,6 +49,8 @@ export interface SurveyFormValues {
    *  which is what a form that never opened the panel is asking for. */
   dataSources?: Record<string, string>;
   composite?: { year: number; window: string };
+  /** Queue priority chosen in the form: -10 low, 0 normal, 10 high, 50 urgent. */
+  priority: number;
 }
 
 /** Everything the platform needs to queue a survey, except which workspace asked. */
@@ -64,6 +66,7 @@ export function initialForm(): SurveyFormValues {
     address: "",
     halfDeg: DEFAULT_HALF_DEG,
     categories: [DEFAULT_CATEGORY],
+    priority: 0,
   };
 }
 
@@ -135,6 +138,7 @@ export function validateForm(form: SurveyFormValues): {
       halfDeg: form.halfDeg,
       dataSources: form.dataSources ?? {},
       composite: form.composite ? { ...form.composite } : {},
+      priority: form.priority,
     },
     problems,
   };

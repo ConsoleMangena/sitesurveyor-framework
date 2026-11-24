@@ -64,6 +64,15 @@ export const AOI_CHOICES = [
   { value: 0.45, label: "≈ 50 km · regional (slow)" },
 ];
 
+/** Queue priority for a new survey run. Workers claim higher priority first; equal
+ *  priority stays first-in-first-out. Mirrors the -100..100 check on survey_runs. */
+export const PRIORITY_CHOICES = [
+  { value: -10, label: "Low — after normal jobs" },
+  { value: 0, label: "Normal" },
+  { value: 10, label: "High" },
+  { value: 50, label: "Urgent — ahead of almost all queued work" },
+];
+
 /**
  * The two files each category publishes, keyed as the worker keys them.
  *

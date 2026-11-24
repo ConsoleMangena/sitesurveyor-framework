@@ -18,6 +18,7 @@ import { createJob, type JobWithProject } from "../../../lib/repositories/jobs.t
 import {
   AOI_CHOICES,
   CATEGORY_LABELS,
+  PRIORITY_CHOICES,
   SURVEY_CATEGORY_OPTIONS,
   coverageNoteFor,
   parseCoordinate,
@@ -279,6 +280,13 @@ export default function EarthObservationSetupForm({
                     Centre {parsedLatitude.toFixed(5)}, {parsedLongitude.toFixed(5)}
                   </p>
                 ) : null}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="eo-new-priority" className={labelClass}>Queue priority</Label>
+                <select id="eo-new-priority" className={`w-full ${fieldClass}`} value={values.priority} disabled={saving} onChange={(event) => onChange({ priority: Number(event.target.value) })}>
+                  {PRIORITY_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                </select>
+                <p className="text-[12px] sm:text-[11px] text-muted-foreground">Workers claim higher-priority surveys first; equal priority stays first-in-first-out.</p>
               </div>
               {note ? <p role="status" className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs leading-snug text-amber-700 dark:text-amber-400">{note}</p> : null}
             </CardContent>

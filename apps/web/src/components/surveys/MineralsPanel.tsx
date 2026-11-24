@@ -2,6 +2,7 @@ import type {
   SurveyCommodity,
   SurveyUnscreenedCommodity,
 } from "../../lib/repositories/satelliteSurveys.ts";
+import { Badge } from "@/components/ui/badge.tsx";
 import { bandFor } from "../../lib/surveys/workbench.ts";
 import { BlockTitle } from "./BlockTitle.tsx";
 
@@ -27,9 +28,16 @@ export default function MineralsPanel({
 
   return (
     <section className="sw-block px-4 py-3.5">
-      <BlockTitle count={`${indicated.length} / ${commodities.length}`}>
-        Mineral systems indicated
-      </BlockTitle>
+      <div className="flex flex-wrap items-center gap-2">
+        <BlockTitle count={`${indicated.length} / ${commodities.length}`}>
+          Mineral systems indicated
+        </BlockTitle>
+        {unscreenable.length > 0 ? (
+          <Badge variant="outline" className="text-muted-foreground" title="Systems this dataset cannot screen — absence here is not evidence of absence">
+            Not screened: {unscreenable.length}
+          </Badge>
+        ) : null}
+      </div>
       <div className="mt-2.5 grid gap-2">
         {[...indicated, ...rest].map((item) => (
           <CommodityRow key={item.key} item={item} />

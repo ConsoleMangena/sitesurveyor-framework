@@ -9,6 +9,11 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#039;");
 }
 
+/** Strips characters that would break a single-quoted CSS content string. */
+function cssString(value: string) {
+  return value.replace(/['"\\]/g, "").trim();
+}
+
 export interface PrintableLineItem {
   description: string;
   qty: number;
@@ -32,15 +37,60 @@ export interface PrintableDocument {
   notes?: string;
   terms?: string;
   theme?: DocumentTheme;
+  /** Optional client purchase-order number, printed in the meta grid. */
+  poNumber?: string | null;
+  /** Optional discount applied before VAT, as a percentage and/or fixed amount. */
+  discountPercent?: number | null;
+  discountFixed?: number | null;
 }
 
-const currencyFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
+export interface DocumentTotals {
+  subtotal: number;
+  discount: number;
+  vatRate: number;
+  vat: number;
+  total: number;
+}
 
-function formatCurrency(value: number) {
-  return currencyFormatter.format(value);
+const DEFAULT_VAT_RATE = 15;
+
+function round2(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function normaliseVatRate(value: number | null | undefined) {
+  const n = Number(value ?? DEFAULT_VAT_RATE);
+  if (!Number.isFinite(n)) return DEFAULT_VAT_RATE;
+  return Math.min(100, Math.max(0, n));
+}
+
+export function formatDocCurrency(value: number, currency = "USD") {
+  const code = /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : "USD";
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: code }).format(value);
+  } catch {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+  }
+}
+
+export function calculateDocumentTotal(
+  items: PrintableLineItem[],
+  options?: {
+    vatRate?: number | null;
+    discountPercent?: number | null;
+    discountFixed?: number | null;
+  },
+): DocumentTotals {
+  const subtotal = round2(
+    items.reduce((sum, item) => sum + (Number(item.qty) || 0) * (Number(item.rate) || 0), 0),
+  );
+  const percent = Math.max(0, Number(options?.discountPercent) || 0);
+  const fixed = Math.max(0, Number(options?.discountFixed) || 0);
+  const discount = round2(Math.min(subtotal, (subtotal * percent) / 100 + fixed));
+  const vatRate = normaliseVatRate(options?.vatRate);
+  const vat = round2(((subtotal - discount) * vatRate) / 100);
+  const total = round2(subtotal - discount + vat);
+  return { subtotal, discount, vatRate, vat, total };
 }
 
 function formatDate(isoDate: string) {
@@ -51,14 +101,33 @@ function formatDate(isoDate: string) {
   });
 }
 
+const NEWLINE = String.fromCharCode(10);
+
 function formatMultiline(value: string) {
-  return escapeHtml(value).replace(/\n/g, "<br />");
+  return escapeHtml(value).split(NEWLINE).join("<br />");
 }
 
-export function calculateDocumentTotal(items: PrintableLineItem[]) {
-  const subtotal = items.reduce((sum, item) => sum + item.qty * item.rate, 0);
-  const vat = subtotal * 0.15;
-  return { subtotal, vat, total: subtotal + vat };
+const STATUS_STYLES: Record<string, { bg: string; color: string; border: string }> = {
+  paid: { bg: "#dcfce7", color: "#166534", border: "#86efac" },
+  accepted: { bg: "#dcfce7", color: "#166534", border: "#86efac" },
+  sent: { bg: "#dbeafe", color: "#1e40af", border: "#93c5fd" },
+  overdue: { bg: "#fee2e2", color: "#991b1b", border: "#fca5a5" },
+  declined: { bg: "#fee2e2", color: "#991b1b", border: "#fca5a5" },
+  draft: { bg: "#f3f4f6", color: "#374151", border: "#d1d5db" },
+};
+
+function statusKey(status: string) {
+  return status.trim().toLowerCase().replace(/[^a-z]/g, "");
+}
+
+function prettifyStatus(status: string) {
+  const key = statusKey(status);
+  return key ? key.charAt(0).toUpperCase() + key.slice(1) : status;
+}
+
+function statusPill(status: string) {
+  const style = STATUS_STYLES[statusKey(status)] ?? STATUS_STYLES.draft;
+  return `<span class="pill" style="background:${style.bg};color:${style.color};border:1px solid ${style.border};">${escapeHtml(prettifyStatus(status))}</span>`;
 }
 
 interface ThemeStyles {
@@ -87,8 +156,7 @@ function getThemeStyles(theme: DocumentTheme): ThemeStyles {
         totalBg: "#1f2937",
         totalText: "#ffffff",
         cardBorder: "#d1d5db",
-        fontFamily:
-          'Georgia, "Times New Roman", Times, serif',
+        fontFamily: 'Georgia, "Times New Roman", Times, serif',
       };
     case "minimal":
       return {
@@ -101,8 +169,7 @@ function getThemeStyles(theme: DocumentTheme): ThemeStyles {
         totalBg: "#ffffff",
         totalText: "#000000",
         cardBorder: "#000000",
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif',
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif',
       };
     case "modern":
     default:
@@ -116,19 +183,28 @@ function getThemeStyles(theme: DocumentTheme): ThemeStyles {
         totalBg: "#111827",
         totalText: "#ffffff",
         cardBorder: "#dbe3ef",
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif',
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif',
       };
   }
 }
 
-function generateDocumentHtml(doc: PrintableDocument): string {
-  const { subtotal, vat, total } = calculateDocumentTotal(doc.items);
-  const title = doc.type === "quote" ? "QUOTATION" : "INVOICE";
-  const totalLabel = doc.type === "quote" ? "Total Amount" : "Amount Due";
+export function generateDocumentHtml(doc: PrintableDocument): string {
   const theme = doc.theme ?? "modern";
   const styles = getThemeStyles(theme);
   const business = doc.business;
+  const currency = business.currency || "USD";
+  const vatRate = normaliseVatRate(business.vatRate);
+  const paper = business.paperSize === "Letter" ? "Letter" : "A4";
+  const sheetWidth = paper === "Letter" ? "216mm" : "210mm";
+  const sheetHeight = paper === "Letter" ? "279.4mm" : "297mm";
+  const money = (value: number) => formatDocCurrency(value, currency);
+  const { subtotal, discount, vat, total } = calculateDocumentTotal(doc.items, {
+    vatRate,
+    discountPercent: doc.discountPercent,
+    discountFixed: doc.discountFixed,
+  });
+  const title = doc.type === "quote" ? "QUOTATION" : "INVOICE";
+  const totalLabel = doc.type === "quote" ? "Total Amount" : "Amount Due";
 
   const rows = doc.items
     .filter((item) => item.description.trim().length > 0)
@@ -138,8 +214,8 @@ function generateDocumentHtml(doc: PrintableDocument): string {
           <td>${escapeHtml(item.description)}</td>
           <td class="num">${Number(item.qty) || 0}</td>
           <td>${escapeHtml(item.unit || "—")}</td>
-          <td class="num">${formatCurrency(Number(item.rate) || 0)}</td>
-          <td class="num">${formatCurrency((Number(item.qty) || 0) * (Number(item.rate) || 0))}</td>
+          <td class="num">${money(Number(item.rate) || 0)}</td>
+          <td class="num">${money((Number(item.qty) || 0) * (Number(item.rate) || 0))}</td>
         </tr>`,
     )
     .join("");
@@ -152,8 +228,9 @@ function generateDocumentHtml(doc: PrintableDocument): string {
     doc.type === "quote" && doc.expiryDate
       ? { label: "Expires On", value: formatDate(doc.expiryDate) }
       : null,
-    { label: "Status", value: doc.status },
-  ].filter(Boolean) as { label: string; value: string }[];
+    doc.poNumber ? { label: "PO Number", value: doc.poNumber } : null,
+    { label: "Status", value: "", pill: statusPill(doc.status) },
+  ].filter(Boolean) as { label: string; value: string; pill?: string }[];
 
   const companyMetaLines = [
     business.address,
@@ -171,8 +248,30 @@ function generateDocumentHtml(doc: PrintableDocument): string {
     ? `<div class="notes"><strong>Notes</strong>${formatMultiline(doc.notes)}</div>`
     : "";
   const termsHtml = doc.terms
-    ? `<div class="terms"><strong>Terms & Conditions</strong>${formatMultiline(doc.terms)}</div>`
+    ? `<div class="terms"><strong>Terms &amp; Conditions</strong>${formatMultiline(doc.terms)}</div>`
     : "";
+
+  const bankLines = [
+    business.bankName ? `Bank: ${business.bankName}` : "",
+    business.bankAccountName ? `Account name: ${business.bankAccountName}` : "",
+    business.bankAccountNumber ? `Account number: ${business.bankAccountNumber}` : "",
+    business.bankBranch ? `Branch: ${business.bankBranch}` : "",
+  ].filter(Boolean);
+  const paymentHtml =
+    doc.type === "invoice" && bankLines.length > 0
+      ? `<div class="notes payment"><strong>Payment Details</strong>${bankLines
+          .map(escapeHtml)
+          .join("<br />")}<br />Reference: ${escapeHtml(doc.id)}</div>`
+      : "";
+
+  const discountLabel =
+    (Number(doc.discountPercent) || 0) > 0 ? ` (${Number(doc.discountPercent)}%)` : "";
+  const discountRow =
+    discount > 0
+      ? `<div class="total-row"><span>Discount${escapeHtml(discountLabel)}</span><strong>${money(-discount)}</strong></div>`
+      : "";
+
+  const footerLeft = cssString(business.name ? `${business.name} — ${doc.id}` : doc.id);
 
   return `<!doctype html>
 <html lang="en">
@@ -181,7 +280,22 @@ function generateDocumentHtml(doc: PrintableDocument): string {
   <title>${escapeHtml(title)} ${escapeHtml(doc.id)}</title>
   <style>
     * { box-sizing: border-box; }
-    @page { size: A4; margin: 0; }
+    @page {
+      size: ${paper};
+      margin: 16mm 12mm 20mm 12mm;
+      @bottom-left {
+        content: '${footerLeft}';
+        font-family: ${styles.fontFamily};
+        font-size: 8pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: 'Page ' counter(page) ' of ' counter(pages);
+        font-family: ${styles.fontFamily};
+        font-size: 8pt;
+        color: #64748b;
+      }
+    }
     body {
       margin: 0;
       font-family: ${styles.fontFamily};
@@ -191,15 +305,16 @@ function generateDocumentHtml(doc: PrintableDocument): string {
       print-color-adjust: exact;
     }
     .page {
-      width: 210mm;
-      min-height: 297mm;
+      width: ${sheetWidth};
+      min-height: ${sheetHeight};
       margin: 0 auto;
-      padding: 14mm 12mm;
+      padding: 0;
       background: #fff;
       box-shadow: 0 10px 30px rgba(0,0,0,0.06);
       display: flex;
       flex-direction: column;
     }
+    .sheet-body { padding: 14mm 12mm; display: flex; flex-direction: column; flex: 1; }
     header.top {
       display: flex;
       justify-content: space-between;
@@ -270,7 +385,17 @@ function generateDocumentHtml(doc: PrintableDocument): string {
       font-weight: 400;
       color: #4b5563;
     }
+    .pill {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; table-layout: fixed; }
+    thead { display: table-header-group; }
     th.desc { width: 46%; }
     th.qty { width: 10%; }
     th.unit { width: 14%; }
@@ -352,12 +477,20 @@ function generateDocumentHtml(doc: PrintableDocument): string {
     }
     @media print {
       body { background: #fff; }
-      .page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 14mm 12mm; box-shadow: none; display: flex; flex-direction: column; }
+      /* The @page rule supplies margins and the repeating footer/page numbers,
+         so the on-screen sheet chrome is dropped when printing. */
+      .page { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
+      .sheet-body { padding: 0; }
+      .footer { display: none; }
+    }
+    @media screen {
+      body { padding: 24px 0; }
     }
   </style>
 </head>
 <body>
   <main class="page">
+    <div class="sheet-body">
     <header class="top">
       <div class="brand">
         ${logoHtml}
@@ -387,7 +520,7 @@ function generateDocumentHtml(doc: PrintableDocument): string {
           (row) => `
         <div class="meta-card">
           <div class="meta-label">${escapeHtml(row.label)}</div>
-          <div class="meta-value meta-value-muted">${escapeHtml(row.value)}</div>
+          <div class="meta-value meta-value-muted">${row.pill ?? escapeHtml(row.value)}</div>
         </div>`,
         )
         .join("")}
@@ -407,11 +540,13 @@ function generateDocumentHtml(doc: PrintableDocument): string {
     </table>
 
     <section class="totals">
-      <div class="total-row"><span>Subtotal</span><strong>${formatCurrency(subtotal)}</strong></div>
-      <div class="total-row"><span>VAT (15%)</span><strong>${formatCurrency(vat)}</strong></div>
-      <div class="total-row"><span>${totalLabel}</span><strong>${formatCurrency(total)}</strong></div>
+      <div class="total-row"><span>Subtotal</span><strong>${money(subtotal)}</strong></div>
+      ${discountRow}
+      <div class="total-row"><span>VAT (${vatRate}%)</span><strong>${money(vat)}</strong></div>
+      <div class="total-row"><span>${totalLabel}</span><strong>${money(total)}</strong></div>
     </section>
 
+    ${paymentHtml}
     ${notesHtml}
     ${termsHtml}
 
@@ -419,6 +554,7 @@ function generateDocumentHtml(doc: PrintableDocument): string {
       ${business.name ? `<span>${escapeHtml(business.name)}</span>` : ""}
       <span>Generated ${new Date().toLocaleDateString("en-GB")}</span>
     </footer>
+    </div>
   </main>
 </body>
 </html>`;
@@ -433,27 +569,48 @@ export function printDocument(doc: PrintableDocument): void {
   document.body.appendChild(iframe);
 
   const printWindow = iframe.contentWindow;
-  const printDocument = iframe.contentDocument || iframe.contentWindow?.document;
-  if (!printDocument) {
+  const printDoc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!printWindow || !printDoc) {
     iframe.remove();
     return;
   }
 
-  printDocument.open();
-  printDocument.write(generateDocumentHtml(doc));
-  printDocument.close();
+  printDoc.open();
+  printDoc.write(generateDocumentHtml(doc));
+  printDoc.close();
+
+  // The hidden iframe must be tall enough for the whole document, otherwise
+  // the print dialog silently clips everything past the first page.
+  const syncSize = () => {
+    const height = Math.max(
+      printDoc.documentElement?.scrollHeight ?? 0,
+      printDoc.body?.scrollHeight ?? 0,
+    );
+    if (height > 0) iframe.style.height = `${height}px`;
+  };
+  syncSize();
+  printWindow.addEventListener("load", syncSize);
 
   const triggerPrint = () => {
-    printWindow?.focus();
-    printWindow?.print();
+    syncSize();
+    printWindow.focus();
+    printWindow.print();
     window.setTimeout(() => iframe.remove(), 1000);
   };
 
-  const logo = printDocument.querySelector("img");
-  if (logo && !logo.complete) {
-    logo.addEventListener("load", triggerPrint, { once: true });
-    logo.addEventListener("error", triggerPrint, { once: true });
-  } else {
-    window.setTimeout(triggerPrint, 100);
-  }
+  const logo = printDoc.querySelector("img");
+  const logoReady =
+    !logo || logo.complete
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          logo.addEventListener("load", () => resolve(), { once: true });
+          logo.addEventListener("error", () => resolve(), { once: true });
+        });
+  const fonts = printDoc as Document & { fonts?: { ready: Promise<unknown> } };
+  const fontsReady = fonts.fonts?.ready ?? Promise.resolve();
+
+  void Promise.race([
+    Promise.all([logoReady, fontsReady]),
+    new Promise((resolve) => window.setTimeout(resolve, 1500)),
+  ]).then(triggerPrint);
 }
