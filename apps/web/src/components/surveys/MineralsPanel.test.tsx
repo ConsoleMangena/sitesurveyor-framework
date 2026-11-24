@@ -54,6 +54,8 @@ describe("MineralsPanel", () => {
     expect(screen.getByText(/Not screened by this dataset \(1\)/)).toBeInTheDocument();
     expect(screen.getByText("Diamonds (kimberlite)")).toBeInTheDocument();
     expect(screen.getByText(/Would need: Airborne magnetics/)).toBeInTheDocument();
+    // The always-visible chip keeps the blind spot on screen even when the details are collapsed.
+    expect(screen.getByText("Not screened: 1")).toBeInTheDocument();
   });
 
   it("renders nothing for a run that screened no commodities", () => {

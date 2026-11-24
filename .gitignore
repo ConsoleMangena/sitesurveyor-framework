@@ -114,3 +114,7 @@ shadcn-admin/
 /manifests-v2/
 /metadata/
 /PROMO_VIDEO.md
+
+# Engine evaluation scratch (synthetic AOIs + generated reports)
+apps/engine/.eval-cache/
+apps/engine/reports/

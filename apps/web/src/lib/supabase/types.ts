@@ -3441,6 +3441,7 @@ export type Database = {
           job_id: string | null
           latitude: number
           longitude: number
+          priority: number
           progress: number
           project_id: string | null
           quoted_credits: number | null
@@ -3470,6 +3471,7 @@ export type Database = {
           job_id?: string | null
           latitude: number
           longitude: number
+          priority?: number
           progress?: number
           project_id?: string | null
           quoted_credits?: number | null
@@ -3499,6 +3501,7 @@ export type Database = {
           job_id?: string | null
           latitude?: number
           longitude?: number
+          priority?: number
           progress?: number
           project_id?: string | null
           quoted_credits?: number | null

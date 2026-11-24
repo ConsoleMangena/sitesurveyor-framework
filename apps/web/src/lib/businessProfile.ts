@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
+export type PaperSize = "A4" | "Letter";
+
 export interface BusinessProfile {
   name: string;
   address: string;
@@ -7,6 +9,17 @@ export interface BusinessProfile {
   phone: string;
   email: string;
   website: string;
+  /** ISO 4217 currency code used on printed quotes and invoices. */
+  currency: string;
+  /** VAT percentage applied on printed documents (0 = VAT exempt). */
+  vatRate: number;
+  /** Paper size of the print export. */
+  paperSize: PaperSize;
+  /** Bank details printed on invoices when set. */
+  bankName: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  bankBranch: string;
 }
 
 const STORAGE_KEY = "sitesurveyor-business-profile";
@@ -18,6 +31,13 @@ const DEFAULT_PROFILE: BusinessProfile = {
   phone: "",
   email: "",
   website: "",
+  currency: "USD",
+  vatRate: 15,
+  paperSize: "A4",
+  bankName: "",
+  bankAccountName: "",
+  bankAccountNumber: "",
+  bankBranch: "",
 };
 
 export function loadBusinessProfile(): BusinessProfile {
@@ -25,7 +45,13 @@ export function loadBusinessProfile(): BusinessProfile {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_PROFILE;
     const parsed = JSON.parse(raw) as Partial<BusinessProfile>;
-    return { ...DEFAULT_PROFILE, ...parsed };
+    const merged = { ...DEFAULT_PROFILE, ...parsed };
+    // Sanitise the numeric/enum fields so a hand-edited storage entry cannot
+    // break the print export.
+    merged.currency = /^[A-Za-z]{3}$/.test(merged.currency) ? merged.currency.toUpperCase() : DEFAULT_PROFILE.currency;
+    merged.vatRate = Number.isFinite(merged.vatRate) ? Math.min(100, Math.max(0, merged.vatRate)) : DEFAULT_PROFILE.vatRate;
+    merged.paperSize = merged.paperSize === "Letter" ? "Letter" : "A4";
+    return merged;
   } catch {
     return DEFAULT_PROFILE;
   }

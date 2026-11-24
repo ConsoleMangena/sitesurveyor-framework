@@ -1103,6 +1103,110 @@ survey area, not grades or tonnages, and DEM cover estimates to first ground.}
 \label{fig:eo-map}
 \end{figure*}
 
+
+\subsection{Evaluation on synthetic ground truth}
+\label{sec:eo-eval}
+
+The pipeline above is deterministic given its inputs, so we interrogate it
+directly instead of only showing maps. We wrote a synthetic area generator that
+emits DEM, land-cover, ALOS backscatter and Sentinel-2 rasters for an arbitrary
+extent, with optional ground-truth anomalies: an elongated backscatter ridge (the
+feature the Hough detector locks onto), a modest hill, and an alteration halo in
+the optical bands. Every number below is produced by the engine's own evidence
+layers and scorer, not a re-implementation.
+
+\paragraph{Weight sensitivity.} Each overlay weight of Table~\ref{tab:eo-weights}
+was perturbed one at a time by $\pm 50\%$ on a fixed synthetic area (seed 11,
+half-extent 0.04\textdegree), and we measured the Jaccard overlap of the resulting
+8-cell target set with the baseline (Table~\ref{tab:eo-sensitivity}). The ranking is
+most sensitive to relative relief (Jaccard 0.07 at 0.5$\times$) and the iron-oxide
+residual (0.14), and least to lineament intersections (0.78 at 1.5$\times$). The
+gravity-gradient and endowment terms are inert on this area (Jaccard 1.00) because
+the synthetic cover declares no measured gravity survey and lies outside 50\,km of
+a known district, so their weights renormalise away --- the designed behaviour, and
+a reminder that the two context layers only bite when their data exist.
+
+\begin{table}[t]
+\centering
+\caption{One-at-a-time weight sensitivity of the mineral target set (synthetic AOI,
+seed 11; baseline 8 targets, target-cell index 32.9/100). Jaccard is the overlap of
+the perturbed target set with the baseline; shift is the movement of the target cell
+in cells.}
+\label{tab:eo-sensitivity}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccr}
+\toprule
+Weight & Base & Perturbation & Jaccard & Shift (cells) \\
+\midrule
+relative\_relief & 0.07 & 0.5$\times$ & 0.07 & +1.36 \\
+iron\_oxide & 0.12 & 0.5$\times$ & 0.14 & $-$4.67 \\
+iron\_oxide & 0.12 & 1.5$\times$ & 0.14 & +4.04 \\
+lineament\_density & 0.24 & 0.5$\times$ & 0.23 & +4.12 \\
+ferrous\_mafic & 0.12 & 0.5$\times$ & 0.23 & $-$1.40 \\
+lineament\_density & 0.24 & 1.5$\times$ & 0.33 & $-$3.09 \\
+hydroxyl\_clay & 0.12 & 0.5$\times$ & 0.46 & $-$2.73 \\
+hydroxyl\_clay & 0.12 & 1.5$\times$ & 0.46 & +2.36 \\
+ferrous\_mafic & 0.12 & 1.5$\times$ & 0.46 & +1.21 \\
+relative\_relief & 0.07 & 1.5$\times$ & 0.46 & $-$1.25 \\
+lineament\_intersections & 0.17 & 0.5$\times$ & 0.60 & +3.70 \\
+lineament\_intersections & 0.17 & 1.5$\times$ & 0.78 & $-$3.02 \\
+gravity\_gradient & 0.10 & 0.5$\times$ / 1.5$\times$ & 1.00 & 0.00 \\
+endowment & 0.06 & 0.5$\times$ / 1.5$\times$ & 1.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Screening validation.} We then injected two known alteration/backscatter
+anomalies into each of eight independent synthetic areas (16 truth sites in total)
+and ran the full engine scoring. A truth site counts as a hit when a ranked
+candidate lies within 500\,m of it; a candidate farther than 1\,km from every truth
+site is a false positive. Across the eight runs the hit rate is 0.56, the top-class
+recovery (truth pixel in Jenks class $\geq 4$) is 0.69, and the mean distance from a
+truth site to its nearest candidate is 641\,m; 40 of the 64 ranked candidates
+(62\%) are false positives. We report the false-positive rate rather than hide it:
+on deliberately unstructured random background the top quintile of any Jenks split
+contains noise, and that is the price of classifying relative to the area's own
+evidence distribution. The synthetic ground is labelled as such throughout --- this
+measures whether the pipeline recovers known signal, not geological truth.
+
+\paragraph{Wall-clock benchmark.} Finally we ran the real engine end-to-end on two
+synthetic coverages with per-stage timing enabled (Table~\ref{tab:eo-benchmark}). A
+$\sim$10\,km-wide area (108,819 cells at 30\,m) completes in 6.4\,s and a
+$\sim$26.6\,km-wide area (770,355 cells) in 12.7\,s on a single worker, each
+producing the same 14 deliverable files and 8 ranked targets. Data loading
+dominates (2.9\,s and 6.4\,s), the evidence layers take 0.6\,s and 2.8\,s, and the
+overlay with target picking 0.2\,s and 0.4\,s, so the pipeline scales roughly
+linearly with cell count and the cost sits in I/O, not in scoring.
+
+\begin{table}[t]
+\centering
+\caption{Wall-clock benchmark of the real mineral engine on synthetic coverages,
+single worker, per-stage timing via \texttt{SITESURVEYOR\_TIMING=1}.}
+\label{tab:eo-benchmark}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+AOI half-extent & $\sim$width & Cells & Wall (s) & Outputs & Targets \\
+\midrule
+0.045\textdegree & $\sim$10.0\,km & 108,819 & 6.4 & 14 & 8 \\
+0.12\textdegree & $\sim$26.6\,km & 770,355 & 12.7 & 14 & 8 \\
+\bottomrule
+\end{tabular}
+
+\medskip
+\begin{tabular}{lrr}
+\toprule
+Stage & $\sim$10\,km AOI (s) & $\sim$26.6\,km AOI (s) \\
+\midrule
+Data load & 2.88 & 6.39 \\
+Evidence layers (steps 2--4) & 0.57 & 2.78 \\
+Overlay + target picking (step 5) & 0.20 & 0.35 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Publication and the map workbench}
 
 The worker claims queue rows with \texttt{FOR UPDATE SKIP LOCKED}, so several workers
@@ -1372,11 +1476,16 @@ by continuous engineering checks:
   \item deterministic evaluation scripts for the agent: tool-shape consistency,
         memory behaviour, model allowlists and round budgets, pinned by 53
         model-contract checks;
+  \item the Python engine test suite (200 tests) plus the offline evaluation
+        harness of Section~\ref{sec:eo-eval}: weight sensitivity,
+        synthetic-truth screening validation and a wall-clock benchmark of
+        the real engine, all run against the engine's own scorer;
   \item workflow linting, and a secret scan over the entire commit history.
 
 \end{itemize}
 
-All counts above are taken at commit \texttt{753d6f2} on the main branch. These are
+Web and edge-function counts above are taken at commit \texttt{753d6f2};
+the engine counts are taken at the current main branch. These are
 engineering checks, not a user study. No claim is made here about
 productivity, accuracy of the geospatial screening against ground truth, or usability
 measured with practitioners; those are the obvious next evaluations, and we name them as

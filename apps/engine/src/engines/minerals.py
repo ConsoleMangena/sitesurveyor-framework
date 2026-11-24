@@ -27,6 +27,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 # Import config FIRST before rasterio/pyproj to ensure PROJ paths are initialized
 import src.config as cfg
 
+# Stage timing for scripts/benchmark.py: set SITESURVEYOR_TIMING=1 to get per-stage
+# seconds on stdout. Off by default so normal runs keep their current output.
+import os as _os
+import time as _time
+
+_TIMING = _os.environ.get("SITESURVEYOR_TIMING") == "1"
+_stage_t0 = _time.perf_counter()
+
+
+def _stage(label: str) -> None:
+    global _stage_t0
+    if _TIMING:
+        now = _time.perf_counter()
+        print(f"      [timing] {label}: {now - _stage_t0:.2f}s")
+        _stage_t0 = now
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -84,6 +100,7 @@ def run_minerals_survey(
 
     # 1. Load data layers
     print("[1/6] Loading multi-spectral, terrain and geophysical rasters...")
+    _stage("start")
     dem = warp(cfg.RAW / "dem.tif", 1)
     lc = warp(cfg.RAW / "landcover.tif", 1, resampling=Resampling.nearest)
     alos_hv = warp(cfg.RAW / "alos.tif", 2)
@@ -164,6 +181,7 @@ def run_minerals_survey(
     del relief
     norm_endow = robust_norm(endowment)
     del endowment
+    _stage("2-4 evidence layers")
 
     evidence_layers = {
         "lineament_density": norm_lin,
@@ -188,17 +206,21 @@ def run_minerals_survey(
     # before handing it to the commodity screen stretched gold roughly 20 points above the
     # other eight on identical evidence, so gold ranked first and read "indicated" on
     # ground whose evidence supports iron ore, or nothing at all.
-    gold_index = commodity_screen.commodity_index(evidence_layers, cfg.MINERAL_WEIGHTS)
+    # The overlay -> classes -> candidates path is shared with the evaluation scripts
+    # (src/utils/scoring.py), so published numbers are the engine's own arithmetic.
+    from src.utils.scoring import score_prospectivity
+    scored = score_prospectivity(
+        evidence_layers, cfg.MINERAL_WEIGHTS, lc,
+        target_row=cfg.TARGET_ROW, target_col=cfg.TARGET_COL,
+        log=lambda msg: print(f"      {msg}"),
+    )
+    gold_index = scored["index"]
+    breaks = scored["breaks"]
+    classes = scored["classes"]
     gc.collect()
 
     water_mask = (lc == 80)
     builtup_mask = (lc == 50)
-
-    valid_scores = gold_index[np.isfinite(gold_index) & ~water_mask & ~builtup_mask]
-    breaks = jenks_breaks(valid_scores, k=5)
-    print(f"      Natural breaks (k=5): {[round(float(b), 1) for b in breaks]}")
-
-    classes = classify_zones(gold_index, breaks, water_mask=water_mask, builtup_mask=builtup_mask)
 
     # Target site assessment
     tr, tc = cfg.TARGET_ROW, cfg.TARGET_COL
@@ -213,12 +235,10 @@ def run_minerals_survey(
     print(f"      Target Coordinate Cell: {t_score:.1f}/100 ({class_names.get(t_class)})")
     print(f"      Target 150m Parcel Mean: {local_mean:.1f}/100 ({class_names.get(local_class)})")
 
-    # Candidate exploration targets (with border exclusion and proximity weighting)
-    candidates = find_candidate_sites(
-        gold_index, classes, min_class=4, min_distance_m=500.0, top_k=8,
-        target_row=tr, target_col=tc, border_margin_px=25, proximity_weight=0.03
-    )
+    # Candidate exploration targets come from the shared scorer above.
+    candidates = scored["candidates"]
     print(f"      Identified {len(candidates)} high-potential mineral exploration targets")
+    _stage("5 overlay + targets")
 
     def field_read(row: int, col: int) -> dict:
         """

@@ -197,6 +197,8 @@ export interface StartSurveyInput {
   address: string;
   dataSources?: Record<string, string>;
   composite?: Record<string, unknown>;
+  /** Queue priority: higher claims first, ties stay FIFO. -100..100, 0 = normal. */
+  priority: number;
 }
 
 /** Raised when the workspace has run out of credits.
@@ -558,6 +560,7 @@ export async function startSurvey(input: StartSurveyInput): Promise<StartSurveyO
       address: input.address,
       dataSources: input.dataSources ?? {},
       composite: input.composite ?? {},
+      priority: input.priority,
     },
   });
 

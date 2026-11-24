@@ -41,6 +41,8 @@ interface StartInput {
   address: string;
   dataSources: Record<string, string>;
   composite: Record<string, unknown>;
+  /** Queue priority: higher claims first, ties stay FIFO. -100..100, 0 = normal. */
+  priority: number;
 }
 
 function isUuid(value: unknown): value is string {
@@ -100,6 +102,11 @@ export function validate(rawBody: unknown): { input?: StartInput; problems: stri
     problems.push("The linked project must be a valid project.");
   }
 
+  const priority = Number(body.priority ?? 0);
+  if (!Number.isInteger(priority) || priority < -100 || priority > 100) {
+    problems.push("Priority must be an integer between -100 and 100.");
+  }
+
   if (problems.length) return { problems };
 
   return {
@@ -122,6 +129,7 @@ export function validate(rawBody: unknown): { input?: StartInput; problems: stri
       composite: typeof body.composite === "object" && body.composite !== null
         ? body.composite as Record<string, unknown>
         : {},
+      priority,
     },
   };
 }
@@ -323,6 +331,7 @@ export async function start(
       data_sources: input.dataSources,
       composite: input.composite,
       estimated_minutes: estimatedMinutes(input.categories),
+      priority: input.priority,
       quoted_credits: charge.charged,
       surface_area_km2: quote?.surface_area_km2 ?? null,
       credit_quote: charge.quote,

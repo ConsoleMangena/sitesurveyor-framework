@@ -58,7 +58,7 @@ import { MetricStrip } from "@/components/dashboard/MetricStrip.tsx";
 import { LineItemsEditor } from "@/components/finance/LineItemsEditor.tsx";
 import { DocumentThemeSelector } from "@/components/finance/DocumentThemeSelector.tsx";
 import { BusinessProfileDialog } from "@/components/finance/BusinessProfileDialog.tsx";
-import { printDocument } from "@/lib/printDocument.ts";
+import { formatDocCurrency, printDocument } from "@/lib/printDocument.ts";
 import { useBusinessProfile, type BusinessProfile } from "@/lib/businessProfile.ts";
 import { useDocumentDefaults } from "@/lib/documentDefaults.ts";
 import type { DocumentTheme } from "@/lib/printDocument.ts";
@@ -165,8 +165,7 @@ function InvoiceDetail({
   };
   const calcTotal = (rows: InvoiceLineItem[]) =>
     rows.reduce((s, item) => s + (Number(item.qty) || 0) * (Number(item.rate) || 0), 0);
-  const formatCurrency = (value: number) =>
-    `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const formatCurrency = (value: number) => formatDocCurrency(value, business.currency || "USD");
   const formatDate = (isoDate: string | null | undefined) => {
     if (!isoDate) return "—";
     return new Date(isoDate).toLocaleDateString("en-GB", {
@@ -199,7 +198,7 @@ function InvoiceDetail({
   };
 
   const subtotal = calcTotal(items);
-  const vat = subtotal * 0.15;
+  const vat = subtotal * ((business.vatRate ?? 15) / 100);
   const total = subtotal + vat;
   const isDraft = invoice.status === "Draft";
   const isPaid = invoice.status === "Paid";
@@ -709,8 +708,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
   const calcTotal = (items: InvoiceLineItem[]) =>
     items.reduce((s, item) => s + (Number(item.qty) || 0) * (Number(item.rate) || 0), 0);
 
-  const formatCurrency = (value: number) =>
-    `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const formatCurrency = (value: number) => formatDocCurrency(value, profile.currency || "USD");
 
   const formatDate = (isoDate: string | null | undefined) => {
     if (!isoDate) return "—";
@@ -743,7 +741,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
     ];
     const csvRows = rows.map((inv) => {
       const subtotal = calcTotal(inv.items);
-      const vat = subtotal * 0.15;
+      const vat = subtotal * ((profile.vatRate ?? 15) / 100);
       const total = subtotal + vat;
       return [
         inv.id,

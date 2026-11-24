@@ -366,7 +366,22 @@ def set_target_site(
     CLIENT_ADDRESS = (address or "").strip() or DEFAULT_CLIENT_ADDRESS
 
     # Automatic UTM Zone calculation:
-    # 6-degree longitudinal zones, 326xx for North, 327xx for South
+    # 6-degree longitudinal zones, 326xx for North, 327xx for South.
+    #
+    # REGION LIMIT: UTM is only defined between 84S and 80N. Above 80N (most of the
+    # Arctic) or below 84S (Antarctica) the zone math still produces an EPSG code but
+    # the projection distorts badly, so for polar AOIs set EPSG explicitly to UPS
+    # (EPSG:32661 north / EPSG:32761 south) or a local equal-area CRS instead of
+    # relying on the automatic zone. The 30 m cell size (CELL) is likewise a
+    # mid-latitude assumption: at high latitudes one cell covers less ground, which
+    # the 600 m lineament and 500 m target-spacing rules do not compensate for.
+    if abs(TARGET_LAT) > 80.0:
+        import warnings
+        warnings.warn(
+            f"AOI at latitude {TARGET_LAT} is outside the valid UTM range (84S-80N); "
+            "set cfg.EPSG to UPS (32661/32761) or a local equal-area CRS before running.",
+            stacklevel=2,
+        )
     zone_number = int(np.floor((TARGET_LON + 180.0) / 6.0)) + 1
     epsg_code = (32700 + zone_number) if TARGET_LAT < 0 else (32600 + zone_number)
     UTM_ZONE = zone_number

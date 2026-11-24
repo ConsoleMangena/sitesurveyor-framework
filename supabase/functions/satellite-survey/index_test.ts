@@ -61,6 +61,19 @@ function fixture() {
   return { store, calls, failures, request };
 }
 
+Deno.test("queue priority defaults to 0 and accepts -100..100", () => {
+  assertEquals(validate(BODY).input?.priority, 0);
+  assertEquals(validate({ ...BODY, priority: 50 }).input?.priority, 50);
+  assertEquals(validate({ ...BODY, priority: -100 }).input?.priority, -100);
+});
+
+Deno.test("out-of-range or fractional priority is rejected", () => {
+  for (const priority of [101, -101, 1.5, "high"]) {
+    const { problems } = validate({ ...BODY, priority });
+    assertEquals(problems, ["Priority must be an integer between -100 and 100."], `priority=${priority}`);
+  }
+});
+
 Deno.test("valid job/project IDs remain distinct; optional project IDs stay null", () => {
   assertEquals(validate(BODY).input?.projectId, null);
   assertEquals(validate({ ...BODY, projectId: null }).input?.projectId, null);

@@ -45,8 +45,8 @@ import { BusinessProfileDialog } from "@/components/finance/BusinessProfileDialo
 import { SendPreviewDialog } from "@/components/finance/SendPreviewDialog.tsx";
 import { ConfirmDialog } from "@/components/templates/ConfirmDialog.tsx";
 import { useDialogState } from "@/lib/hooks/useDialogState.ts";
-import { printDocument } from "@/lib/printDocument.ts";
-import { useBusinessProfile } from "@/lib/businessProfile.ts";
+import { formatDocCurrency, printDocument } from "@/lib/printDocument.ts";
+import { useBusinessProfile, type BusinessProfile } from "@/lib/businessProfile.ts";
 import { useDocumentDefaults } from "@/lib/documentDefaults.ts";
 import { cn } from "@/lib/utils";
 
@@ -89,8 +89,8 @@ function calculateTotal(items: LineItem[]) {
   return items.reduce((sum, item) => sum + (Number(item.qty) || 0) * (Number(item.rate) || 0), 0);
 }
 
-function formatCurrency(value: number) {
-  return `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function formatCurrency(value: number, currency = "USD") {
+  return formatDocCurrency(value, currency);
 }
 
 function formatDate(isoDate: string) {
@@ -104,6 +104,7 @@ function formatDate(isoDate: string) {
 interface QuoteDetailProps {
   quote: UiQuote;
   items: LineItem[];
+  profile: BusinessProfile;
   savingNotes: boolean;
   notes: string;
   terms: string;
@@ -132,6 +133,7 @@ interface QuoteDetailProps {
 function QuoteDetail({
   quote,
   items,
+  profile,
   savingNotes,
   notes,
   terms,
@@ -151,7 +153,7 @@ function QuoteDetail({
   onSaveDetails,
 }: QuoteDetailProps) {
   const subtotal = calculateTotal(items);
-  const vat = subtotal * 0.15;
+  const vat = subtotal * ((profile.vatRate ?? 15) / 100);
   const total = subtotal + vat;
   const notesChanged = notes !== (quote.notes ?? "");
   const isDraft = quote.status === "Draft";
@@ -408,18 +410,18 @@ function QuoteDetail({
               <dl className="space-y-2 text-sm">
                 <div className="flex items-center justify-between">
                   <dt className="text-muted-foreground">Subtotal</dt>
-                  <dd className="font-medium tabular-nums">{formatCurrency(subtotal)}</dd>
+                  <dd className="font-medium tabular-nums">{formatCurrency(subtotal, profile.currency || "USD")}</dd>
                 </div>
                 <div className="flex items-center justify-between">
                   <dt className="text-muted-foreground">VAT (15%)</dt>
-                  <dd className="font-medium tabular-nums">{formatCurrency(vat)}</dd>
+                  <dd className="font-medium tabular-nums">{formatCurrency(vat, profile.currency || "USD")}</dd>
                 </div>
               </dl>
               <Separator className="my-3" />
               <div className="flex items-baseline justify-between">
                 <span className="text-sm font-medium">Total</span>
                 <span className="text-2xl font-semibold tabular-nums">
-                  {formatCurrency(total)}
+                  {formatCurrency(total, profile.currency || "USD")}
                 </span>
               </div>
             </CardContent>
@@ -1008,13 +1010,13 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
                     <div className="flex items-center justify-between">
                       <dt className="text-muted-foreground">Subtotal</dt>
                       <dd className="font-medium tabular-nums">
-                        {formatCurrency(quoteSubtotal)}
+                        {formatCurrency(quoteSubtotal, profile.currency || "USD")}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between">
                       <dt className="text-muted-foreground">VAT (15%)</dt>
                       <dd className="font-medium tabular-nums">
-                        {formatCurrency(quoteVat)}
+                        {formatCurrency(quoteVat, profile.currency || "USD")}
                       </dd>
                     </div>
                   </dl>
@@ -1022,7 +1024,7 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
                   <div className="flex items-baseline justify-between">
                     <span className="text-sm font-medium">Total</span>
                     <span className="text-2xl font-semibold tabular-nums">
-                      {formatCurrency(quoteTotal)}
+                      {formatCurrency(quoteTotal, profile.currency || "USD")}
                     </span>
                   </div>
                   <div className="mt-4 border-t pt-4">
@@ -1125,6 +1127,7 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
         <QuoteDetail
           quote={activeQuote}
           items={localItems}
+          profile={profile}
           savingNotes={savingNotes}
           notes={draftNotes}
           terms={defaults.terms}
@@ -1200,7 +1203,7 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
           },
           {
             label: "Accepted Value",
-            value: formatCurrency(quoteStats.acceptedTotal),
+            value: formatCurrency(quoteStats.acceptedTotal, profile.currency || "USD"),
             subtext: `${quoteStats.acceptedCount} ${
               quoteStats.acceptedCount === 1 ? "quote" : "quotes"
             }`,
@@ -1209,7 +1212,7 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
           },
           {
             label: "Average Quote",
-            value: formatCurrency(quoteStats.average),
+            value: formatCurrency(quoteStats.average, profile.currency || "USD"),
             tone: "info",
             icon: <FileText size={18} />,
           },
@@ -1276,7 +1279,7 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
                 <div className="text-xs text-muted-foreground truncate" title={quote.project}>{quote.project}</div>
                 <div className="flex items-center justify-between mt-2 text-xs">
                   <span className="text-muted-foreground">{formatDate(quote.date)}</span>
-                  <span className="font-semibold">{formatCurrency(total)}</span>
+                  <span className="font-semibold">{formatCurrency(total, profile.currency || "USD")}</span>
                 </div>
               </button>
             );
