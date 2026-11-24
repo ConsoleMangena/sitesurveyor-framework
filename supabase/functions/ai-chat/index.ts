@@ -11,11 +11,28 @@ import { runAgent, summarizeConversationTurns, type ChatTurn } from "../_shared/
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const NVIDIA_API_KEY = Deno.env.get("NVIDIA_API_KEY")!;
+// Mistral (`mstrl-…`) powers the selectable Mistral model. Optional: when it
+// is unset, Mistral ids fall back to the default NVIDIA model (see below).
+const MISTRAL_API_KEY = Deno.env.get("MISTRAL_API_KEY") ?? "";
 
 // ALLOWED_MODELS lives in _shared/models.ts (single source of truth for both
 // serve paths). It is the hard boundary: unknown values silently fall back to
 // the default via resolveModel().
-import { resolveModel, scoreComplexity } from "../_shared/models.ts";
+import {
+  ALLOWED_MODELS,
+  providerFor,
+  resolveModel,
+  scoreComplexity,
+} from "../_shared/models.ts";
+
+/** Allowlisted models whose provider key is set on this serve path. A selected
+ *  model without its key (e.g. Mistral while MISTRAL_API_KEY is unset) falls
+ *  back to the default instead of failing mid-turn. */
+const AVAILABLE_MODELS: ReadonlySet<string> = new Set(
+  [...ALLOWED_MODELS].filter((m) =>
+    providerFor(m) === "mistral" ? Boolean(MISTRAL_API_KEY) : Boolean(NVIDIA_API_KEY),
+  ),
+);
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -207,6 +224,7 @@ async function refreshConversationSummary(
   const batch = rows.slice(0, SUMMARY_BATCH);
   const summary = await summarizeConversationTurns({
     nvidiaApiKey: NVIDIA_API_KEY,
+    mistralApiKey: MISTRAL_API_KEY || undefined,
     priorSummary: currentSummary,
     turns: batch.map(({ role, content }) => ({ role, content })),
   });
@@ -294,7 +312,7 @@ Deno.serve(async (req) => {
   // stronger (still free) model so the weakest model doesn't carry them.
   const rawModel = typeof body.model === "string" ? body.model.trim() : "";
   const complexity = scoreComplexity(message, 0);
-  const model = resolveModel(rawModel || undefined, complexity);
+  const model = resolveModel(rawModel || undefined, complexity, AVAILABLE_MODELS);
 
   // Auth and conversation lookup are independent — race them together.
   const [user, convRes] = await Promise.all([
@@ -403,6 +421,7 @@ Deno.serve(async (req) => {
           history,
           userMessage: message,
           nvidiaApiKey: NVIDIA_API_KEY,
+          mistralApiKey: MISTRAL_API_KEY || undefined,
           supabaseUrl: SUPABASE_URL,
           serviceKey: SERVICE_ROLE_KEY,
           workspaceId: workspaceId ?? undefined,

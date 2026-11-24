@@ -54,6 +54,7 @@ export function buildOpenclawEnv(bindings: {
   SUPABASE_SERVICE_ROLE_KEY: string;
   WORKSPACE_ID?: string;
   NVIDIA_API_KEY?: string;
+  MISTRAL_API_KEY?: string;
 }): NodeJS.ProcessEnv {
   const superset: NodeJS.ProcessEnv = { ...process.env };
   if (bindings.SUPABASE_URL) superset.SITESURVEYOR_SUPABASE_URL = bindings.SUPABASE_URL;
@@ -64,6 +65,9 @@ export function buildOpenclawEnv(bindings: {
   if (bindings.WORKSPACE_ID) superset.SITESURVEYOR_WORKSPACE_ID = bindings.WORKSPACE_ID;
   else delete superset.SITESURVEYOR_WORKSPACE_ID;
   if (bindings.NVIDIA_API_KEY) superset.NVIDIA_API_KEY = bindings.NVIDIA_API_KEY;
+  // Set, or clear: a mistral-model turn must not inherit a stale key.
+  if (bindings.MISTRAL_API_KEY) superset.MISTRAL_API_KEY = bindings.MISTRAL_API_KEY;
+  else delete superset.MISTRAL_API_KEY;
   return superset;
 }
 

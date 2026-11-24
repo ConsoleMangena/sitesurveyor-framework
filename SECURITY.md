@@ -196,7 +196,7 @@ are outside this rate card.
 
 All `VITE_*` values are public build-time configuration: the Supabase URL, anon/publishable key,
 Solana cluster, public RPC URL, USDC mint and treasury address are safe there. Never expose
-`SUPABASE_SERVICE_ROLE_KEY`, `NVIDIA_API_KEY`, PesePay secret keys, seed phrases, private keys,
+`SUPABASE_SERVICE_ROLE_KEY`, `NVIDIA_API_KEY`, `MISTRAL_API_KEY`, PesePay secret keys, seed phrases, private keys,
 built-in wallet PINs, database passwords or unrestricted admin tokens. Keep real `.env` files out of
 source control (`.gitignore` allows only `.env.example`), and re-check generated bundles and logs
 after configuration changes.

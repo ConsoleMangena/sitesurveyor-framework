@@ -145,6 +145,11 @@ export default function PublicTransportPage() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [fleetView, setFleetView] = useState<FleetView>("split");
+  // Browse-first arrangement: the fleet catalog leads and the route planner
+  // opens from the compact route bar, so the first viewport is the storefront
+  // rather than a form. Fares always compute from the current route, which has
+  // a sample default, so the catalog is priced even while the editor is shut.
+  const [routeEditorOpen, setRouteEditorOpen] = useState(false);
 
   const [isBookingOpen, setIsBookingOpen] = useState(false);
   const [detailVehicle, setDetailVehicle] = useState<HireVehicle | null>(null);
@@ -435,8 +440,8 @@ export default function PublicTransportPage() {
       />
 
       <main id="public-main-content" tabIndex={-1}>
-        <section className="mx-auto grid w-full max-w-7xl gap-8 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start lg:gap-12 lg:py-16">
-          <div className="max-w-xl">
+        <section className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:py-16">
+          <div className="max-w-3xl">
             <span className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/5 px-3 py-1 text-micro font-semibold uppercase tracking-[0.14em] text-primary">
               <IconSteeringWheel className="size-3.5" aria-hidden="true" />
               Field vehicle hire
@@ -478,9 +483,58 @@ export default function PublicTransportPage() {
             </p>
           </div>
 
+          {/* Compact route bar: current route, distance and fleet size at a
+              glance; the full planner opens on demand below it. */}
+          <div data-testid="route-bar" className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border/80 bg-card px-4 py-3">
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-success/25 bg-success/10 px-2.5 py-1 text-xs font-semibold text-success">
+              <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-success/15 text-[9px] font-bold" aria-hidden="true">A</span>
+              <span className="truncate">{pickup.label}</span>
+            </span>
+            <IconRoute className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+              <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[9px] font-bold" aria-hidden="true">B</span>
+              <span className="truncate">{dropoff.label}</span>
+            </span>
+            <span className="hidden items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground sm:inline-flex">
+              <span>{distanceKm.toLocaleString()} km</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatDriveDuration(durationMinutes)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{baseFleet.length} vehicles</span>
+            </span>
+            <span className="ms-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSwapCoordinates}
+                title="Swap pickup and destination"
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 hover:text-primary"
+              >
+                <IconArrowsExchange className="size-3.5" aria-hidden="true" />
+                Swap
+              </button>
+              <button
+                type="button"
+                onClick={() => setRouteEditorOpen((open) => !open)}
+                aria-expanded={routeEditorOpen}
+                aria-controls="route-planner-panel"
+                className={cn(
+                  "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors",
+                  routeEditorOpen
+                    ? "border border-border/80 bg-background text-foreground hover:bg-muted"
+                    : "bg-primary text-primary-foreground hover:bg-primary/90",
+                )}
+              >
+                {routeEditorOpen ? "Hide planner" : "Edit route"}
+                <IconChevronDown className={cn("size-3.5 transition-transform", routeEditorOpen && "rotate-180")} aria-hidden="true" />
+              </button>
+            </span>
+          </div>
+
+          {routeEditorOpen ? (
           <section
+            id="route-planner-panel"
             aria-label="Route planner"
-            className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card"
+            className="mt-4 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card"
           >
             <div className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/80 px-4 py-3 sm:px-5">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -598,6 +652,7 @@ export default function PublicTransportPage() {
               </div>
             </div>
           </section>
+          ) : null}
         </section>
 
         <section ref={fleetRef} className="market-registry mt-10 scroll-mt-[calc(var(--public-header-h)+1rem)] sm:mt-12">

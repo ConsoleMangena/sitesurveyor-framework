@@ -31,6 +31,14 @@ import {
   EmptyTitle,
 } from "../../components/ui/empty.tsx";
 import { ResponsiveTable } from "../../components/ui/responsive-table.tsx";
+
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice.tsx";
 import FieldError from "../../components/errors/FieldError.tsx";
 import {
@@ -40,6 +48,19 @@ import {
 } from "../../components/dashboard/DashboardShell.tsx";
 import { KpiCard, KpiGrid } from "../../components/dashboard/KpiCard.tsx";
 import { useDatabaseStats } from "../../lib/hooks/useDatabaseStats.ts";
+
+import {
+  getWorkspaceSettings,
+  readPreference,
+  setWorkspacePreference,
+  updateWorkspaceSettings,
+  type WorkspacePreferenceKey,
+  type WorkspaceSettingsRow,
+} from "../../lib/repositories/workspaceSettings.ts";
+
+import { getMyWorkspaceMembership } from "../../lib/repositories/workspaces.ts";
+
+import type { TablesUpdate } from "../../lib/supabase/types.ts";
 import { useWorkspaceStorage } from "../../lib/hooks/useWorkspaceStorage.ts";
 import {
   getPesepayWallet,
@@ -98,9 +119,61 @@ function transactionKindLabel(kind: string) {
   return kind === "storage_purchase" ? "Storage" : "Invoice";
 }
 
+const TIMEZONES = [
+  "Africa/Harare",
+  "Africa/Johannesburg",
+  "Africa/Gaborone",
+  "Africa/Lusaka",
+  "Africa/Maputo",
+  "Africa/Lagos",
+  "Africa/Nairobi",
+  "Africa/Accra",
+  "Africa/Cairo",
+  "Europe/London",
+  "Europe/Berlin",
+  "America/New_York",
+  "America/Los_Angeles",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Australia/Sydney",
+  "UTC",
+];
+
+const CURRENCIES = ["USD", "ZWG", "ZAR", "BWP", "EUR", "GBP", "NGN", "KES", "GHS", "AED", "ZMW"];
+
+function SettingRow({
+  title,
+  description,
+  checked,
+  onCheckedChange,
+  disabled,
+}: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2 border-b py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{title}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
+      </div>
+      <Switch
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        disabled={disabled}
+        aria-label={title}
+        className="shrink-0"
+      />
+    </div>
+  );
+}
+
 function StatNote({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 rounded-none border border-destructive/20 bg-destructive/10 p-4">
+    <div className="flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4">
       <HardDrive size={16} className="mt-0.5 shrink-0 text-destructive" />
       <div className="min-w-0">
         <p className="text-sm font-medium">Unable to load storage info</p>
@@ -142,6 +215,13 @@ export default function WorkspaceSettingsPage({
   const [depositAmount, setDepositAmount] = useState("25");
   const [depositAttempted, setDepositAttempted] = useState(false);
   const [activeDepositId, setActiveDepositId] = useState<string | null>(null);
+
+  const [settingsRow, setSettingsRow] = useState<WorkspaceSettingsRow | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [prefSaving, setPrefSaving] = useState<WorkspacePreferenceKey | null>(null);
+  const [fieldSaving, setFieldSaving] = useState(false);
+  const [canManage, setCanManage] = useState(false);
 
   const returnedDepositId = searchParams.get("pesepay") === "wallet-return"
     ? searchParams.get("deposit")
@@ -188,6 +268,73 @@ export default function WorkspaceSettingsPage({
   useEffect(() => {
     void loadWallet();
   }, [loadWallet]);
+
+  const loadSettings = useCallback(async () => {
+    if (isPlatformAdmin) return;
+    try {
+      const [row, membership] = await Promise.all([
+        getWorkspaceSettings(workspaceId),
+        getMyWorkspaceMembership(workspaceId),
+      ]);
+      setSettingsRow(row);
+      setCanManage(membership?.role === "owner" || membership?.role === "admin");
+      setSettingsError(null);
+    } catch (loadError) {
+      setSettingsError(
+        loadError instanceof Error ? loadError.message : "Unable to load workspace settings.",
+      );
+    } finally {
+      setSettingsLoaded(true);
+    }
+  }, [workspaceId, isPlatformAdmin]);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const togglePreference = async (key: WorkspacePreferenceKey, value: boolean) => {
+    if (!canManage || prefSaving) return;
+    setSettingsRow((prev) =>
+      prev
+        ? {
+            ...prev,
+            settings: {
+              ...(prev.settings as Record<string, unknown>),
+              [key]: value,
+            } as WorkspaceSettingsRow["settings"],
+          }
+        : prev,
+    );
+    setPrefSaving(key);
+    setSettingsError(null);
+    try {
+      const next = await setWorkspacePreference(workspaceId, key, value);
+      setSettingsRow(next);
+    } catch (saveError) {
+      setSettingsError(
+        saveError instanceof Error ? saveError.message : "Unable to save the setting.",
+      );
+      void loadSettings();
+    } finally {
+      setPrefSaving(null);
+    }
+  };
+
+  const changeSettingsField = async (patch: TablesUpdate<"workspace_settings">) => {
+    if (!canManage || fieldSaving) return;
+    setFieldSaving(true);
+    setSettingsError(null);
+    try {
+      const next = await updateWorkspaceSettings(workspaceId, patch);
+      setSettingsRow(next);
+    } catch (saveError) {
+      setSettingsError(
+        saveError instanceof Error ? saveError.message : "Unable to save workspace preferences.",
+      );
+    } finally {
+      setFieldSaving(false);
+    }
+  };
 
   const checkDeposit = useCallback(async (depositId: string) => {
     setActiveDepositId(depositId);
@@ -314,30 +461,6 @@ export default function WorkspaceSettingsPage({
           )}
         </DashboardSection>
 
-        <DashboardSection title="Notifications">
-          <Card>
-            <CardContent className="pt-4">
-              <div className="flex flex-col gap-2 border-b py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Email notifications</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                    Receive email updates for important events
-                  </p>
-                </div>
-                <Switch defaultChecked />
-              </div>
-              <div className="flex flex-col gap-2 border-b py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Project updates</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                    Get notified about project changes
-                  </p>
-                </div>
-                <Switch defaultChecked />
-              </div>
-            </CardContent>
-          </Card>
-        </DashboardSection>
       </DashboardShell>
     );
   }
@@ -375,6 +498,71 @@ export default function WorkspaceSettingsPage({
           </Button>
         }
       />
+
+      {settingsError ? (
+        <ErrorNotice
+          tone="danger"
+          layout="banner"
+          title="Unable to load or save workspace settings"
+          action={
+            <Button variant="outline" size="sm" onClick={() => void loadSettings()}>
+              Try again
+            </Button>
+          }
+        >
+          {settingsError}
+        </ErrorNotice>
+      ) : null}
+
+      <DashboardSection title="Workspace preferences">
+        <Card>
+          <CardContent className="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="ws-timezone">Timezone</Label>
+              <Select
+                value={settingsRow?.timezone ?? "Africa/Harare"}
+                onValueChange={(value) => void changeSettingsField({ timezone: value })}
+                disabled={!settingsLoaded || !canManage || fieldSaving}
+              >
+                <SelectTrigger id="ws-timezone" aria-label="Timezone">
+                  <SelectValue placeholder="Select timezone" />
+                </SelectTrigger>
+                <SelectContent>
+                  {TIMEZONES.map((tz) => (
+                    <SelectItem key={tz} value={tz}>
+                      {tz.replace(/_/g, " ")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ws-currency">Default currency</Label>
+              <Select
+                value={settingsRow?.default_currency ?? "USD"}
+                onValueChange={(value) => void changeSettingsField({ default_currency: value })}
+                disabled={!settingsLoaded || !canManage || fieldSaving}
+              >
+                <SelectTrigger id="ws-currency" aria-label="Default currency">
+                  <SelectValue placeholder="Select currency" />
+                </SelectTrigger>
+                <SelectContent>
+                  {CURRENCIES.map((currency) => (
+                    <SelectItem key={currency} value={currency}>
+                      {currency}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {!canManage && settingsLoaded && (
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                Only workspace owners and admins can change workspace preferences.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </DashboardSection>
 
       <DashboardSection title="Prepaid balance">
         <Card>
@@ -580,7 +768,7 @@ export default function WorkspaceSettingsPage({
                     </span>
                   </div>
                   <div
-                    className="h-2 overflow-hidden rounded-none bg-muted"
+                    className="h-2 overflow-hidden rounded-full bg-muted"
                     role="progressbar"
                     aria-valuenow={Math.min(percent, 100)}
                     aria-valuemin={0}
@@ -608,8 +796,8 @@ export default function WorkspaceSettingsPage({
                   <div
                     className={
                       overQuota
-                        ? "flex items-start gap-3 rounded-none border border-destructive/20 bg-destructive/10 p-4"
-                        : "flex items-start gap-3 rounded-none border border-warning/20 bg-warning/10 p-4"
+                        ? "flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4"
+                        : "flex items-start gap-3 rounded-lg border border-warning/20 bg-warning/10 p-4"
                     }
                   >
                     <HardDrive
@@ -667,7 +855,7 @@ export default function WorkspaceSettingsPage({
               </div>
 
               {overQuota && (
-                <div className="mt-3 flex items-start gap-3 rounded-none border border-destructive/20 bg-destructive/10 p-4">
+                <div className="mt-3 flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4">
                   <HardDrive size={16} className="mt-0.5 shrink-0 text-destructive" />
                   <div className="min-w-0">
                     <p className="text-sm font-medium">Over quota</p>
@@ -788,24 +976,25 @@ export default function WorkspaceSettingsPage({
       <DashboardSection title="Team">
         <Card>
           <CardContent className="pt-4">
-            <div className="flex flex-col gap-2 border-b py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Allow team invites</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  Members can invite others to the workspace
-                </p>
-              </div>
-              <Switch />
-            </div>
-            <div className="flex flex-col gap-2 border-b py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Require admin approval</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  New members must be approved before joining
-                </p>
-              </div>
-              <Switch />
-            </div>
+            <SettingRow
+              title="Allow team invites"
+              description="Active members can invite others with a non-admin role. Owners and admins can always invite."
+              checked={readPreference(settingsRow, "allow_team_invites")}
+              onCheckedChange={(value) => void togglePreference("allow_team_invites", value)}
+              disabled={!settingsLoaded || !canManage || prefSaving !== null}
+            />
+            <SettingRow
+              title="Require admin approval"
+              description="Invitations sent by non-admin members join as pending until an owner or admin approves them."
+              checked={readPreference(settingsRow, "require_admin_approval")}
+              onCheckedChange={(value) => void togglePreference("require_admin_approval", value)}
+              disabled={!settingsLoaded || !canManage || prefSaving !== null}
+            />
+            {!canManage && settingsLoaded && (
+              <p className="pt-3 text-xs text-muted-foreground">
+                Only workspace owners and admins can change team settings.
+              </p>
+            )}
           </CardContent>
         </Card>
       </DashboardSection>
@@ -813,24 +1002,20 @@ export default function WorkspaceSettingsPage({
       <DashboardSection title="Notifications">
         <Card>
           <CardContent className="pt-4">
-            <div className="flex flex-col gap-2 border-b py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Email notifications</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  Receive email updates for important events
-                </p>
-              </div>
-              <Switch defaultChecked />
-            </div>
-            <div className="flex flex-col gap-2 border-b py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Project updates</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  Get notified about project changes
-                </p>
-              </div>
-              <Switch defaultChecked />
-            </div>
+            <SettingRow
+              title="Email notifications"
+              description="Email updates about invites, approvals and important workspace events"
+              checked={readPreference(settingsRow, "notify_email")}
+              onCheckedChange={(value) => void togglePreference("notify_email", value)}
+              disabled={!settingsLoaded || !canManage || prefSaving !== null}
+            />
+            <SettingRow
+              title="Project updates"
+              description="Get notified about project changes in this workspace"
+              checked={readPreference(settingsRow, "notify_project_updates")}
+              onCheckedChange={(value) => void togglePreference("notify_project_updates", value)}
+              disabled={!settingsLoaded || !canManage || prefSaving !== null}
+            />
           </CardContent>
         </Card>
       </DashboardSection>

@@ -1,4 +1,4 @@
-import { useState, useCallback, type ComponentType } from "react";
+import { useState, useCallback, useEffect, type ComponentType } from "react";
 import {
   Plus,
   ClipboardList,
@@ -79,6 +79,8 @@ const ASSET_CATEGORIES = [
   { value: "Calibration Service", label: "Calibration Service" },
   { value: "Other", label: "Other" },
 ];
+
+const TODAY_STR = new Date().toISOString().slice(0, 10);
 
 function daysUntil(dateStr: string): number {
   if (!dateStr) return 999;
@@ -299,6 +301,12 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
 
   useAsyncAction(fetchAssets, [fetchAssets]);
 
+  useEffect(() => {
+    if (!successMessage) return;
+    const t = setTimeout(() => setSuccessMessage(null), 5000);
+    return () => clearTimeout(t);
+  }, [successMessage]);
+
   const fetchWorkspaceWallet = useCallback(async () => {
     try {
       const address = await getMarketplaceWallet(workspaceId);
@@ -309,6 +317,32 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
   }, [workspaceId]);
 
   useAsyncAction(fetchWorkspaceWallet, [fetchWorkspaceWallet]);
+
+  const handleExportRegister = () => {
+    if (instruments.length === 0) return;
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = [
+      "Name", "Kind", "Category", "Make", "Model", "Serial", "Status",
+      "Book Value (USD)", "Purchase Cost (USD)", "Purchase Date",
+      "Assigned Project", "Assigned To", "Last Calibration", "Next Calibration",
+      "Calibration Status", "Marketplace Listing",
+    ];
+    const rows = instruments.map((i) => [
+      i.name, i.kind, i.type, i.make, i.model, i.serial, i.status,
+      i.currentValue, i.purchaseCost, i.purchaseDate,
+      i.assignedProject, i.assignedTo, i.lastCalibration, i.nextCalibration,
+      i.nextCalibration ? calLabel(daysUntil(i.nextCalibration)) : "",
+      i.listing ? (i.listing.listing_type === "hire" ? "Hire" : "Sale") : "",
+    ]);
+    const csv = [header, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `asset-register-${TODAY_STR}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -521,7 +555,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <ClipboardList size={15} />
                     </div>
                     <div>
@@ -611,7 +645,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <Wrench size={15} />
                     </div>
                     <div>
@@ -675,7 +709,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <DollarSign size={15} />
                     </div>
                     <div>
@@ -697,6 +731,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                       <Input
                         id="create-purchase-date"
                         type="date"
+                        max={TODAY_STR}
                         value={createForm.purchase_date}
                         onChange={(e) =>
                           setCreateForm((f) => ({
@@ -713,6 +748,8 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                       <Input
                         id="create-purchase-cost"
                         type="number"
+                        min={0}
+                        inputMode="decimal"
                         value={createForm.purchase_cost}
                         onChange={(e) =>
                           setCreateForm((f) => ({
@@ -802,7 +839,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <ClipboardList size={15} />
                     </div>
                     <div>
@@ -887,7 +924,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <Wrench size={15} />
                     </div>
                     <div>
@@ -950,7 +987,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <DollarSign size={15} />
                     </div>
                     <div>
@@ -972,6 +1009,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                       <Input
                         id="edit-purchase-date"
                         type="date"
+                        max={TODAY_STR}
                         value={editForm.purchase_date}
                         onChange={(e) =>
                           setEditForm((f) => ({
@@ -988,6 +1026,8 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                       <Input
                         id="edit-purchase-cost"
                         type="number"
+                        min={0}
+                        inputMode="decimal"
                         value={editForm.purchase_cost}
                         onChange={(e) =>
                           setEditForm((f) => ({
@@ -1013,7 +1053,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <LayoutGrid size={15} />
                     </div>
                     <div className="flex-1">
@@ -1131,13 +1171,13 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                       <div className="space-y-1.5 sm:col-span-2">
                         <Label>Receiving Wallet</Label>
                         {workspaceMarketplaceWallet ? (
-                          <div className="rounded-none border border-border/40 bg-muted/30 px-3 py-2">
+                          <div className="rounded-lg border border-border/40 bg-muted/30 px-3 py-2">
                             <p className="text-xs break-all font-mono text-muted-foreground">
                               {workspaceMarketplaceWallet}
                             </p>
                           </div>
                         ) : (
-                          <div className="rounded-none border border-warning/30 bg-warning/10 px-3 py-2">
+                          <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2">
                             <p className="text-xs text-warning">
                               No marketplace wallet selected. Buyers will see
                               "Seller has no wallet." Set one in Billing.
@@ -1228,7 +1268,12 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
         subtitle="Track, calibrate and deploy your survey fleet"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className="gap-2">
+            <Button
+              variant="outline"
+              className="gap-2"
+              onClick={handleExportRegister}
+              disabled={instruments.length === 0}
+            >
               <Download size={16} />
               Export Register
             </Button>
@@ -1244,6 +1289,26 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
         <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
           {error}
         </ErrorNotice>
+      ) : null}
+
+      {successMessage ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-lg border border-success/50 bg-success/10 px-4 py-3 text-sm text-success"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={16} className="shrink-0" />
+            {successMessage}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSuccessMessage(null)}
+            aria-label="Dismiss"
+            className="shrink-0 rounded-md p-1 hover:bg-success/10"
+          >
+            <X size={14} />
+          </button>
+        </div>
       ) : null}
 
       <KpiGrid>
@@ -1306,19 +1371,21 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
         </TabsList>
 
         <TabsContent value="register" className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
             {(["all", "Total Station", "GNSS Receiver", "Digital Level", "UAV / Drone", "Controller", "Calibration Service"] as const).map((t) => (
               <Button
                 key={t}
                 variant={typeFilter === t ? "default" : "outline"}
                 size="sm"
+                className="shrink-0 whitespace-nowrap"
                 onClick={() => setTypeFilter(t)}
               >
                 {t === "all" ? "All" : t}
               </Button>
             ))}
-            <div className="flex-1" />
-            <div className="relative w-full sm:w-64">
+            </div>
+            <div className="relative w-full sm:ml-auto sm:w-64">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search instruments..."
@@ -1340,10 +1407,24 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
           </div>
 
           {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-none border border-dashed p-12 text-center text-muted-foreground">
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed p-12 text-center text-muted-foreground">
               <ClipboardList size={40} />
               <h3 className="mt-3 text-lg font-semibold text-foreground">No instruments found</h3>
               <p>Try adjusting your search criteria or clear filters.</p>
+              {search || typeFilter !== "all" ? (
+                <Button
+                  variant="outline"
+                  className="mt-4 gap-2"
+                  onClick={() => { setSearch(""); setTypeFilter("all"); }}
+                >
+                  Clear filters
+                </Button>
+              ) : (
+                <Button className="mt-4 gap-2" onClick={() => setShowCreateModal(true)}>
+                  <Plus size={16} />
+                  Add your first instrument
+                </Button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -1358,12 +1439,12 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                   >
                     <CardContent className="p-5 space-y-3">
                       <div className="flex items-start justify-between">
-                        <div className="flex h-9 w-9 rounded-none border p-1">
+                        <div className="flex h-11 w-11 shrink-0 overflow-hidden rounded-xl border bg-muted/40 p-1">
                           {inst.photos?.[0] ? (
                             <img
                               src={assetMediaUrl(inst.photos[0]) ?? undefined}
                               alt=""
-                              className="h-full w-full rounded-none object-cover"
+                              className="h-full w-full rounded-lg object-cover"
                             />
                           ) : (
                             <span className={cn("flex h-full w-full items-center justify-center text-muted-foreground", typeBgClass[inst.type] ?? typeBgClass.Other)}>
@@ -1436,9 +1517,9 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                         <Badge className={cn("border", calBgClass(days))}>{calLabel(days)}</Badge>
                       </div>
                       <div className="space-y-1">
-                        <div className="h-2 w-full rounded-none bg-muted overflow-hidden">
+                        <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                           <div
-                            className={cn("h-full rounded-none", days < 0 ? "bg-destructive" : days <= 30 ? "bg-amber-500" : days <= 60 ? "bg-yellow-500" : "bg-emerald-500")}
+                            className={cn("h-full rounded-lg", days < 0 ? "bg-destructive" : days <= 30 ? "bg-amber-500" : days <= 60 ? "bg-yellow-500" : "bg-emerald-500")}
                             style={{ width: `${Math.max(0, Math.min(100, ((180 - days) / 180) * 100))}%` }}
                           />
                         </div>
@@ -1456,7 +1537,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               })}
           </div>
           {filtered.filter((i) => i.nextCalibration).length === 0 && (
-            <div className="rounded-none border border-dashed p-12 text-center text-muted-foreground">
+            <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
               <Gauge size={40} className="mx-auto" />
               <h3 className="mt-3 text-lg font-semibold text-foreground">No calibration records</h3>
               <p>Add calibration details to instruments to track due dates.</p>
@@ -1528,7 +1609,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                   <div className="relative space-y-3 pl-4 border-l-2 border-muted">
                     {inst.maintenanceLog.map((log, i) => (
                       <div key={i} className="relative">
-                        <span className="absolute -left-[21px] top-1 h-3 w-3 rounded-none border-2 border-background bg-muted-foreground" />
+                        <span className="absolute -left-[21px] top-1 h-3 w-3 rounded-full border-2 border-background bg-muted-foreground" />
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-sm">
                           <span className="text-muted-foreground">{log.date}</span>
                           <span>{log.description}</span>
@@ -1542,7 +1623,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               </Card>
             ))}
           {filtered.filter((i) => i.maintenanceLog.length > 0).length === 0 && (
-            <div className="rounded-none border border-dashed p-12 text-center text-muted-foreground">
+            <div className="rounded-lg border border-dashed p-12 text-center text-muted-foreground">
               <Wrench size={40} className="mx-auto" />
               <h3 className="mt-3 text-lg font-semibold text-foreground">No maintenance records</h3>
             </div>
@@ -1571,7 +1652,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
           ) : null
         }
         icon={selectedAsset ? <ListingIcon type={selectedAsset.type} /> : null}
-        size="screen"
+        size="2xl"
         footer={
           selectedAsset?.status === "Available" ? (
             <>
@@ -1591,15 +1672,28 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                 <span className="text-sm font-normal text-muted-foreground">book value</span>
               </div>
 
+              {selectedAsset.photos.length > 0 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {selectedAsset.photos.map((photo) => (
+                    <img
+                      key={photo}
+                      src={assetMediaUrl(photo) ?? undefined}
+                      alt={`${selectedAsset.name} photo`}
+                      className="h-20 w-28 shrink-0 rounded-lg border object-cover"
+                    />
+                  ))}
+                </div>
+              )}
+
               {selectedAsset.listing && (
-                <div className="rounded-none border p-4 space-y-2 text-sm">
+                <div className="rounded-lg border p-4 space-y-2 text-sm">
                   <div className="flex justify-between"><span className="text-muted-foreground">Marketplace listing</span><span>{selectedAsset.listing.listing_type === "hire" ? "Available for Hire" : "Available for Sale"}</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Price</span><span>${selectedAsset.listing.price.toLocaleString()} {selectedAsset.listing.currency}{selectedAsset.listing.listing_type === "hire" ? " / day" : ""}</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Condition</span><span>{selectedAsset.listing.condition}</span></div>
                 </div>
               )}
 
-              <div className="rounded-none border p-4 space-y-2 text-sm">
+              <div className="rounded-lg border p-4 space-y-2 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">Make / Model</span><span>{selectedAsset.make} {selectedAsset.model}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Serial</span><code>{selectedAsset.serial}</code></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Project</span><span>{selectedAsset.assignedProject}</span></div>
@@ -1608,7 +1702,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               </div>
 
               {selectedAsset.nextCalibration && (
-                <div className="rounded-none border p-4 space-y-2 text-sm">
+                <div className="rounded-lg border p-4 space-y-2 text-sm">
                   <div className="flex justify-between"><span className="text-muted-foreground">Last Calibration</span><span>{selectedAsset.lastCalibration}</span></div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Next Due</span>
@@ -1621,12 +1715,12 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
 
             <div className="min-w-0 space-y-4">
               {selectedAsset.maintenanceLog.length > 0 && (
-                <div className="rounded-none border p-4">
+                <div className="rounded-lg border p-4">
                   <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">Maintenance History</h4>
                   <div className="relative space-y-3 pl-4 border-l-2 border-muted">
                     {selectedAsset.maintenanceLog.map((log, i) => (
                       <div key={i} className="relative text-sm">
-                        <span className="absolute -left-[21px] top-1 h-3 w-3 rounded-none border-2 border-background bg-muted-foreground" />
+                        <span className="absolute -left-[21px] top-1 h-3 w-3 rounded-full border-2 border-background bg-muted-foreground" />
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                           <span className="text-muted-foreground">{log.date}</span>
                           <span>{log.description}</span>
@@ -1659,7 +1753,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
         open={showDeployModal}
         onOpenChange={(open) => { if (!open) { setShowDeployModal(false); setDeployTargetAssetId(null); } }}
         title="Deploy Asset"
-        description="Assign this instrument to an active project."
+        description={`Assign ${instruments.find((i) => i.dbId === deployTargetAssetId)?.name ?? "this instrument"} to an active project.`}
         size="md"
         footer={
           <>
@@ -1684,23 +1778,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
         </form>
       </DialogTemplate>
 
-      {/* Success Dialog */}
-      <DialogTemplate
-        open={!!successMessage}
-        onOpenChange={() => setSuccessMessage(null)}
-        title="Success"
-        description={successMessage ?? ""}
-        size="sm"
-        footer={
-          <Button onClick={() => setSuccessMessage(null)} className="w-full sm:w-auto">
-            Done
-          </Button>
-        }
-      >
-        <div className="flex justify-center py-4">
-          <CheckCircle2 className="h-12 w-12 text-success" />
-        </div>
-      </DialogTemplate>
     </DashboardShell>
   );
 }

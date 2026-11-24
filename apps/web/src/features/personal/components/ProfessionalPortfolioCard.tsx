@@ -8,7 +8,6 @@ import {
   Images,
   Loader2,
   Phone,
-  Rocket,
   Save,
   Sparkles,
   Trash2,
@@ -38,6 +37,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ComboboxField } from "@/components/templates/ComboboxField.tsx";
+import { DialogTemplate } from "@/components/templates/DialogTemplate.tsx";
 import { ProfilePortfolioTemplate } from "@/components/templates/ProfilePortfolioTemplate.tsx";
 import { cn } from "@/lib/utils";
 import { getCurrentSession } from "../../../lib/auth/session.ts";
@@ -56,6 +56,10 @@ import {
   removePortfolioMedia,
   uploadPortfolioMedia,
 } from "../../../lib/repositories/portfolioMedia.ts";
+import {
+  generatePortfolioDraft,
+  type PortfolioShowcaseSuggestion,
+} from "@/lib/repositories/portfolioAi.ts";
 
 const DISCIPLINES = [
   "Land Surveying",
@@ -133,6 +137,13 @@ export function ProfessionalPortfolioCard({
   const [newItemDescription, setNewItemDescription] = useState("");
   const [newItemFile, setNewItemFile] = useState<File | null>(null);
   const [newItemPreview, setNewItemPreview] = useState<string | null>(null);
+
+  // AI portfolio studio (Mistral, billed in credits).
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiBrief, setAiBrief] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiShowcase, setAiShowcase] = useState<PortfolioShowcaseSuggestion[]>([]);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -266,6 +277,13 @@ export function ProfessionalPortfolioCard({
 
   const handleAddShowcaseItem = async () => {
     if (!profile) return;
+    if (showcaseItems.length >= 8) {
+      setNotice({
+        type: "error",
+        message: "Showcase is full — 8 projects max. Remove one to add another.",
+      });
+      return;
+    }
     if (!newItemTitle.trim()) {
       setNotice({ type: "error", message: "Give the project a title first." });
       return;
@@ -313,8 +331,84 @@ export function ProfessionalPortfolioCard({
     }
   };
 
+  // The AI studio improves the profile the user has already written, so it
+  // unlocks only once the required sections (name, title, discipline) are in.
+  const requiredFilled = Boolean(
+    name.trim() && title.trim() && discipline.trim(),
+  );
+
   const skillTags = useMemo(() => textToArray(skills), [skills]);
   const certTags = useMemo(() => textToArray(certifications), [certifications]);
+
+  const openAiStudio = () => {
+    setAiError(null);
+    setAiBrief(
+      [
+        discipline && `Discipline: ${discipline}`,
+        experience && `Experience: ${experience}`,
+        location && `Based in: ${location}`,
+        skillTags.length > 0 && `Skills: ${skillTags.join(", ")}`,
+        bio.trim() && `Current bio: ${bio.trim()}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+    setAiOpen(true);
+  };
+
+  const handleGenerate = async () => {
+    setAiBusy(true);
+    setAiError(null);
+    try {
+      const result = await generatePortfolioDraft({
+        workspaceId,
+        brief: aiBrief,
+        current: {
+          name,
+          title,
+          discipline,
+          experience,
+          location,
+          rate,
+          ratePer,
+          currency,
+          availability,
+          bio,
+          skills: skillTags,
+          certifications: certTags,
+          projects: showcaseItems.map((item) => ({
+            title: item.title,
+            year: item.year,
+            description: item.description,
+          })),
+        },
+      });
+      const draft = result.portfolio;
+      if (draft.title) setTitle(draft.title);
+      if (draft.bio) setBio(draft.bio);
+      if (draft.skills.length > 0) setSkills(draft.skills.join(", "));
+      if (draft.certifications.length > 0) {
+        setCertifications(draft.certifications.join(", "));
+      }
+      // Availability is the user's own call — the AI never overrides it.
+      if (draft.rate !== null && !rate) setRate(String(draft.rate));
+      setAiShowcase(draft.showcase);
+      setAiOpen(false);
+      setNotice({
+        type: "success",
+        message: `Mistral (${result.model}) improved your portfolio${
+          result.remaining_balance !== null
+            ? ` — ${result.remaining_balance} credits left`
+            : ""
+        }. Review the fields, then publish.`,
+      });
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Generation failed.");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
 
   const completeness = useMemo(() => {
     const fields = [
@@ -394,36 +488,50 @@ export function ProfessionalPortfolioCard({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]">
               {/* ── Form columns ─────────────────────────────────── */}
               <div className="min-w-0 space-y-6">
-                {/* Availability */}
-                <Card className="gap-4">
+                {/* AI portfolio studio */}
+                <Card className="gap-4 border-primary/25 bg-primary/[0.04]">
                   <CardHeader>
                     <div className="flex items-center gap-3">
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                        <Rocket size={15} />
+                        <Sparkles size={15} />
                       </div>
                       <div>
-                        <CardTitle className="text-base">Availability</CardTitle>
+                        <CardTitle className="text-base">AI portfolio studio</CardTitle>
                         <CardDescription>
-                          Show your profile in the Hire directory.
+                          Mistral improves the profile you&apos;ve already written.
                         </CardDescription>
                       </div>
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <div className="flex items-center justify-between gap-2 rounded-none border bg-muted/30 p-3">
-                      <div className="space-y-0.5">
-                        <Label htmlFor="available-for-hire" className="text-sm font-medium">
-                          Available for hire
-                        </Label>
-                        <p className="text-xs text-muted-foreground">
-                          Keep this on to appear in search results.
-                        </p>
-                      </div>
-                      <Switch
-                        id="available-for-hire"
-                        checked={isAvailable}
-                        onCheckedChange={setIsAvailable}
-                      />
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        {requiredFilled ? (
+                          <>
+                            Costs <strong className="font-semibold text-foreground">5 SiteSurveyor credits</strong> per
+                            run — it elevates what you&apos;ve already filled in, never invents
+                            facts, and is billed before the model runs (refunded if it fails).
+                          </>
+                        ) : (
+                          <>
+                            Fill in <strong className="font-semibold text-foreground">Full name</strong>,{" "}
+                            <strong className="font-semibold text-foreground">Professional title</strong> and{" "}
+                            <strong className="font-semibold text-foreground">Discipline</strong> first —
+                            Mistral improves the profile you&apos;ve already written.
+                          </>
+                        )}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="shrink-0 gap-2"
+                        onClick={openAiStudio}
+                        disabled={aiBusy || !requiredFilled}
+                        title={requiredFilled ? undefined : "Fill the required sections first"}
+                      >
+                        <Sparkles size={14} />
+                        Improve with Mistral AI
+                      </Button>
                     </div>
                   </CardContent>
                 </Card>
@@ -446,26 +554,34 @@ export function ProfessionalPortfolioCard({
                   <CardContent>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
-                        <Label htmlFor="pp-name">Full name</Label>
+                        <Label htmlFor="pp-name">
+                          Full name <span className="text-destructive">*</span>
+                        </Label>
                         <Input
                           id="pp-name"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="e.g. John Doe"
+                          required
+                          aria-required="true"
                         />
                       </div>
                       <div className="space-y-1.5">
-                        <Label htmlFor="pp-title">Professional title</Label>
+                        <Label htmlFor="pp-title">
+                          Professional title <span className="text-destructive">*</span>
+                        </Label>
                         <Input
                           id="pp-title"
                           value={title}
                           onChange={(e) => setTitle(e.target.value)}
                           placeholder="e.g. Principal Surveyor"
+                          required
+                          aria-required="true"
                         />
                       </div>
                       <div className="space-y-1.5">
                         <ComboboxField
-                          label="Discipline"
+                          label="Discipline *"
                           value={discipline}
                           onChange={setDiscipline}
                           options={DISCIPLINES.map((d) => ({
@@ -514,10 +630,29 @@ export function ProfessionalPortfolioCard({
                     </div>
                   </CardHeader>
                   <CardContent>
+                    <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border bg-muted/30 p-3">
+                      <div className="space-y-0.5">
+                        <Label htmlFor="available-for-hire" className="text-sm font-medium">
+                          Available for hire
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          Keep this on to appear in search results.
+                        </p>
+                      </div>
+                      <Switch
+                        id="available-for-hire"
+                        checked={isAvailable}
+                        onCheckedChange={setIsAvailable}
+                      />
+                    </div>
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label htmlFor="pp-availability">Availability status</Label>
-                        <Select value={availability} onValueChange={setAvailability}>
+                        <Select
+                          value={availability}
+                          onValueChange={setAvailability}
+                          disabled={isAvailable}
+                        >
                           <SelectTrigger id="pp-availability">
                             <SelectValue />
                           </SelectTrigger>
@@ -536,10 +671,14 @@ export function ProfessionalPortfolioCard({
                           id="pp-rate"
                           type="number"
                           min={0}
+                          inputMode="decimal"
                           value={rate}
                           onChange={(e) => setRate(e.target.value)}
                           placeholder="0.00"
                         />
+                        <p className="text-xs text-muted-foreground">
+                          Leave 0 to hide pricing from your public profile.
+                        </p>
                       </div>
                       <div className="grid grid-cols-2 gap-3 sm:col-span-2">
                         <div className="space-y-1.5">
@@ -603,7 +742,8 @@ export function ProfessionalPortfolioCard({
                         placeholder="Short summary of your surveying background, strengths, and the types of projects you enjoy..."
                       />
                       <p className="text-xs text-muted-foreground">
-                        A rich bio (30+ characters) improves your search ranking.
+                        {bio.length}/800 characters · aim for 150–300 — a rich bio
+                        improves your search ranking.
                       </p>
                     </div>
                   </CardContent>
@@ -635,7 +775,9 @@ export function ProfessionalPortfolioCard({
                           onChange={(e) => setSkills(e.target.value)}
                           placeholder="Total Station, GNSS, Drone surveying, Least Squares..."
                         />
-                        <p className="text-xs text-muted-foreground">Separate skills with commas.</p>
+                        <p className="text-xs text-muted-foreground">
+                          Separate skills with commas · {skillTags.length} added
+                        </p>
                         {skillTags.length > 0 && (
                           <div className="flex flex-wrap gap-1 pt-1">
                             {skillTags.map((tag) => (
@@ -655,7 +797,9 @@ export function ProfessionalPortfolioCard({
                           onChange={(e) => setCertifications(e.target.value)}
                           placeholder="PLS, RICS, CST, SACQSP, PrEng..."
                         />
-                        <p className="text-xs text-muted-foreground">Separate certifications with commas.</p>
+                        <p className="text-xs text-muted-foreground">
+                          Separate certifications with commas · {certTags.length} added
+                        </p>
                         {certTags.length > 0 && (
                           <div className="flex flex-wrap gap-1 pt-1">
                             {certTags.map((tag) => (
@@ -877,6 +1021,11 @@ export function ProfessionalPortfolioCard({
                       )}
                       {profile ? (
                         <div className="rounded-xl border border-dashed border-primary/30 bg-primary/[0.03] p-4">
+                          {showcaseItems.length >= 8 ? (
+                            <p className="text-xs text-muted-foreground">
+                              Showcase is full (8/8). Remove a project to add another.
+                            </p>
+                          ) : (
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_100px]">
                             <Input
                               placeholder="Project title (e.g. Mine haul road survey)"
@@ -886,9 +1035,12 @@ export function ProfessionalPortfolioCard({
                             <Input
                               placeholder="Year"
                               value={newItemYear}
-                              onChange={(e) => setNewItemYear(e.target.value)}
+                              onChange={(e) => setNewItemYear(e.target.value.replace(/[^0-9]/g, ""))}
+                              maxLength={4}
+                              inputMode="numeric"
                             />
                           </div>
+                          )}
                           <Textarea
                             rows={2}
                             placeholder="One or two lines about the project (optional)"
@@ -918,7 +1070,7 @@ export function ProfessionalPortfolioCard({
                               type="button"
                               size="sm"
                               onClick={() => void handleAddShowcaseItem()}
-                              disabled={uploadingKind !== null || !newItemTitle.trim()}
+                              disabled={uploadingKind !== null || !newItemTitle.trim() || showcaseItems.length >= 8}
                               className="gap-2 ml-auto"
                             >
                               {uploadingKind === "showcase" ? (
@@ -944,9 +1096,33 @@ export function ProfessionalPortfolioCard({
                           <p className="text-xs text-muted-foreground">
                             Projects appear in your public gallery. Photos are resized automatically.
                           </p>
+                          {aiShowcase.length > 0 && (
+                            <div className="space-y-1.5 border-t border-border/60 pt-3">
+                              <p className="text-[11px] font-medium text-foreground">
+                                Mistral suggests these projects — click one to fill the form:
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {aiShowcase.map((suggestion) => (
+                                  <button
+                                    key={suggestion.title}
+                                    type="button"
+                                    onClick={() => {
+                                      setNewItemTitle(suggestion.title);
+                                      setNewItemYear(suggestion.year);
+                                      setNewItemDescription(suggestion.description);
+                                    }}
+                                    className="rounded-full border border-primary/30 bg-primary/5 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-primary/10"
+                                  >
+                                    {suggestion.title}
+                                    {suggestion.year ? ` · ${suggestion.year}` : ""}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       ) : (
-                        <p className="rounded-none border border-dashed p-3 text-xs text-muted-foreground">
+                        <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
                           Publish your profile first, then add past projects to your showcase gallery.
                         </p>
                       )}
@@ -1010,7 +1186,7 @@ export function ProfessionalPortfolioCard({
                   </CardContent>
                 </Card>
 
-                <div className="rounded-none border border-dashed p-3 text-xs text-muted-foreground space-y-1">
+                <div className="rounded-xl border border-dashed p-3 text-xs text-muted-foreground space-y-1">
                   <p className="font-medium text-foreground flex items-center gap-1.5">
                     <Phone size={12} /> Contact information
                   </p>
@@ -1022,7 +1198,7 @@ export function ProfessionalPortfolioCard({
 
                 {notice && (
                   <div
-                    className={`rounded-none border px-4 py-3 text-sm ${
+                    className={`rounded-lg border px-4 py-3 text-sm ${
                       notice.type === "success"
                         ? "border-success/50 bg-success/10 text-success"
                         : "border-destructive/50 bg-destructive/10 text-destructive"
@@ -1041,6 +1217,52 @@ export function ProfessionalPortfolioCard({
               </aside>
         </div>
       )}
+
+      <DialogTemplate
+        open={aiOpen}
+        onOpenChange={(open) => {
+          setAiOpen(open);
+          if (!open) setAiError(null);
+        }}
+        kicker="Mistral AI · 5 credits"
+        icon={<Sparkles size={16} />}
+        title="AI portfolio studio"
+        description="Mistral improves the profile you've already filled in — sharper wording, better skills, gaps filled — while keeping your facts. Review every change before publishing."
+        size="md"
+        footerNote="Billed to this workspace's SiteSurveyor credits; refunded if generation fails."
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => setAiOpen(false)} disabled={aiBusy}>
+              Cancel
+            </Button>
+            <Button onClick={() => void handleGenerate()} disabled={aiBusy} className="gap-2">
+              {aiBusy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              Generate draft
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="ai-brief">Your brief</Label>
+          <Textarea
+            id="ai-brief"
+            rows={6}
+            value={aiBrief}
+            onChange={(e) => setAiBrief(e.target.value)}
+            disabled={aiBusy}
+            placeholder="Optional: what should the improved profile emphasise? e.g. UAV photogrammetry, fast turnaround, mine-site safety..."
+          />
+          <p className="text-xs text-muted-foreground">
+            Your current profile is sent as the draft to improve — the AI keeps your
+            facts and wording where they&apos;re good, and only fills the gaps.
+          </p>
+        </div>
+        {aiError && (
+          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+            {aiError}
+          </p>
+        )}
+      </DialogTemplate>
     </div>
   );
 }

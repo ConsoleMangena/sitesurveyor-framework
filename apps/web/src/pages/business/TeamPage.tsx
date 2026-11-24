@@ -58,8 +58,15 @@ import { DashboardHeader, DashboardShell } from "@/components/dashboard/Dashboar
 import { MetricStrip } from "@/components/dashboard/MetricStrip.tsx";
 
 
-import { listWorkspaceMembers } from "../../lib/repositories/workspaceMembers.ts";
+import {
+  listWorkspaceMembers,
+  updateWorkspaceMember,
+} from "../../lib/repositories/workspaceMembers.ts";
 import type { WorkspaceMemberWithProfile } from "../../lib/repositories/workspaceMembers.ts";
+import {
+  getWorkspaceSettings,
+  readPreference,
+} from "../../lib/repositories/workspaceSettings.ts";
 import {
   inviteWorkspaceMember,
   listWorkspaceInvitations,
@@ -103,6 +110,8 @@ function statusVariant(status: string) {
       return "default";
     case "suspended":
       return "secondary";
+    case "pending":
+      return "warning";
     default:
       return "secondary";
   }
@@ -124,6 +133,8 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
   const [membersPage, setMembersPage] = useState(1);
   const [invitesPage, setInvitesPage] = useState(1);
   const [myRole, setMyRole] = useState<string | null>(null);
+  const [allowTeamInvites, setAllowTeamInvites] = useState(false);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
   const inviteForm = useForm<InviteValues>({
     resolver: zodResolver(inviteSchema),
     defaultValues: inviteDefaults,
@@ -135,12 +146,14 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
   const fetchMembers = useCallback(async () => {
     try {
       setError(null);
-      const [data, invites] = await Promise.all([
+      const [data, invites, settings] = await Promise.all([
         listWorkspaceMembers(workspaceId),
         listWorkspaceInvitations(workspaceId),
+        getWorkspaceSettings(workspaceId),
       ]);
       setMembers(data);
       setPendingInvitations(invites);
+      setAllowTeamInvites(readPreference(settings, "allow_team_invites"));
       const membership = await getMyWorkspaceMembership(workspaceId);
       setMyRole(membership?.role ?? null);
     } catch (err: unknown) {
@@ -151,6 +164,19 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
   }, [workspaceId]);
 
   useAsyncAction(fetchMembers, [fetchMembers]);
+
+  const approveMember = async (memberId: string) => {
+    setApprovingId(memberId);
+    setError(null);
+    try {
+      await updateWorkspaceMember(memberId, { status: "active" });
+      await fetchMembers();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to approve member");
+    } finally {
+      setApprovingId(null);
+    }
+  };
 
   const totalPersonnel = members.length;
   const activeCount = members.filter((m) => m.status === "active").length;
@@ -167,7 +193,7 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
       .includes(q);
   });
 
-  const canInvite = canManageTeam(
+  const isManager = canManageTeam(
     myRole as
       | "owner"
       | "admin"
@@ -178,6 +204,9 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
       | "viewer"
       | null,
   );
+  // Owners/admins can always invite; other members only when the workspace
+  // allows team invites (enforced server-side for non-admin roles).
+  const canInvite = isManager || allowTeamInvites;
 
   const membersPageSize = 10;
   const invitesPageSize = 8;
@@ -196,6 +225,12 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
 
   const handleInvite = async (values: InviteValues) => {
     if (!canInvite) return;
+    if (!isManager && values.role === "admin") {
+      inviteForm.setError("role", {
+        message: "Only owners and admins can grant admin access.",
+      });
+      return;
+    }
     try {
       await inviteWorkspaceMember({
         workspaceId,
@@ -320,7 +355,7 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
                                 <SelectItem value="sales">Sales</SelectItem>
                                 <SelectItem value="finance">Finance</SelectItem>
                                 <SelectItem value="ops_manager">Ops Manager</SelectItem>
-                                <SelectItem value="admin">Admin</SelectItem>
+                                {isManager && <SelectItem value="admin">Admin</SelectItem>}
                               </SelectContent>
                             </Select>
                             <FormDescription>
@@ -389,7 +424,7 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
 
       {!canInvite && (
         <div className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
-          You need admin permissions in a business workspace to invite team members.
+          Team invites are turned off. Ask an owner or admin to enable “Allow team invites” in Workspace Settings.
         </div>
       )}
 
@@ -520,6 +555,22 @@ export default function TeamPage({ workspaceId }: TeamPageProps) {
                         </div>
                       )}
                     </div>
+                    {(m.status as string) === "pending" && isManager && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-3 w-full gap-1.5"
+                        disabled={approvingId === m.id}
+                        onClick={() => void approveMember(m.id)}
+                      >
+                        {approvingId === m.id ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <UserCheck size={14} />
+                        )}
+                        Approve member
+                      </Button>
+                    )}
                   </CardContent>
                 </Card>
               );

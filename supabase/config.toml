@@ -550,4 +550,11 @@ verify_jwt = true
 # actions reject anonymous callers) so it can also serve anonymous nonce requests.
 verify_jwt = false
 
+[functions.portfolio-ai]
+# Mistral-powered portfolio studio behind the Professional Portfolio form. Runs
+# the paid Mistral model, so it charges the workspace AI credit ledger before
+# calling the model; the JWT check stays on and the function re-validates the
+# caller and workspace membership itself.
+verify_jwt = true
+
 # Experimental features may be deprecated at any time

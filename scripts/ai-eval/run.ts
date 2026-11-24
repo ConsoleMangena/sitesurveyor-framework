@@ -18,8 +18,10 @@ import {
 } from "./fixtures.ts";
 import { cases, type EvalFrame, type RunLog } from "./cases.ts";
 import { runAgent, type AgentEvent } from "../../supabase/functions/_shared/ai-agent.ts";
+import { providerFor, PROVIDER_KEY_ENV } from "../../supabase/functions/_shared/models.ts";
 
-const KEY = process.env.NVIDIA_API_KEY ?? "";
+const NVIDIA_KEY = process.env.NVIDIA_API_KEY ?? "";
+const MISTRAL_KEY = process.env.MISTRAL_API_KEY ?? "";
 const CASE_TIMEOUT_MS = 180_000;
 
 function parseArgs(argv: string[]): { model?: string; filter?: string } {
@@ -49,13 +51,15 @@ function reqUrl(input: unknown): string {
 }
 
 async function main(): Promise<void> {
-  if (!KEY) {
+  const { model, filter } = parseArgs(process.argv.slice(2));
+  const keyEnv = PROVIDER_KEY_ENV[providerFor(model)];
+  const key = providerFor(model) === "mistral" ? MISTRAL_KEY : NVIDIA_KEY;
+  if (!key) {
     console.error(
-      "Missing NVIDIA_API_KEY. Set it to run the AI eval harness (it calls the real model against fixture data).",
+      `Missing ${keyEnv}. Set it to run the AI eval harness (it calls the real model against fixture data).`,
     );
     process.exit(1);
   }
-  const { model, filter } = parseArgs(process.argv.slice(2));
   const selected = filter ? cases.filter((c) => c.id.includes(filter)) : cases;
   if (selected.length === 0) {
     console.error(`No cases match --filter=${filter}`);
@@ -95,7 +99,8 @@ async function main(): Promise<void> {
       const gen = runAgent({
         history: [],
         userMessage: c.prompt,
-        nvidiaApiKey: KEY,
+        nvidiaApiKey: NVIDIA_KEY,
+        mistralApiKey: MISTRAL_KEY || undefined,
         supabaseUrl: FIXTURE_BASE,
         serviceKey: "test",
         model,

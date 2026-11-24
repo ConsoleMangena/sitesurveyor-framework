@@ -184,7 +184,7 @@ export function WorkbenchBar({
       <div className="sw-ribbon">
         {onBack || projectName ? null : (
           <div className="sw-ribbon__tabs">
-            <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Workbench ribbon">
+            <div className="sw-ribbon__tablist overflow-x-auto" role="tablist" aria-label="Workbench ribbon">
               {TABS.map(({ id, label, icon: Icon }) => (
                 <RibbonTabButton
                   key={id}
@@ -208,7 +208,7 @@ export function WorkbenchBar({
         <div className="sw-ribbon__actions flex flex-wrap items-center justify-between gap-y-1">
           <div className="flex flex-wrap items-center gap-y-1" role="toolbar" aria-label={`${tab} tools`}>
             {onBack || projectName ? (
-              <div className="sw-ribbon__group" role="tablist" aria-label="Workbench ribbon">
+              <div className="sw-ribbon__tablist" role="tablist" aria-label="Workbench ribbon">
                 {TABS.map(({ id, label, icon: Icon }) => (
                   <RibbonTabButton
                     key={id}
@@ -403,7 +403,7 @@ function RibbonTabButton({
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`relative flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] sm:text-[11px] font-medium transition-colors ${
+      className={`flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] sm:text-[11px] font-medium transition-colors ${
         active
           ? "bg-background font-semibold text-foreground shadow-xs"
           : "text-muted-foreground hover:bg-background/50 hover:text-foreground"
@@ -411,9 +411,6 @@ function RibbonTabButton({
     >
       <span className={active ? "text-primary" : "text-muted-foreground"}>{icon}</span>
       <span>{label}</span>
-      {active ? (
-        <span className="absolute inset-x-2 -bottom-1 h-0.5 rounded-full bg-primary" aria-hidden="true" />
-      ) : null}
     </button>
   );
 }

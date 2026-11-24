@@ -16,6 +16,8 @@ import {
   ListChecks,
   ScrollText,
   Loader2,
+  Search,
+  CheckCircle2,
 } from "lucide-react";
 
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardAction } from "@/components/ui/card";
@@ -29,13 +31,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/templates/ConfirmDialog.tsx";
 import { useDialogState } from "@/lib/hooks/useDialogState.ts";
 import { PageForm } from "@/components/templates/PageForm.tsx";
 import { ComboboxField } from "@/components/templates/ComboboxField.tsx";
-import { SuccessDialog } from "@/components/SuccessDialog.tsx";
 import { DialogTemplate } from "@/components/templates/DialogTemplate.tsx";
 import {
   Select,
@@ -201,7 +210,7 @@ function InvoiceDetail({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                 <FileText className="size-4" />
               </span>
               <div className="min-w-0 flex-1">
@@ -288,7 +297,7 @@ function InvoiceDetail({
 
       <div className="space-y-5 px-5 py-5 sm:px-6 sm:py-6">
         {editing && isDraft ? (
-          <div className="rounded-none border bg-card p-4 shadow-sm space-y-4 sm:p-5">
+          <div className="rounded-xl border bg-card p-4 shadow-sm space-y-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">Edit invoice details</h3>
@@ -418,7 +427,7 @@ function InvoiceDetail({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
-            <div className="rounded-none border bg-card px-3 py-2.5 shadow-sm">
+            <div className="rounded-lg border bg-card px-3 py-2.5 shadow-sm">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Bill To
               </span>
@@ -426,7 +435,7 @@ function InvoiceDetail({
                 {invoice.client}
               </p>
             </div>
-            <div className="rounded-none border bg-card px-3 py-2.5 shadow-sm">
+            <div className="rounded-lg border bg-card px-3 py-2.5 shadow-sm">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Project
               </span>
@@ -434,7 +443,7 @@ function InvoiceDetail({
                 {invoice.project || "—"}
               </p>
             </div>
-            <div className="rounded-none border bg-card px-3 py-2.5 shadow-sm">
+            <div className="rounded-lg border bg-card px-3 py-2.5 shadow-sm">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Date Issued
               </span>
@@ -515,7 +524,7 @@ function InvoiceDetail({
             </div>
           </div>
           <div className="flex justify-end">
-            <div className="w-full max-w-sm rounded-none border bg-gradient-to-br from-primary/[0.06] via-muted/40 to-muted/20 px-4 py-3.5 shadow-sm sm:px-5 sm:py-4">
+            <div className="w-full max-w-sm rounded-xl border bg-gradient-to-br from-primary/[0.06] via-muted/40 to-muted/20 px-4 py-3.5 shadow-sm sm:px-5 sm:py-4">
               <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Summary
               </h3>
@@ -801,6 +810,13 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
       .reduce((s, i) => s + calcTotal(i.items), 0),
     collectedCount: invoices.filter((i) => i.status === "Paid").length,
   };
+
+  // Auto-dismiss the success banner after a few seconds.
+  useEffect(() => {
+    if (!successMessage) return;
+    const id = window.setTimeout(() => setSuccessMessage(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [successMessage]);
 
   // Sync local state to the active invoice.
   useEffect(() => {
@@ -1167,7 +1183,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <ClipboardList size={15} />
                     </div>
                     <div>
@@ -1297,7 +1313,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <ListChecks size={15} />
                     </div>
                     <div>
@@ -1338,7 +1354,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
                       <ScrollText size={15} />
                     </div>
                     <div>
@@ -1487,6 +1503,26 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
         </ErrorNotice>
       ) : null}
 
+      {successMessage ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-lg border border-success/50 bg-success/10 px-4 py-3 text-sm text-success"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={16} className="shrink-0" />
+            {successMessage}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSuccessMessage(null)}
+            aria-label="Dismiss"
+            className="shrink-0 rounded-md p-1 hover:bg-success/20"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
+
       <MetricStrip
         className="print:hidden"
         metrics={[
@@ -1521,22 +1557,46 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        {(["all", "Draft", "Sent", "Paid", "Overdue", "Cancelled"] as const).map((f) => (
-          <Button
-            key={f}
-            variant={filter === f ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFilter(f)}
-          >
-            {f === "all" ? "All Invoices" : f}
-          </Button>
-        ))}
+        <div
+          role="navigation"
+          aria-label="Filter invoices by status"
+          className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-border bg-muted p-1 sm:flex-wrap sm:overflow-visible"
+        >
+          {(["all", "Draft", "Sent", "Paid", "Overdue", "Cancelled"] as const).map((f) => {
+            const count = f === "all" ? invoices.length : invoices.filter((i) => i.status === f).length;
+            return (
+              <Button
+                key={f}
+                variant="ghost"
+                size="sm"
+                aria-current={filter === f ? "true" : undefined}
+                onClick={() => setFilter(f)}
+                className={cn(
+                  "shrink-0 rounded-full",
+                  filter === f
+                    ? "bg-background text-foreground shadow-sm hover:bg-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {f === "all" ? "All Invoices" : f}
+                <span className="ml-1 text-xs text-muted-foreground/80">{count}</span>
+              </Button>
+            );
+          })}
+        </div>
         <div className="relative w-full sm:flex-1 sm:min-w-0 max-w-md">
+          <Search
+            size={14}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
           <Input
             type="search"
             placeholder="Search invoice, client, project..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+            aria-label="Search invoices"
           />
         </div>
         <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
@@ -1560,6 +1620,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
               <button
                 key={inv.dbId}
                 type="button"
+                aria-pressed={activeInvoice?.dbId === inv.dbId}
                 onClick={() => setActiveInvoice(inv)}
                 className={cn(
                   "w-full text-left px-4 py-3 border-b last:border-b-0 transition-colors hover:bg-muted/50",
@@ -1588,21 +1649,29 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
             );
           })}
           {sortedInvoices.length === 0 && (
-            <div className="p-8 text-center text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">
-                {invoices.length === 0 ? "No invoices yet" : "No invoices match"}
-              </p>
-              <p>
-                {invoices.length === 0
-                  ? "Create your first invoice to start tracking revenue."
-                  : "Try adjusting your filters or search."}
-              </p>
+            <Empty className="py-12">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <FileText size={20} />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {invoices.length === 0 ? "No invoices yet" : "No invoices match"}
+                </EmptyTitle>
+                <EmptyDescription>
+                  {invoices.length === 0
+                    ? "Create your first invoice to start tracking revenue."
+                    : "Try adjusting your filters or search."}
+                </EmptyDescription>
+              </EmptyHeader>
               {invoices.length === 0 && (
-                <Button onClick={openCreateForm} className="mt-4">
-                  Create Invoice
-                </Button>
+                <EmptyContent>
+                  <Button onClick={openCreateForm} className="gap-2">
+                    <Plus size={16} />
+                    Create Invoice
+                  </Button>
+                </EmptyContent>
               )}
-            </div>
+            </Empty>
           )}
         </div>
       </div>
@@ -1631,7 +1700,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
           </div>
         }
         size="full"
-        className="sm:rounded-none max-w-3xl"
+        className="max-w-3xl"
         contentClassName="p-0"
       >
         {activeInvoice && (
@@ -1687,11 +1756,6 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
         onSave={setProfile}
       />
 
-      <SuccessDialog
-        open={!!successMessage}
-        onOpenChange={() => setSuccessMessage(null)}
-        message={successMessage ?? ""}
-      />
     </DashboardShell>
   );
 }

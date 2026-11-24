@@ -30,12 +30,11 @@ Consolation Mangena (ORCID 0009-0006-2708-914X, Eineva Labs)
 
 This is the description **as published** on the paper record
 (`10.5281/zenodo.24288094`, concept DOI). Zenodo's description field accepts a limited subset
-of HTML; keep revisions of this block dash-free and in sync with the `main.tex`
-abstract.
+of HTML; the canonical copy lives in `paper/zenodo-description.html` (kept
+dash-free and in sync with the `main.tex` abstract); paste it into the form.
 
 ```html
-<p>A field survey leaves a trail: a quote, a crew schedule, observations, photographs, CAD drawings, an invoice, a payment. In most practices that trail is broken across paper field books, spreadsheets, shared drives and separate accounting software, so the deliverable handed to a client can no longer be tied to the record it came from. I built <strong>SiteSurveyor</strong> to close that gap. It is an open-source reference architecture, released as a multi-tenant workspace where projects, jobs, quotes, invoices, evidence and payments share one PostgreSQL database guarded by row-level security.</p><p>Confidential files stay off-chain. Solana is used only where the database cannot give the guarantee on its own: wallet sign-in, stablecoin settlement, and wallet-signed SHA-256 digests that let a third party confirm a file is byte-identical to the one anchored, without seeing its contents. Every anchoring attempt, success or failure, lands in an append-only ledger that database triggers protect from edits. An AI assistant works the same records through a typed, allowlisted tool surface, reads back what it wrote, and asks before deleting anything; a separate Python worker screens open earth-observation imagery into ranked field targets.</p><p>This paper gives the design, maps the cybersecurity risks of surveying practice onto the controls that answer them, states plainly what an anchored digest does not prove, and lists the automated checks (over 850 TypeScript tests and 124 edge-function tests) that hold those claims to account. Three pieces are meant to be lifted out and reused: the tenant-scoped data core, the evidence-anchoring service, and the allowlisted agent tool surface.</p>
-```
+<p>A field survey leaves a trail: a quote, a crew schedule, observations, photographs, CAD drawings, an invoice, a payment. In most practices that trail is broken across paper field books, spreadsheets, shared drives and separate accounting software, so the deliverable handed to a client can no longer be tied to the record it came from. We built <strong>SiteSurveyor</strong> to close that gap. It is an open-source reference architecture, released as a multi-tenant workspace where projects, jobs, quotes, invoices, evidence and payments share one PostgreSQL database guarded by row-level security.</p><p>Confidential files stay off-chain. Solana is used only where the database cannot give the guarantee on its own: wallet sign-in, stablecoin settlement, and wallet-signed SHA-256 digests that let a third party confirm a file is byte-identical to the one anchored, without seeing its contents. Every anchoring attempt, success or failure, lands in an append-only ledger that database triggers protect from edits. An AI assistant works the same records through a typed, allowlisted tool surface, reads back what it wrote, and asks before deleting anything; a separate Python worker screens open earth-observation imagery into ranked field targets.</p><p>This paper gives the design, maps the cybersecurity risks of surveying practice onto the controls that answer them, states plainly what an anchored digest does not prove, and lists the automated checks (911 TypeScript tests, 109 edge-function test cases and 53 model-contract checks, at commit 753d6f2) that hold those claims to account. Three pieces are meant to be lifted out and reused: the tenant-scoped data core, the evidence-anchoring service, and the allowlisted agent tool surface.</p>```
 
 ## Description — software record
 
@@ -102,24 +101,28 @@ endorsement or moderation, so the paper is citable as soon as you finish the for
 A later revision is published as a **new version** of the same record: the concept
 DOI stays stable and the version DOI changes.
 
-## Published DOIs (filled 2026-11-16, updated 2026-11-18)
+## Published DOIs (filled 2026-11-16, updated 2026-11-24)
 
 | Record | Concept DOI | First version DOI |
 | --- | --- | --- |
 | Software | `10.5281/zenodo.24287890` | `10.5281/zenodo.24287891` (v0.1.0) |
 | Paper | `10.5281/zenodo.24288094` | `10.5281/zenodo.24288095` (v1) |
 
-The newest paper version is **v5, `10.5281/zenodo.24350648`** (published
-2026-11-18): the sole-author front matter with affiliation and ORCID, the
-Declarations section, the expanded earth-observation mineral-exploration
-methodology, the guided walkthrough and the humanised prose. The software
+The newest paper version is **v6, `10.5281/zenodo.24508764`** (published
+2026-11-24): verified counts pinned to commit `753d6f2` (911 TS tests, 109
+edge-function test cases, 53 model-contract checks, 71 migrations, 41 RLS
+tables / 171 policies), the new payments-and-settlement subsection with its
+state-machine figure, record-lifecycle and EO-pipeline diagrams, "we" voice
+throughout, and Harvard author–date references via `natbib`. The software
 record's related identifiers already carry *is documented by* the
 paper DOI, and the paper carries *is supplement to* the software concept DOI.
 The header in `main.tex` prints the paper **concept DOI**
 (`10.5281/zenodo.24288094`), so future revisions need no header change.
 History: v1 `24288095` (two authors), v2 `24290109` (author correction),
 v3 `24290209` (header switched to the concept DOI), v4 `24301833` (risk mapping,
-ledger, EO detail, walkthrough), v5 `24350648` (current).
+ledger, EO detail, walkthrough), v5 `24350648` (sole-author front matter,
+declarations, expanded EO methodology, walkthrough, humanised prose),
+v6 `24508764` (current).
 
 ## Versioning policy
 

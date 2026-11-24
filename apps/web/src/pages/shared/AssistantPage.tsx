@@ -42,6 +42,11 @@ import {
   type AiConversation,
 } from "../../lib/repositories/aiChats.ts";
 import { streamAiReply } from "../../lib/repositories/aiChatApi.ts";
+import {
+  AI_MODEL_OPTIONS,
+  DEFAULT_AI_MODEL,
+  aiModelLabel,
+} from "@/lib/aiModels.ts";
 import { SLASH_COMMANDS } from "@/features/ai/slashCommands.ts";
 import {
   clearAiSurveyContext,
@@ -92,8 +97,10 @@ function nextId(prefix: string): string {
   return `${prefix}${Date.now()}-${idCounter}`;
 }
 
-/** SiteSurveyor AI runs on one model; the engine name is shown, not chosen. */
-const ENGINE_LABEL = "Nemotron 3 Ultra";
+/** Picker tooltip: every turn is billed in credits; the Mistral model rides
+ *  the same ledger as everything else the assistant does. */
+const MODEL_PICKER_TITLE =
+  "Choose the model behind SiteSurveyor AI. Every reply costs SiteSurveyor credits — top up in Billing.";
 
 /** One line per tool the agent can call, keyed by the name the runtime puts
  *  on its `tool` events. */
@@ -147,6 +154,7 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [modelId, setModelId] = useState<string>(DEFAULT_AI_MODEL);
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const stepsRef = useRef<AgentStep[]>([]);
   /** Guards the composer while a turn is in flight. */
@@ -399,6 +407,7 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
         },
         workspaceId,
         surveyRunId: surveyContext?.runId,
+        model: modelId,
       });
     } finally {
       // The composer never stays locked on a turn that ended.
@@ -414,6 +423,7 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
     recordStep,
     surveyContext,
     workspaceId,
+    modelId,
   ]);
 
   const startRename = useCallback((conversation: AiConversation) => {
@@ -586,13 +596,26 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
               Run quotes, projects, jobs and satellite surveys by chat
             </p>
           </div>
-          <span
-            className="hidden h-7 shrink-0 items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 px-2.5 font-mono text-[11px] font-medium text-muted-foreground sm:inline-flex"
-            title="SiteSurveyor AI runs on NVIDIA Nemotron 3 Ultra"
+          <label
+            className="hidden h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 pl-2.5 pr-1.5 font-mono text-[11px] font-medium text-muted-foreground hover:bg-muted/70 sm:inline-flex"
+            title={MODEL_PICKER_TITLE}
           >
             <span className="web3-live-dot" aria-hidden="true" />
-            <span className="hidden sm:inline">{ENGINE_LABEL}</span>
-          </span>
+            <select
+              aria-label="AI model"
+              className="h-full cursor-pointer appearance-none bg-transparent pr-1 font-mono text-[11px] font-medium text-muted-foreground outline-none [&>option]:bg-card [&>option]:text-foreground"
+              value={modelId}
+              onChange={(event) => setModelId(event.target.value)}
+            >
+              {AI_MODEL_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+            <span className="sr-only">{aiModelLabel(modelId)}</span>
+          </label>
         </header>
 
         {error ? <ErrorNotice tone="danger">{error}</ErrorNotice> : null}

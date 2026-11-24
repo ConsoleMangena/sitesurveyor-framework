@@ -62,7 +62,7 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
 
       <nav
         className={cn(
-          "hidden items-center space-x-4 lg:flex lg:space-x-4 xl:space-x-6",
+          "hidden items-center gap-1 rounded-full border border-border bg-muted p-1 lg:flex",
           className,
         )}
         {...props}
@@ -73,8 +73,10 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
               key={`${title}-${href}`}
               to={href}
               className={cn(
-                "text-sm font-medium transition-colors hover:text-primary",
-                isActive ? "text-foreground font-semibold" : "text-muted-foreground",
+                "inline-flex h-8 items-center rounded-full px-3 text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-background font-semibold text-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
                 disabled && "pointer-events-none opacity-50",
               )}
             >
@@ -87,8 +89,10 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
               disabled={disabled}
               onClick={onClick}
               className={cn(
-                "text-sm font-medium transition-colors hover:text-primary",
-                isActive ? "text-foreground font-semibold" : "text-muted-foreground",
+                "inline-flex h-8 items-center rounded-full px-3 text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-background font-semibold text-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
                 disabled && "pointer-events-none opacity-50",
               )}
             >

@@ -61,7 +61,8 @@ const SheetContent = React.forwardRef<
     <SheetPrimitive.Content
       ref={ref}
       data-slot="sheet-content"
-      className={cn(sheetVariants({ side }), className)}
+      data-side={side}
+      className={cn("dlg-drawer", sheetVariants({ side }), className)}
       {...props}
     >
       {children}

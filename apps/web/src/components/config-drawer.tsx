@@ -86,6 +86,7 @@ const COLLAPSIBLE_OPTIONS: { value: Collapsible; label: string; icon: React.Elem
 
 /** Each option is drawn in its own face, so the button is the specimen. */
 const FONT_OPTIONS: { value: Font; label: string; className: string }[] = [
+  { value: "plex", label: "Plex Sans", className: "font-plex" },
   { value: "inter", label: "Inter", className: "font-inter" },
   { value: "manrope", label: "Manrope", className: "font-manrope" },
   { value: "system", label: "System", className: "font-system" },
@@ -99,7 +100,7 @@ function FontRow({
   onChange: (value: Font) => void;
 }) {
   return (
-    <div className="grid grid-cols-3 gap-2">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {FONT_OPTIONS.map((option) => {
         const active = option.value === value;
         return (

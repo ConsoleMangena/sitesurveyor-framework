@@ -52,7 +52,8 @@ npm run ai:rounds-check      # tool-round loop checks
 ```
 
 The AI evaluation harness that calls a real model (`npm run ai:eval`) needs
-`NVIDIA_API_KEY` and must run against non-production fixtures.
+`NVIDIA_API_KEY` (or `MISTRAL_API_KEY` with `--model=mistral-large-latest`) and
+must run against non-production fixtures.
 
 For the Python engine:
 

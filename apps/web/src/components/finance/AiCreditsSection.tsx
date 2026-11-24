@@ -147,7 +147,7 @@ export default function AiCreditsSection({
         onChanged={load}
       />
 
-      <div className="border rounded-none overflow-hidden">
+      <div className="rounded-lg border overflow-hidden">
             <ResponsiveTable records>
           <Table>
             <TableHeader>

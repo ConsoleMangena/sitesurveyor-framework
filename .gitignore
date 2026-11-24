@@ -76,6 +76,7 @@ Thumbs.db
 
 # AI and Agent tooling state
 .agents/
+.mimocode/
 skills-lock.json
 AGENTS.md
 opencode.json

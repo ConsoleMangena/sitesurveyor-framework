@@ -3,7 +3,37 @@ import { Satellite } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Badge } from "@/components/ui/badge";
+import {
+  AOI_CHOICES,
+  CATEGORY_LABELS,
+  SURVEY_CATEGORY_OPTIONS,
+} from "@/lib/surveys/labels.ts";
+
+const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
+function jobStatusVariant(status: string): "success" | "default" | "secondary" | "destructive" | "warning" {
+  switch (status) {
+    case "completed":
+      return "success";
+    case "failed":
+    case "cancelled":
+      return "destructive";
+    case "running":
+    case "queued":
+      return "warning";
+    default:
+      return "secondary";
+  }
+}
 import { useAsyncAction } from "@/hooks/useAsyncAction.ts";
 import { listJobs, type JobWithProject } from "@/lib/repositories/jobs";
 import { parseJobSpec } from "@/lib/surveys/jobSpec";
@@ -62,28 +92,76 @@ export function ProjectEarthObservationPanel({
         ) : surveys.length === 0 ? (
           <Empty className="border border-dashed py-8">
             <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Satellite />
+              </EmptyMedia>
               <EmptyTitle>No Earth Observation surveys yet</EmptyTitle>
-              <EmptyDescription>Start a survey to analyse this project's area of interest.</EmptyDescription>
+              <EmptyDescription>
+                Start a survey to analyse this project's area of interest.
+              </EmptyDescription>
             </EmptyHeader>
+            <EmptyContent>
+              <Button
+                size="sm"
+                className="gap-1.5"
+                onClick={() => onNavigate?.("satellite", { projectId })}
+              >
+                <Satellite className="size-3.5" /> New survey
+              </Button>
+            </EmptyContent>
           </Empty>
         ) : (
           <div className="divide-y divide-border">
-            {surveys.map((survey) => (
-              <div key={survey.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium" title={survey.title}>{survey.title}</p>
-                  <p className="mt-0.5 text-xs capitalize text-muted-foreground">{survey.status.replaceAll("_", " ")}</p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0 gap-1.5"
-                  onClick={() => onNavigate?.("satellite", { projectId, jobId: survey.id })}
+            {surveys.map((survey) => {
+              const spec = parseJobSpec(survey.description);
+              const categoryOption = spec
+                ? SURVEY_CATEGORY_OPTIONS.find((option) => option.id === spec.category)
+                : null;
+              const categoryLabel = categoryOption
+                ? CATEGORY_LABELS[categoryOption.dossier].short
+                : null;
+              const aoiLabel = spec
+                ? AOI_CHOICES.find((choice) => choice.value === spec.halfDeg)?.label
+                : null;
+              const meta = [
+                categoryLabel,
+                aoiLabel,
+                survey.created_at ? dateFormatter.format(new Date(survey.created_at)) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <div
+                  key={survey.id}
+                  className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                 >
-                  <Satellite className="size-3.5" /> Open survey
-                </Button>
-              </div>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-medium" title={survey.title}>
+                        {survey.title}
+                      </p>
+                      <Badge
+                        variant={jobStatusVariant(survey.status)}
+                        className="shrink-0 capitalize"
+                      >
+                        {survey.status.replaceAll("_", " ")}
+                      </Badge>
+                    </div>
+                    {meta ? (
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{meta}</p>
+                    ) : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0 gap-1.5"
+                    onClick={() => onNavigate?.("satellite", { projectId, jobId: survey.id })}
+                  >
+                    <Satellite className="size-3.5" /> Open survey
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         )}
       </CardContent>

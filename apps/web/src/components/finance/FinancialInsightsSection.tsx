@@ -47,8 +47,8 @@ function ShareRow({
           <span className="ml-2 text-xs text-muted-foreground">{percent}%</span>
         </span>
       </div>
-      <div className="h-1.5 w-full rounded-none bg-muted">
-        <div className="h-full rounded-none bg-primary" style={{ width: `${percent}%` }} />
+      <div className="h-1.5 w-full rounded-full bg-muted">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
       </div>
     </div>
   );

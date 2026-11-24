@@ -115,7 +115,7 @@
   --table-head-bg: var(--surface-muted);
   --table-row-hover-bg: var(--surface-muted);
 
-  --font-app: var(--font-inter);
+  --font-app: var(--font-plex);
   --sans: var(--font-app);
   --heading: var(--font-app);
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
@@ -127,11 +127,12 @@
 
   /* Single global font-size lever: every Tailwind text-* utility, the body
      fallback and the web3 tokens resolve through rem, so this scales the
-     whole UI together. 15px instead of the browser default 16px gives a
-     ~1px step down (text-sm 14→13px, text-base 16→15px, text-2xl 24→22.5px)
-     and stays in step with the hand-picked 10–15.5px label sizes used
-     across the app. */
-  font-size: 15px;
+     whole UI together. The browser default 16px keeps the smallest utility
+     (text-xs) at a readable 12px — below that, field use in sunlight or
+     with gloves fails — and the custom micro labels are floored at 12px
+     (--text-micro / --web3-text-micro) so nothing functional renders
+     smaller. */
+  font-size: 16px;
   font-family: var(--font-app);
   line-height: 1.5;
   letter-spacing: 0.01em;
@@ -216,6 +217,26 @@
   --table-row-hover-bg: var(--surface-muted);
 }
 
+/* Appearance-drawer typefaces: FontProvider (and the pre-paint bootstrap in
+   index.html) put `font-<name>` on <html>; each class remaps --font-app, which
+   every face in the app resolves through. Without these overrides the class
+   is inert and every choice renders the default. */
+html.font-plex {
+  --font-app: var(--font-plex);
+}
+
+html.font-inter {
+  --font-app: var(--font-inter);
+}
+
+html.font-manrope {
+  --font-app: var(--font-manrope);
+}
+
+html.font-system {
+  --font-app: var(--font-system);
+}
+
 /* ── root styles ── */
 #root {
   max-width: 100%;
@@ -263,11 +284,16 @@ body {
   min-height: var(--control-target-min);
 }
 
-@media (pointer: coarse) {
+/* Touch pointers get 44px boxes, and so does any narrow viewport: a small
+   window is usually a phone or a tablet in portrait even when the pointer
+   media query still reports `fine` (desktop emulation, some stylus setups),
+   and field work needs the larger target regardless. */
+@media (pointer: coarse), (max-width: 767px) {
   :where(button, [role="button"], input, select, textarea, .auth-escape,
     .public-site-tool, .public-site-nav-link, .public-sign-in-link,
-    .public-nav-more-link, .public-header-cta, .public-home-primary,
+    .public-nav-more-link, .public-nav-more-toggle, .public-header-cta, .public-home-primary,
     .public-home-secondary, .public-feature a, .public-site-footer-group a,
+    .market-assistant-launcher, a.inline-flex,
     label:has(input[type="checkbox"], input[type="radio"])) {
     min-width: var(--control-target-touch);
     min-height: var(--control-target-touch);

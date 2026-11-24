@@ -6,13 +6,19 @@
 */
 
 @theme inline {
+  /* IBM Plex Sans is the app face: it pairs with the IBM Plex Mono plate
+     lettering (--mono-plate) so the UI and the drafting annotations speak one
+     technical-documentation voice, and its engineering heritage fits a
+     surveying OS. Inter/Manrope stay available in the appearance drawer. */
+  --font-plex: 'IBM Plex Sans', 'Inter', 'sans-serif';
   --font-inter: 'Inter', 'sans-serif';
   --font-manrope: 'Manrope', 'sans-serif';
+  --font-system: ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
 
   /* Data-viz micro label. The market, map and chart surfaces use it for
-     axis ticks, pin counts and table meta — 11px is below the Tailwind
-     scale, so it needs an explicit step. */
-  --text-micro: 0.6875rem;
+     axis ticks, pin counts and table meta. Floored at 12px: 11px and below
+     is reserved for decorative artwork only, never functional text. */
+  --text-micro: 0.75rem;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
