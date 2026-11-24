@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.5"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       ai_conversations: {
@@ -841,6 +866,24 @@ export type Database = {
           updated_at?: string
           user_id?: string
           wallet_address?: string
+        }
+        Relationships: []
+      }
+      email_check_rate_limits: {
+        Row: {
+          client_key: string
+          hits: number
+          window_started_at: string
+        }
+        Insert: {
+          client_key: string
+          hits?: number
+          window_started_at?: string
+        }
+        Update: {
+          client_key?: string
+          hits?: number
+          window_started_at?: string
         }
         Relationships: []
       }
@@ -2024,6 +2067,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      market_reactions: {
+        Row: {
+          anon_key: string | null
+          created_at: string
+          id: string
+          reaction: string
+          target_id: string
+          target_kind: string
+          user_id: string | null
+        }
+        Insert: {
+          anon_key?: string | null
+          created_at?: string
+          id?: string
+          reaction?: string
+          target_id: string
+          target_kind: string
+          user_id?: string | null
+        }
+        Update: {
+          anon_key?: string | null
+          created_at?: string
+          id?: string
+          reaction?: string
+          target_id?: string
+          target_kind?: string
+          user_id?: string | null
+        }
+        Relationships: []
       }
       market_reviews: {
         Row: {
@@ -3356,13 +3429,13 @@ export type Database = {
           claimed_at: string | null
           client_name: string
           completed_at: string | null
-          composite: Json | null
+          composite: Json
           created_at: string
           created_by: string | null
           credit_quote: Json | null
-          data_sources: Json | null
-          estimated_minutes: number | null
+          data_sources: Json
           error_message: string | null
+          estimated_minutes: number | null
           half_deg: number
           id: string
           job_id: string | null
@@ -3385,13 +3458,13 @@ export type Database = {
           claimed_at?: string | null
           client_name?: string
           completed_at?: string | null
-          composite?: Json | null
+          composite?: Json
           created_at?: string
           created_by?: string | null
           credit_quote?: Json | null
-          data_sources?: Json | null
-          estimated_minutes?: number | null
+          data_sources?: Json
           error_message?: string | null
+          estimated_minutes?: number | null
           half_deg?: number
           id?: string
           job_id?: string | null
@@ -3414,13 +3487,13 @@ export type Database = {
           claimed_at?: string | null
           client_name?: string
           completed_at?: string | null
-          composite?: Json | null
+          composite?: Json
           created_at?: string
           created_by?: string | null
           credit_quote?: Json | null
-          data_sources?: Json | null
-          estimated_minutes?: number | null
+          data_sources?: Json
           error_message?: string | null
+          estimated_minutes?: number | null
           half_deg?: number
           id?: string
           job_id?: string | null
@@ -3469,7 +3542,7 @@ export type Database = {
           id: string
           latitude: number
           longitude: number
-          payload: Json | null
+          payload: Json
           rank: number
           readout: string | null
           run_id: string
@@ -3483,7 +3556,7 @@ export type Database = {
           id?: string
           latitude: number
           longitude: number
-          payload?: Json | null
+          payload?: Json
           rank: number
           readout?: string | null
           run_id: string
@@ -3497,7 +3570,7 @@ export type Database = {
           id?: string
           latitude?: number
           longitude?: number
-          payload?: Json | null
+          payload?: Json
           rank?: number
           readout?: string | null
           run_id?: string
@@ -4880,6 +4953,15 @@ export type Database = {
       }
     }
     Views: {
+      market_reaction_counts: {
+        Row: {
+          count: number | null
+          reaction: string | null
+          target_id: string | null
+          target_kind: string | null
+        }
+        Relationships: []
+      }
       public_market_events: {
         Row: {
           agenda: string[] | null
@@ -5020,26 +5102,6 @@ export type Database = {
           sort_order: number | null
           title: string | null
           year: string | null
-        }
-        Insert: {
-          created_at?: string | null
-          description?: string | null
-          id?: string | null
-          image_path?: string | null
-          professional_id?: string | null
-          sort_order?: number | null
-          title?: string | null
-          year?: string | null
-        }
-        Update: {
-          created_at?: string | null
-          description?: string | null
-          id?: string | null
-          image_path?: string | null
-          professional_id?: string | null
-          sort_order?: number | null
-          title?: string | null
-          year?: string | null
         }
         Relationships: [
           {
@@ -5270,9 +5332,28 @@ export type Database = {
       }
     }
     Functions: {
-      admin_get_pricing_configuration: {
-        Args: never
-        Returns: Json
+      accept_workspace_invitation: {
+        Args: { target_invitation_token: string }
+        Returns: string
+      }
+      admin_get_pricing_configuration: { Args: never; Returns: Json }
+      admin_list_audit_log: {
+        Args: {
+          p_action?: string
+          p_limit?: number
+          p_offset?: number
+          p_workspace_id?: string
+        }
+        Returns: {
+          action: string
+          actor_user_id: string
+          created_at: string
+          details: Json
+          entity_id: string
+          entity_table: string
+          id: number
+          workspace_id: string
+        }[]
       }
       admin_update_billing_operation_rate: {
         Args: {
@@ -5288,20 +5369,26 @@ export type Database = {
           operation: string
           updated_at: string
         }
+        SetofOptions: {
+          from: "*"
+          to: "billing_operation_rates"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       admin_update_billing_package: {
         Args: {
           p_active: boolean
           p_amount: number
-          p_credits: number | null
+          p_credits: number
           p_description: string
-          p_duration_days: number | null
+          p_duration_days: number
           p_estimated_infrastructure_cost: number
           p_estimated_payment_fee: number
           p_id: string
           p_label: string
           p_sort_order: number
-          p_storage_mb: number | null
+          p_storage_mb: number
         }
         Returns: {
           active: boolean
@@ -5319,6 +5406,12 @@ export type Database = {
           sort_order: number
           storage_mb: number | null
           updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "billing_packages"
+          isOneToOne: true
+          isSetofReturn: false
         }
       }
       admin_update_survey_credit_rate: {
@@ -5341,28 +5434,12 @@ export type Database = {
           per_hectare_credits: number
           updated_at: string
         }
-      }
-      accept_workspace_invitation: {
-        Args: { target_invitation_token: string }
-        Returns: string
-      }
-      admin_list_audit_log: {
-        Args: {
-          p_action?: string
-          p_limit?: number
-          p_offset?: number
-          p_workspace_id?: string
+        SetofOptions: {
+          from: "*"
+          to: "survey_credit_rates"
+          isOneToOne: true
+          isSetofReturn: false
         }
-        Returns: {
-          action: string
-          actor_user_id: string
-          created_at: string
-          details: Json
-          entity_id: string
-          entity_table: string
-          id: number
-          workspace_id: string
-        }[]
       }
       admin_workspace_summary: {
         Args: { p_workspace_id: string }
@@ -5418,15 +5495,12 @@ export type Database = {
           transaction_id: string
         }[]
       }
-      claim_next_survey_run: {
-        Args: { p_worker_id: string }
-        Returns: Json
-      }
+      claim_next_survey_run: { Args: { p_worker_id: string }; Returns: Json }
       complete_provider_onboarding: {
         Args: {
-          p_full_name: string
           p_account_type: string
-          p_company_name?: string | null
+          p_company_name?: string
+          p_full_name: string
         }
         Returns: string
       }
@@ -5435,25 +5509,30 @@ export type Database = {
         Returns: string
       }
       create_invoice_with_items: {
-        Args: { p_workspace_id: string; p_invoice: Json; p_items?: Json }
+        Args: { p_invoice: Json; p_items?: Json; p_workspace_id: string }
         Returns: Json
       }
       delete_job_transaction: {
-        Args: { p_workspace_id: string; p_job_id: string; p_job_title?: string | null }
+        Args: { p_job_id: string; p_job_title?: string; p_workspace_id: string }
         Returns: undefined
       }
       delete_survey_run: {
         Args: { p_run_id: string }
-        Returns: { storage_path: string }[]
+        Returns: {
+          storage_path: string
+        }[]
       }
       delete_survey_runs_for_job: {
         Args: {
-          p_client_name?: string | null
+          p_client_name?: string
           p_job_id: string
           p_workspace_id: string
         }
-        Returns: { storage_path: string }[]
+        Returns: {
+          storage_path: string
+        }[]
       }
+      email_check_client_key: { Args: never; Returns: string }
       fail_survey_run: {
         Args: { p_error: string; p_run_id: string; p_worker_id: string }
         Returns: undefined
@@ -5480,12 +5559,16 @@ export type Database = {
         }
         Returns: boolean
       }
-      is_email_already_registered: {
-        Args: { candidate_email: string }
-        Returns: boolean | null
-      }
       is_business_workspace: {
         Args: { target_workspace_id: string }
+        Returns: boolean
+      }
+      is_email_already_registered: {
+        Args: { candidate_email: string }
+        Returns: boolean
+      }
+      is_listing_seller: {
+        Args: { target_listing_id: string }
         Returns: boolean
       }
       is_platform_admin: { Args: never; Returns: boolean }
@@ -5529,31 +5612,50 @@ export type Database = {
         }
         Returns: undefined
       }
+      market_create_order: {
+        Args: {
+          p_buyer_workspace_id: string
+          p_currency: string
+          p_listing_id: string
+          p_payer_wallet_address: string
+        }
+        Returns: {
+          amount: number
+          buyer_workspace_id: string
+          created_at: string
+          currency: string
+          external_payment_ref: string | null
+          id: string
+          listing_id: string
+          listing_workspace_id: string
+          metadata: Json
+          payment_status: string
+          platform_fee_amount: number
+          provider: string
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "marketplace_orders"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       market_item_workspace: {
         Args: { p_item_id: string; p_kind: string }
         Returns: string
       }
-      market_create_order: {
-        Args: {
-          p_listing_id: string
-          p_buyer_workspace_id: string
-          p_currency: string
-          p_payer_wallet_address: string
-        }
-        Returns: Database["public"]["Tables"]["marketplace_orders"]["Row"][]
-      }
       market_listing_payout: {
         Args: { p_listing_id: string }
-        Returns: { wallet_address: string | null }[]
+        Returns: {
+          wallet_address: string
+        }[]
       }
       market_order_attach_signature: {
         Args: { p_order_id: string; p_signature: string }
         Returns: string
       }
-      market_order_cancel: {
-        Args: { p_order_id: string }
-        Returns: string
-      }
+      market_order_cancel: { Args: { p_order_id: string }; Returns: string }
       path_first_segment_uuid: { Args: { path: string }; Returns: string }
       pay_workspace_invoice_with_balance: {
         Args: {
@@ -5591,6 +5693,10 @@ export type Database = {
           remaining_balance: number
         }[]
       }
+      price_satellite_survey: {
+        Args: { p_categories: string[]; p_half_deg: number; p_latitude: number }
+        Returns: Json
+      }
       project_cad_metrics: {
         Args: { p_project_id: string }
         Returns: {
@@ -5601,14 +5707,6 @@ export type Database = {
         }[]
       }
       prune_auth_nonces: { Args: never; Returns: undefined }
-      price_satellite_survey: {
-        Args: {
-          p_categories: string[]
-          p_half_deg: number
-          p_latitude: number
-        }
-        Returns: Json
-      }
       publish_survey_run: {
         Args: {
           p_deliverables: Json
@@ -5645,6 +5743,10 @@ export type Database = {
         Args: { p_exclude_provider_id?: string; p_user_id: string }
         Returns: number
       }
+      replace_invoice_items: {
+        Args: { p_invoice_id: string; p_items: Json; p_workspace_id: string }
+        Returns: Json
+      }
       reverse_workspace_ai_credits: {
         Args: {
           p_reason: string
@@ -5657,10 +5759,7 @@ export type Database = {
           transaction_id: string
         }[]
       }
-      sample_market_item_keys: {
-        Args: never
-        Returns: string[]
-      }
+      sample_market_item_keys: { Args: never; Returns: string[] }
       set_default_payment_method: {
         Args: { p_method_id: string; p_workspace_id: string }
         Returns: undefined
@@ -5682,34 +5781,39 @@ export type Database = {
         Returns: boolean
       }
       slugify: { Args: { value: string }; Returns: string }
-      spend_workspace_ai_credits: {
-        Args: {
-          p_description: string
-          p_operation: string
-          p_operation_id: string
-          p_user_id: string
-          p_workspace_id: string
-        }
-        Returns: {
-          credits_charged: number
-          remaining_balance: number
-          transaction_id: string
-        }[]
-      }
-      spend_workspace_ai_credits_with_amount: {
-        Args: {
-          p_credits: number
-          p_description: string
-          p_operation: string
-          p_operation_id: string
-          p_user_id: string
-          p_workspace_id: string
-        }
-        Returns: {
-          credits_charged: number
-          remaining_balance: number
-          transaction_id: string
-        }[]
+      spend_workspace_ai_credits:
+        | {
+            Args: {
+              p_description: string
+              p_operation: string
+              p_operation_id: string
+              p_user_id: string
+              p_workspace_id: string
+            }
+            Returns: {
+              credits_charged: number
+              remaining_balance: number
+              transaction_id: string
+            }[]
+          }
+        | {
+            Args: {
+              p_credits: number
+              p_description: string
+              p_operation: string
+              p_operation_id: string
+              p_user_id: string
+              p_workspace_id: string
+            }
+            Returns: {
+              credits_charged: number
+              remaining_balance: number
+              transaction_id: string
+            }[]
+          }
+      survey_surface_area_km2: {
+        Args: { p_half_deg: number; p_latitude: number }
+        Returns: number
       }
       transport_advance_booking: {
         Args: { p_booking_id: string; p_note?: string; p_to_status: string }
@@ -5859,10 +5963,6 @@ export type Database = {
         Args: { p_address: string; p_workspace_id: string }
         Returns: undefined
       }
-      replace_invoice_items: {
-        Args: { p_workspace_id: string; p_invoice_id: string; p_items: Json }
-        Returns: Json
-      }
       update_survey_run_progress: {
         Args: {
           p_progress: number
@@ -5916,7 +6016,7 @@ export type Database = {
         | "sales"
         | "technician"
         | "viewer"
-      workspace_member_status: "active" | "invited" | "suspended"
+      workspace_member_status: "active" | "invited" | "suspended" | "pending"
       workspace_type: "personal" | "business"
     }
     CompositeTypes: {
@@ -6043,6 +6143,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {
       asset_kind: ["instrument", "vehicle", "equipment", "other"],
@@ -6086,7 +6189,7 @@ export const Constants = {
         "technician",
         "viewer",
       ],
-      workspace_member_status: ["active", "invited", "suspended"],
+      workspace_member_status: ["active", "invited", "suspended", "pending"],
       workspace_type: ["personal", "business"],
     },
   },

@@ -41,6 +41,13 @@ import {
 } from '@/components/ui/card'
 import { ComboboxField } from '@/components/templates/ComboboxField.tsx'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.tsx'
+import {
   RegisterWorkspace,
   RegisterPanel,
   FilterGroup,
@@ -63,6 +70,8 @@ import { generateLocalId } from '@/lib/localDb/utils'
 import { DashboardShell, DashboardHeader } from '@/components/dashboard/DashboardShell.tsx'
 import { KpiCard, KpiGrid } from '@/components/dashboard/KpiCard.tsx'
 import { PageForm } from '@/components/templates/PageForm.tsx'
+import { ConfirmDialog } from '@/components/templates/ConfirmDialog.tsx'
+import { DialogTemplate } from '@/components/templates/DialogTemplate.tsx'
 
 import {
   createProject,
@@ -71,6 +80,7 @@ import {
   unarchiveProject,
   deleteProject,
   listProjectMembersForProjects,
+  addProjectMember,
   listProjectActivities,
   createProjectActivity,
   deleteProjectActivity,
@@ -85,6 +95,10 @@ import { listOrganizations, createOrganization } from '../../lib/repositories/or
 import type { OrganizationRow } from '../../lib/repositories/organizations.ts'
 import { mapProjectRowToHubProject, type CrsType, type UiHubProject } from '../../lib/mappers.ts'
 import { getMyWorkspaceMembership } from '../../lib/repositories/workspaces.ts'
+import {
+  listWorkspaceMembers,
+  type WorkspaceMemberWithProfile,
+} from '../../lib/repositories/workspaceMembers.ts'
 import { canManageProjects, canManageTeam } from '../../lib/permissions.ts'
 import { ProjectDashboard } from '../../features/projects/components/ProjectDashboard.tsx'
 import { ProjectSettings } from '../../features/projects/components/ProjectSettings.tsx'
@@ -142,6 +156,8 @@ const tabLabels: Record<ProjectTab, string> = {
 
 type ProjectFilter = 'All' | 'Active' | 'Completed' | 'Mine' | 'Archived'
 
+type ProjectSort = 'name' | 'progress' | 'points' | 'status'
+
 const kpiIcons: Record<ProjectFilter, React.ReactNode> = {
   All: <Layers className="size-4" />,
   Active: <Activity className="size-4" />,
@@ -178,10 +194,10 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showPermanentDeleteConfirm, setShowPermanentDeleteConfirm] = useState(false)
-  const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [showAssignModal, setShowAssignModal] = useState(false)
-  const [assignEmail, setAssignEmail] = useState('')
   const [assigningMember, setAssigningMember] = useState(false)
+  const [workspaceMembers, setWorkspaceMembers] = useState<WorkspaceMemberWithProfile[]>([])
+  const [assignRole, setAssignRole] = useState('member')
   const [myRole, setMyRole] = useState<'owner' | 'admin' | 'ops_manager' | 'finance' | 'sales' | 'technician' | 'viewer' | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const activeProjectId = searchParams.get('projectId')
@@ -226,6 +242,7 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
   const [settingsActivitySectionIndex, setSettingsActivitySectionIndex] = useState(0)
 
   const [searchQuery, setSearchQuery] = useState('')
+  const [sortMode, setSortMode] = useState<ProjectSort>('name')
   const [activeFilter, setActiveFilter] = useState<ProjectFilter>('All')
   const [railCollapsed, setRailCollapsed] = useState(false)
   const selectedProject = projects.find(project => project.dbId === selectedProjectId) ?? null
@@ -354,6 +371,20 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
     }
     return true
   })
+
+  const sortedProjects = useMemo(() => {
+    const rows = [...filteredProjects]
+    switch (sortMode) {
+      case 'progress':
+        return rows.sort((a, b) => b.progress - a.progress || a.name.localeCompare(b.name))
+      case 'points':
+        return rows.sort((a, b) => b.points - a.points || a.name.localeCompare(b.name))
+      case 'status':
+        return rows.sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name))
+      default:
+        return rows.sort((a, b) => a.name.localeCompare(b.name))
+    }
+  }, [filteredProjects, sortMode])
 
   const counts = {
     All: projects.filter(p => p.status !== 'Archived').length,
@@ -613,7 +644,6 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
       await archiveProject(dbId)
       setSelectedProjectId(null)
       setShowDeleteConfirm(false)
-      setDeleteConfirmText('')
       if (activeProjectId === dbId) {
         setProjectRoute(null)
       }
@@ -638,7 +668,6 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
       await deleteProject(dbId)
       setSelectedProjectId(null)
       setShowPermanentDeleteConfirm(false)
-      setDeleteConfirmText('')
       if (activeProjectId === dbId) {
         setProjectRoute(null)
       }
@@ -652,12 +681,52 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
     setProjectRoute(p.dbId)
     setSelectedProjectId(null)
     setShowDeleteConfirm(false)
-    setDeleteConfirmText('')
   }
 
   const exitProject = () => {
     setProjectRoute(null)
   }
+
+  useEffect(() => {
+    if (!activeProject) return
+    let cancelled = false
+    void listWorkspaceMembers(workspaceId)
+      .then((rows) => {
+        if (!cancelled) setWorkspaceMembers(rows.filter((m) => m.status === 'active'))
+      })
+      .catch(() => {
+        /* the assign list simply stays empty */
+      })
+    return () => { cancelled = true }
+  }, [activeProject, workspaceId])
+
+  const handleAssignMember = async (userId: string) => {
+    if (!activeProject) return
+    setAssigningMember(true)
+    setError(null)
+    try {
+      await addProjectMember(workspaceId, activeProject.dbId, userId, assignRole)
+      setNotice({ type: 'success', message: 'Member assigned to the project.' })
+      setShowAssignModal(false)
+      await fetchProjects()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to assign member.')
+    } finally {
+      setAssigningMember(false)
+    }
+  }
+
+  const assignCandidates = activeProject
+    ? workspaceMembers.filter((m) => {
+        if (!m.email) return false
+        const assigned = new Set(
+          activeProject.members
+            .map((member) => member.email?.toLowerCase())
+            .filter(Boolean) as string[],
+        )
+        return !assigned.has(m.email.toLowerCase())
+      })
+    : []
 
   const kpiData = activeProject ? [
     {
@@ -1013,6 +1082,7 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
       )}
 
       {activeProject ? (
+        <>
         <div className="flex flex-1 overflow-hidden">
           {projectMobileMenuOpen && (
             <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={() => setProjectMobileMenuOpen(false)} />
@@ -1164,6 +1234,93 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
             </div>
           </div>
         </div>
+
+        <ConfirmDialog
+          open={showDeleteConfirm}
+          onOpenChange={setShowDeleteConfirm}
+          title="Archive this project?"
+          description={
+            activeProject
+              ? `“${activeProject.name}” moves to Archived. It stays in the register and can be restored from its Settings tab.`
+              : undefined
+          }
+          confirmText="Archive"
+          onConfirm={() => {
+            if (activeProject) void handleArchiveProject(activeProject.dbId)
+          }}
+        />
+        <ConfirmDialog
+          open={showPermanentDeleteConfirm}
+          onOpenChange={setShowPermanentDeleteConfirm}
+          title="Permanently delete this project?"
+          description={
+            activeProject
+              ? `“${activeProject.name}” and its survey points, activities and files are deleted forever. This cannot be undone.`
+              : undefined
+          }
+          confirmText="Delete permanently"
+          destructive
+          onConfirm={() => {
+            if (activeProject) void handlePermanentDeleteProject(activeProject.dbId)
+          }}
+        />
+        <DialogTemplate
+          open={showAssignModal}
+          onOpenChange={setShowAssignModal}
+          title="Assign member to project"
+          description={
+            activeProject ? `Add a workspace member to “${activeProject.name}”.` : undefined
+          }
+          size="sm"
+        >
+          {assignCandidates.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Everyone in this workspace is already assigned to this project.
+            </p>
+          ) : (
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {assignCandidates.map((member) => (
+                <div
+                  key={member.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {member.full_name ?? member.email}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {member.email ?? '—'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Select value={assignRole} onValueChange={setAssignRole}>
+                      <SelectTrigger
+                        className="h-8 w-[110px]"
+                        aria-label={`Role for ${member.full_name ?? member.email ?? 'member'}`}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="member">Member</SelectItem>
+                        <SelectItem value="editor">Editor</SelectItem>
+                        <SelectItem value="viewer">Viewer</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={assigningMember}
+                      onClick={() => void handleAssignMember(member.user_id)}
+                    >
+                      {assigningMember ? 'Assigning…' : 'Assign'}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </DialogTemplate>
+        </>
       ) : (
         <div className="flex flex-col gap-6">
           <DashboardHeader
@@ -1206,7 +1363,7 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
               <span className="text-xs text-muted-foreground">
                 {activeFilter === 'All' ? 'All active projects' : activeFilter}
                 {' · '}
-                {filteredProjects.length} of {projects.length}
+                {sortedProjects.length} of {projects.length}
               </span>
               {activeFilter !== 'All' && (
                 <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setActiveFilter('All')}>
@@ -1214,21 +1371,34 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
                 </Button>
               )}
             </div>
-            <div className="relative w-full sm:max-w-xs">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="project-search"
-                name="project-search"
-                placeholder="Search projects…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 pr-7"
-              />
-              {searchQuery && (
-                <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search">
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="relative w-full sm:max-w-xs">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="project-search"
+                  name="project-search"
+                  placeholder="Search projects…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-8 pr-7"
+                />
+                {searchQuery && (
+                  <button type="button" onClick={() => setSearchQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search">
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <Select value={sortMode} onValueChange={(v) => setSortMode(v as ProjectSort)}>
+                <SelectTrigger className="w-[140px] shrink-0 sm:w-[170px]" aria-label="Sort projects">
+                  <SelectValue placeholder="Sort" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="name">Name A–Z</SelectItem>
+                  <SelectItem value="progress">Progress</SelectItem>
+                  <SelectItem value="points">Most points</SelectItem>
+                  <SelectItem value="status">Status</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
@@ -1259,7 +1429,7 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
             </RegisterPanel>
 
             <div className="wr-register-region wr-panel">
-              {filteredProjects.length === 0 ? (
+              {sortedProjects.length === 0 ? (
                 <Empty className="border-none py-12">
                   <EmptyHeader>
                     <EmptyMedia variant="icon"><FolderOpen /></EmptyMedia>
@@ -1289,7 +1459,7 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredProjects.map((p) => {
+                      {sortedProjects.map((p) => {
                         return (
                           <tr
                             key={p.dbId}
@@ -1401,7 +1571,7 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
 
           <RegisterStatus
             total={projects.length}
-            shown={filteredProjects.length}
+            shown={sortedProjects.length}
             noun="projects"
             detail={selectedProject ? `Inspecting ${selectedProject.name}` : 'Select a row to inspect'}
           />

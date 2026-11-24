@@ -1,9 +1,13 @@
+import { useEffect } from "react";
 import { ArrowUpRight, BadgeCheck, MapPin, Star } from "lucide-react";
 import { cn } from "../../lib/utils.ts";
 import { MARKET_DOT_COLORS, type MarketDotKind } from "./marketDots.ts";
 import { isNew, type RailItem } from "./marketItems.ts";
 import { getKindPlaceholder } from "./marketPlaceholders.ts";
 import { KindIcon, NewBadge, SampleBadge } from "./MarketRail.tsx";
+import { AddToCartButton } from "./AddToCartButton.tsx";
+import { ReactionBar } from "./ReactionBar.tsx";
+import { prefetchMarketReactions } from "../../lib/hooks/useMarketReactions.ts";
 import { DistanceChip } from "../shared/NearbyPrompt.tsx";
 
 const KIND_LABELS: Record<MarketDotKind, string> = {
@@ -29,7 +33,7 @@ function ResultCard({
   const rating = item.rating != null && item.rating > 0 ? item.rating : null;
 
   return (
-    <li className="flex min-w-0">
+    <li className="relative flex min-w-0">
       <button
         type="button"
         data-market-item={`${item.kind}:${item.id}`}
@@ -97,24 +101,32 @@ function ResultCard({
             {distanceKm != null ? <DistanceChip km={distanceKm} /> : null}
           </span>
 
-          <span className="mt-auto flex items-center justify-between gap-3 border-t border-border/70 pt-3">
-            <span
-              className={cn(
-                "min-w-0 break-words text-sm",
-                item.kind === "firm"
-                  ? "font-medium text-muted-foreground"
-                  : "font-mono font-bold tabular-nums text-foreground",
-              )}
-            >
-              {item.priceLabel}
+          <span className="mt-auto block border-t border-border/70 pt-3">
+            <span className="flex items-center justify-between gap-3">
+              <span
+                className={cn(
+                  "min-w-0 break-words text-sm",
+                  item.kind === "firm"
+                    ? "font-medium text-muted-foreground"
+                    : "font-mono font-bold tabular-nums text-foreground",
+                )}
+              >
+                {item.priceLabel}
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
+                View details
+                <ArrowUpRight className="size-4" aria-hidden="true" />
+              </span>
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-primary">
-              View details
-              <ArrowUpRight className="size-4" aria-hidden="true" />
-            </span>
+            {item.kind === "listing" && item.cart && !item.isSample ? (
+              <AddToCartButton listing={item.cart} size="sm" className="mt-2.5 h-9 w-full justify-center text-xs" />
+            ) : null}
           </span>
         </div>
       </button>
+      <div className="absolute right-3 top-[8.75rem] z-10">
+        <ReactionBar kind={item.kind} id={item.id} compact label={item.title} />
+      </div>
     </li>
   );
 }
@@ -131,6 +143,16 @@ export default function MarketResultGrid({
   distances?: Map<string, number>;
   onSelect: (item: RailItem) => void;
 }) {
+  useEffect(() => {
+    const byKind = new Map<MarketDotKind, string[]>();
+    for (const item of items) {
+      const list = byKind.get(item.kind) ?? [];
+      list.push(item.id);
+      byKind.set(item.kind, list);
+    }
+    for (const [kind, ids] of byKind) prefetchMarketReactions(kind, ids);
+  }, [items]);
+
   return (
     <ul className="grid grid-cols-1 items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3">
       {items.map((item) => (

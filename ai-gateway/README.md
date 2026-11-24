@@ -41,6 +41,7 @@ npm --prefix ai-gateway start        # http://localhost:8787
 
 ```dotenv
 NVIDIA_API_KEY=nvapi-your-server-side-key
+MISTRAL_API_KEY=mstrl-your-server-side-key   # optional; enables the Mistral model
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-server-side-service-role-key
 # PORT=8787
@@ -49,7 +50,9 @@ SUPABASE_SERVICE_ROLE_KEY=your-server-side-service-role-key
 # USE_OPENCLAW=1                             # buffered OpenClaw path
 ```
 
-`NVIDIA_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are required for chat; `PORT`
+`NVIDIA_API_KEY`, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are required for chat
+(`MISTRAL_API_KEY` is optional — without it Mistral model requests fall back to the NVIDIA
+default); `PORT`
 (default 8787), `HOST`, `ALLOWED_ORIGINS` and `USE_OPENCLAW` are optional. The code defaults `HOST` to
 `0.0.0.0`, so set a restricted address for local-only work. Never copy these into `apps/web/.env`, a
 `VITE_*` variable, the bundle, logs or screenshots.
@@ -85,6 +88,7 @@ payment or other action as successful unless a verified tool result confirms it.
 
 ```bash
 npx supabase secrets set NVIDIA_API_KEY=nvapi-your-server-side-key
+npx supabase secrets set MISTRAL_API_KEY=mstrl-your-server-side-key   # optional
 npx supabase functions deploy ai-chat
 ```
 

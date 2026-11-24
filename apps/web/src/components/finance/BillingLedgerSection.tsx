@@ -395,7 +395,7 @@ export default function BillingLedgerSection({
               </EmptyContent>
             </Empty>
           ) : (
-            <div className="border rounded-none overflow-hidden">
+            <div className="rounded-lg border overflow-hidden">
               <ResponsiveTable records>
                 <Table>
                   <TableHeader>

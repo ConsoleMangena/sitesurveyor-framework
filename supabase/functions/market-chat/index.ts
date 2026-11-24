@@ -11,7 +11,11 @@
 // caps on message and history size.
 
 import { runAgent, type ChatTurn } from "../_shared/ai-agent.ts";
-import { resolveModel, scoreComplexity } from "../_shared/models.ts";
+import {
+  NVIDIA_NEMOTRON_MODELS,
+  resolveModel,
+  scoreComplexity,
+} from "../_shared/models.ts";
 import { checkRateLimit, clientIp } from "../_shared/rate_limit.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -93,11 +97,16 @@ Deno.serve(async (req) => {
   }
 
   const history = sanitizeHistory(body.history);
-  // Unknown model ids silently fall back to the default (models.ts is the
-  // single allowlist); complexity escalates multi-part asks to a stronger
-  // free Nemotron model.
+  // The public concierge stays on the free NVIDIA tier: resolve against the
+  // Nemotron set only, so paid models (Mistral) — which require SiteSurveyor
+  // credits in the workspace assistant — silently fall back to the default
+  // here instead of spending the platform's paid key on anonymous traffic.
   const rawModel = typeof body.model === "string" ? body.model.trim() : "";
-  const model = resolveModel(rawModel || undefined, scoreComplexity(message, 0));
+  const model = resolveModel(
+    rawModel || undefined,
+    scoreComplexity(message, 0),
+    NVIDIA_NEMOTRON_MODELS,
+  );
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({

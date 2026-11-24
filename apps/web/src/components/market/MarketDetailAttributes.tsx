@@ -6,6 +6,7 @@ import {
   MapPin,
   Star,
 } from "lucide-react";
+import { ReactionBar } from "./ReactionBar.tsx";
 import type { MarketDot } from "./marketDots.ts";
 import type {
   EventRow,
@@ -174,6 +175,7 @@ export function MarketDetailAttributes({
               {saves} saved
             </span>
           ) : null}
+          <ReactionBar kind={dot.kind} id={dot.id} label={dot.name} />
         </div>
       </section>
 

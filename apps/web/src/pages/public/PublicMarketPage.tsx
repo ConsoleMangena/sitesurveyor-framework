@@ -262,6 +262,11 @@ export default function PublicMarketPage() {
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [country, setCountry] = useState("");
   const [marketView, setMarketView] = useState<MarketView>("split");
+  // On phones the results list is the primary view; in split mode the map
+  // stays collapsed behind an explicit toggle until opened, so the first
+  // result sits near the top instead of below a full-height map. On xl and
+  // up the map is always visible beside the results.
+  const [mobileMapOpen, setMobileMapOpen] = useState(false);
   const [flatLimit, setFlatLimit] = useState(FLAT_PAGE_SIZE);
   const [mapSectionRef, mapVisible] = useSectionVisibility<HTMLElement>(marketView !== "list", true);
   const mapReady = mapVisible && marketView !== "list";
@@ -1004,7 +1009,7 @@ export default function PublicMarketPage() {
             aria-label={`Open cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`}
           >
             <ShoppingCart className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Cart</span>
+            <span>Cart</span>
             {cartCount > 0 ? (
               <span className="flex size-4 items-center justify-center rounded-full bg-primary font-mono text-[10px] font-semibold tabular-nums text-primary-foreground">
                 {cartCount}
@@ -1348,7 +1353,22 @@ export default function PublicMarketPage() {
                   <p className="text-sm text-muted-foreground" aria-live="polite">
                     {loading ? "Loading results…" : failed ? "Marketplace unavailable" : `${kindCounts[scope]} ${kindCounts[scope] === 1 ? "result" : "results"}${search.trim() ? ` for “${search.trim()}”` : ""}`}
                   </p>
-                  {!loading && !failed && scope === "all" && groupedItems.length > 0 ? <span className="text-xs text-muted-foreground">Browse by category</span> : null}
+                  <span className="flex items-center gap-2">
+                    {!loading && !failed && scope === "all" && groupedItems.length > 0 ? <span className="text-xs text-muted-foreground max-xl:hidden">Browse by category</span> : null}
+                    {marketView === "split" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="xl:hidden"
+                        aria-expanded={mobileMapOpen}
+                        onClick={() => setMobileMapOpen((open) => !open)}
+                      >
+                        <MapIcon className="size-4" aria-hidden="true" />
+                        {mobileMapOpen ? "Hide map" : "Show map"}
+                      </Button>
+                    ) : null}
+                  </span>
                 </div>
 
                 {!loading && !failed ? (
@@ -1428,7 +1448,7 @@ export default function PublicMarketPage() {
               </div>
 
               {marketView !== "list" ? (
-                <aside ref={mapSectionRef} data-testid="market-map" aria-label="Synchronized marketplace map" className={cn("overflow-hidden rounded-2xl border border-border bg-card", marketView === "split" ? "xl:sticky xl:top-[calc(var(--public-header-h)+4rem)]" : "order-first w-full")}>
+                <aside ref={mapSectionRef} data-testid="market-map" aria-label="Synchronized marketplace map" className={cn("overflow-hidden rounded-2xl border border-border bg-card", marketView === "split" ? cn("xl:sticky xl:top-[calc(var(--public-header-h)+4rem)]", mobileMapOpen ? "block" : "hidden xl:block") : "order-first w-full")}>
                   <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
                     <div className="flex items-center gap-2">
                       <MapPinned className="size-4 text-primary" aria-hidden="true" />

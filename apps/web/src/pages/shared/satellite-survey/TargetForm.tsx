@@ -12,6 +12,13 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Label } from "@/components/ui/label.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.tsx";
 
 import type { JobWithProject } from "../../../lib/repositories/jobs.ts";
 import {
@@ -247,19 +254,22 @@ export default function TargetForm({
                 <Label htmlFor={`src-${field.id}`} className={labelClass}>
                   {field.label}
                 </Label>
-                <select
-                  id={`src-${field.id}`}
-                  className={fieldClass}
+                <Select
                   value={chosen[field.id] ?? field.default}
+                  onValueChange={(value) => setSource(field.id, value)}
                   disabled={busy}
-                  onChange={(event) => setSource(field.id, event.target.value)}
                 >
-                  {field.options.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id={`src-${field.id}`} className="w-full" aria-label={field.label}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {field.options.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             ))}
 
@@ -268,48 +278,45 @@ export default function TargetForm({
                 <Label htmlFor="composite-year" className={labelClass}>
                   Composite Year
                 </Label>
-                <select
-                  id="composite-year"
-                  className={monoClass}
-                  value={year}
-                  disabled={busy}
-                  onChange={(event) =>
-                    onChange({
-                      composite: { year: Number(event.target.value), window: windowId },
-                    })
+                <Select
+                  value={String(year)}
+                  onValueChange={(value) =>
+                    onChange({ composite: { year: Number(value), window: windowId } })
                   }
+                  disabled={busy}
                 >
-                  {years.map((each) => (
-                    <option key={each} value={each}>
-                      {each}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="composite-year" className="w-full font-mono tabular-nums" aria-label="Composite Year">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {years.map((each) => (
+                      <SelectItem key={each} value={String(each)}>
+                        {each}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="composite-window" className={labelClass}>
                   Composite Window
                 </Label>
-                <select
-                  id="composite-window"
-                  className={fieldClass}
+                <Select
                   value={windowId}
+                  onValueChange={(value) => onChange({ composite: { year, window: value } })}
                   disabled={busy}
-                  onChange={(event) =>
-                    onChange({ composite: { year, window: event.target.value } })
-                  }
                 >
-                  {windows.map((w) => (
-                    <option
-                      key={w.id}
-                      value={w.id}
-                      disabled={!w.available}
-                      title={w.reason}
-                    >
-                      {w.label}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="composite-window" className="w-full" aria-label="Composite Window">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {windows.map((w) => (
+                      <SelectItem key={w.id} value={w.id} disabled={!w.available} title={w.reason}>
+                        {w.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
@@ -391,23 +398,31 @@ export default function TargetForm({
           <Label htmlFor="survey-extent" className={labelClass}>
             Observation Extent (AOI)
           </Label>
-          <select
-            id="survey-extent"
-            className={`w-full ${fieldClass}`}
-            value={values.halfDeg}
+          <Select
+            value={String(values.halfDeg)}
+            onValueChange={(value) => onChange({ halfDeg: Number(value) })}
             disabled={busy}
-            onChange={(event) => onChange({ halfDeg: Number(event.target.value) })}
           >
-            {AOI_CHOICES.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="survey-extent" className="w-full" aria-label="Observation Extent (AOI)">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {AOI_CHOICES.map((choice) => (
+                <SelectItem key={choice.value} value={String(choice.value)}>
+                  {choice.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {quote ? (
             <p className="text-[11.5px] sm:text-[10.5px] text-muted-foreground">
               Ground covered:{" "}
               <span className="font-medium text-foreground">{areaText(quote)}</span>
+            </p>
+          ) : null}
+          {latitude !== null && longitude !== null ? (
+            <p className="text-[11.5px] sm:text-[10.5px] font-mono tabular-nums text-muted-foreground">
+              Centre {latitude.toFixed(5)}, {longitude.toFixed(5)}
             </p>
           ) : null}
         </div>

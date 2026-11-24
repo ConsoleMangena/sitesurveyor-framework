@@ -16,6 +16,7 @@
 \usepackage{microtype}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning}
+\usepackage[authoryear,round,colon]{natbib}
 \usepackage[colorlinks=true,allcolors=blue]{hyperref}
 
 \setlength{\columnsep}{6mm}
@@ -65,7 +66,7 @@
     CAD drawings, an invoice, a payment. In most practices that trail is broken across
     paper field books, spreadsheets, shared drives and separate accounting software, so
     the deliverable handed to a client can no longer be tied to the record it came from.
-    I built \textbf{SiteSurveyor} to close that gap. It is an open-source reference
+    We built \textbf{SiteSurveyor} to close that gap. It is an open-source reference
     architecture, released as a multi-tenant workspace where projects, jobs, quotes,
     invoices, evidence and payments share one PostgreSQL database guarded by row-level
     security. Confidential files stay off-chain. Solana is used only where the database
@@ -78,7 +79,7 @@
     screens open earth-observation imagery into ranked field targets. This paper gives
     the design, maps the cybersecurity risks of surveying practice onto the controls that
     answer them, states plainly what an anchored digest does not prove, and lists the
-    automated checks (over 850 TypeScript tests and 124 edge-function tests) that hold
+    automated checks (911 TypeScript tests, 109 edge-function test cases and 53 model-contract checks, at commit 753d6f2) that hold
     those claims to account. Three pieces are meant to be lifted out and reused: the
     tenant-scoped data core, the evidence-anchoring service, and the allowlisted agent
     tool surface.
@@ -137,9 +138,9 @@ and later prove what was produced can reuse these foundations. The paper therefo
 two ways: as the design of one working system, and as a reference architecture for building
 further secure surveying systems on the same basis.
 
-The paper follows the order I would explain the system to a colleague: what the
-practice needs (Section~\ref{sec:req}), what already exists (Section~\ref{sec:related}),
-the architecture (Section~\ref{sec:arch}) and the data and identity model
+The paper follows the order we would explain the system to a colleague: what
+already exists (Section~\ref{sec:related}), what the practice needs (Section~\ref{sec:req}),
+the architecture (Section~\ref{sec:arch}) and the data, identity and payment model
 (Section~\ref{sec:data}), then the two actors that touch the record, the agent
 (Section~\ref{sec:agent}) and the anchoring service (Section~\ref{sec:evidence}). The
 security model (Section~\ref{sec:security}) and the earth-observation engine
@@ -151,10 +152,11 @@ and reproducibility.
 \section{Related work}
 \label{sec:related}
 
-Three bodies of work sit closest to SiteSurveyor, and each is used for a different
-purpose: the land-administration literature to position the problem, the systems-security
-literature to shape the evidence, and the tool-using-agent literature to define the
-alternative the agent design rejects. Table~\ref{tab:related} summarises the comparison
+Four threads of prior work sit closest to SiteSurveyor, each used for a different
+purpose: the land-administration literature to position the problem, the
+store-everything-on-chain literature to sharpen the confidentiality trade-off, the
+systems-security literature to shape the evidence and signing flows, and the
+tool-using-agent literature to define the alternative the agent design rejects. Table~\ref{tab:related} summarises the comparison
 developed below.
 
 \begin{table*}[t]
@@ -173,17 +175,17 @@ without trusting the operator.}
 \toprule
 System & Anchored object & Content & Outsider verification & Workflow scope \\
 \midrule
-Land-registry chains \cite{zein2023,sladic2021,torun2018} &
+Land-registry chains \citep{zein2023,sladic2021,torun2018} &
   Ownership transactions, titles, boundary decisions &
   On-chain or in the registry &
   Chain replay of registered events &
   Registry only; field evidence out of scope \\
-BACP-LRS \cite{boumezbeur2025} &
+BACP-LRS \citep{boumezbeur2025} &
   Whole land records &
   IPFS, access controlled by Ethereum contracts &
   Re-fetch content from the content-addressed store &
   Registry only \\
-Certificate Transparency / Sigstore \cite{rfc6962,sigstore2025} &
+Certificate Transparency / Sigstore \citep{rfc6962,sigstore2025} &
   Log entries and signing events &
   Public log &
   Merkle inclusion and consistency proofs &
@@ -198,13 +200,13 @@ SiteSurveyor &
 \end{table*}
 
 \paragraph{Blockchain in land administration.}
-Zein and Twinomurinzi \cite{zein2023} review blockchain deployments in land registration
+Zein and Twinomurinzi \citeyearpar{zein2023} review blockchain deployments in land registration
 across low-income countries and find that interest outpaces implementation: pilots exist,
 but adoption is limited by institutional resistance and scarce local skills. Their survey
 also shows where the field's attention has gone. The systems described target the
-\emph{registry}: ownership records, transfers and titles. Sladi\'c et al.~\cite{sladic2021}
+\emph{registry}: ownership records, transfers and titles. Sladi\'c et al.~\citeyearpar{sladic2021}
 build a national-case architecture for Serbian property transactions, and Torun
-\cite{torun2018} proposes a hierarchical chain for resolving boundary conflicts between
+\citeyearpar{torun2018} proposes a hierarchical chain for resolving boundary conflicts between
 successive cadastral surveys. All of these anchor \emph{transactions about land}. None
 addresses the operational workflow that produces the underlying evidence: the quote, the
 crew assignment, the field photographs, the deliverable and the invoice. SiteSurveyor
@@ -213,7 +215,7 @@ inside the same workspace that runs the commercial workflow, rather than anchori
 ownership records after the fact.
 
 \paragraph{Storing records on-chain versus anchoring digests.}
-BACP-LRS \cite{boumezbeur2025} is representative of the store-everything-on-chain genre:
+BACP-LRS \citep{boumezbeur2025} is representative of the store-everything-on-chain genre:
 land records are replicated to IPFS, Ethereum smart contracts log transactions and enforce
 access control, and the authors argue the combination is secure and feasible. The design
 takes the opposite position on the central trade-off. Putting record content on a chain or
@@ -227,10 +229,10 @@ that bytes existed at a slot, not read them, and recovery depends on key custody
 (Section~\ref{sec:evidence}).
 
 \paragraph{Verifiable logs and signing systems.}
-Certificate Transparency \cite{rfc6962} established the pattern of a public, append-only,
+Certificate Transparency \citep{rfc6962} established the pattern of a public, append-only,
 auditably consistent log that lets a relying party verify an event later without trusting
 the operator. Sigstore deployments study what it takes for practitioners actually to adopt
-such mechanisms \cite{sigstore2025}, finding that usability dominates cryptographic
+such mechanisms \citep{sigstore2025}, finding that usability dominates cryptographic
 elegance. SiteSurveyor borrows the verify-later posture but not the infrastructure: it
 anchors to an existing public ledger rather than operating its own log, accepts the weaker
 inclusion guarantee of a Memo instruction instead of a Merkle inclusion proof, and treats
@@ -238,8 +240,8 @@ wallet signing as the user-facing experience precisely because prior work shows 
 adoption collapses when the signing step is foreign to the practitioner's workflow.
 
 \paragraph{Tool-using language-model agents.}
-ReAct \cite{react2022} interleaves chain-of-thought reasoning with actions against an
-environment, and Toolformer \cite{toolformer2023} trains models to decide when to call
+ReAct \citep{react2023} interleaves chain-of-thought reasoning with actions against an
+environment, and Toolformer \citep{toolformer2023} trains models to decide when to call
 external APIs. Both optimise for capability: the agent should reach for as many tools as
 it can use. SiteSurveyor's agent inverts the objective. Because the agent writes to a
 shared production database, the design optimises for restraint: an allowlisted tool
@@ -275,9 +277,9 @@ Five constraints, observed in small and mid-sized surveying practices, drive the
 \label{sec:arch}
 
 The implemented system is a responsive React single-page application, installable as
-a progressive web app, backed by Supabase \cite{supabase} (PostgreSQL, Storage, Auth
-and edge functions) with Solana \cite{yakovenko2017} for identity, settlement and file
-digests. A Tauri \cite{tauri} (Rust) shell packages the same frontend as a desktop
+a progressive web app, backed by Supabase \citep{supabase} (PostgreSQL, Storage, Auth
+and edge functions) with Solana \citep{yakovenko2017} for identity, settlement and file
+digests. A Tauri \citep{tauri} (Rust) shell packages the same frontend as a desktop
 window. The architecture is
 \emph{hybrid by default}: operational and confidential data stay in the database,
 and the chain carries only explicit transactions and a minimal digest statement.
@@ -347,7 +349,7 @@ the repository documents this boundary and a secret scan enforces it.
 \label{sec:data}
 
 \paragraph{Schema as source of truth.}
-The database is described by 63 ordered migrations. The first is a dump of the
+The database is described by 71 ordered migrations. The first is a dump of the
 deployed schema; the rest are incremental. Together they rebuild an empty database
 into the current state, and the generated TypeScript types are checked so that the
 client cannot drift from the SQL.
@@ -356,17 +358,91 @@ client cannot drift from the SQL.
 An account belongs to one or more workspaces: a \emph{personal} workspace for an
 independent professional, a \emph{business} workspace for a firm with dispatch and
 staff, and a \emph{platform operator} view for administration. Row-level security
-\cite{pg-rls} policies key on workspace membership, so the same tables serve all three
+\citep{pg-rls} policies key on workspace membership, so the same tables serve all three
 shells and authorisation does not depend on which screen the client happens to render.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, node distance=2.5mm,
+  st/.style={draw, rounded corners=1.5pt, align=center, inner sep=3pt, minimum width=1.9cm, minimum height=8mm},
+  ar/.style={-{Latex[length=1.2mm]}, thin}
+]
+  \node[st] (q) {quote};
+  \node[st, right=of q] (p) {project};
+  \node[st, right=of p] (j) {job + crew};
+  \node[st, right=of j] (e) {evidence\\(anchored)};
+  \node[st, right=of e] (c) {costs};
+  \node[st, right=of c] (i) {invoice};
+  \node[st, right=of i] (pay) {payment};
+  \draw[ar] (q) -- (p);
+  \draw[ar] (p) -- (j);
+  \draw[ar] (j) -- (e);
+  \draw[ar] (e) -- (c);
+  \draw[ar] (c) -- (i);
+  \draw[ar] (i) -- (pay);
+\end{tikzpicture}
+\caption{The continuous record: every stage of an engagement is one row chain in a
+single workspace, so a delivered file can always be traced back to the quote that
+started it.}
+\label{fig:record}
+\end{figure*}
 
 \paragraph{Identity.}
 Email and GitHub sign-in are supported alongside Sign In With Solana, where the user
-signs a random nonce with a wallet \cite{walletstandard}. Sessions are held by the Supabase client;
+signs a random nonce with a wallet \citep{walletstandard}. Sessions are held by the Supabase client;
 restoration from a cached session is treated as presentation only and never as
 evidence that a remote operation succeeded. The desktop build cannot receive OAuth
 redirects directly, so a bridge page on the web origin forwards the callback to a
 registered application protocol; the PKCE verifier then completes the exchange
-exactly as it would in a browser.
+exactly as it would in a browser. A wallet account that arrives without a name,
+email or account type is not admitted silently: it is routed to a finish-setup step
+before any workspace is loaded.
+
+\subsection{Payments and settlement}
+\label{sec:payments}
+
+Commercial records close in money, so the workspace carries its own payment path
+instead of delegating it to an outside tool. Two rails exist. Fiat checkout runs
+through a gateway that is sandboxed by default; its transactions move through an
+explicit state machine, \texttt{pending} $\rightarrow$ \texttt{completed}, with
+\texttt{failed}, \texttt{cancelled} and \texttt{refunded} as terminal alternatives
+(Figure~\ref{fig:payments}), and the interface labels sandbox and pending states so
+they are never presented as settled. On-chain settlement uses USDC transfers whose
+signature and slot anyone can verify, exactly as for file anchors. Compute and
+storage are metered against an append-only credit ledger: every purchase and every
+metered operation is a row, so the balance shown in the header is the sum of the
+ledger, not a cached counter. Marketplace requests (hire, purchase) pass through the
+same \texttt{pending}--\texttt{accepted}--\texttt{declined} machine before any payment
+is taken. Reconciliation against the gateway and the chain belongs to the deployment
+checklist, not to the client.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, node distance=4mm,
+  st/.style={draw, rounded corners=1.5pt, align=center, inner sep=3pt, minimum width=2.3cm, minimum height=8mm},
+  fl/.style={st, dashed},
+  ar/.style={-{Latex[length=1.2mm]}, thin},
+  er/.style={-{Latex[length=1.2mm]}, thin, dashed}
+]
+  \node[st] (req) {requested};
+  \node[st, right=of req] (pend) {pending};
+  \node[st, right=of pend] (comp) {completed};
+  \node[fl, below=8mm of pend] (bad) {failed / cancelled\\/ refunded};
+  \node[st, right=7mm of comp] (usdc) {USDC submitted};
+  \node[st, right=of usdc] (conf) {confirmed\\(signature + slot)};
+  \draw[ar] (req) -- (pend);
+  \draw[ar] (pend) -- node[above]{\scriptsize fiat capture (sandbox by default)} (comp);
+  \draw[er] (pend.south) -- (bad.north);
+  \draw[ar] (comp.east) -- node[above]{\scriptsize or on-chain} (usdc);
+  \draw[ar] (usdc) -- (conf);
+\end{tikzpicture}
+\caption{Payment lifecycle. Fiat and on-chain settlement share one rule: a state is
+only shown as settled when it is settled. Sandbox captures and unconfirmed transfers
+stay labelled, and failed, cancelled or refunded attempts remain visible in the ledger.}
+\label{fig:payments}
+\end{figure*}
 
 \section{The agent as an operational actor}
 \label{sec:agent}
@@ -377,7 +453,7 @@ ownership, resolves the workspace, runs a shared agent core and streams events a
 newline-delimited JSON (\texttt{status}, \texttt{tool}, \texttt{delta},
 \texttt{final}, \texttt{error}). A self-hosted Node gateway implements the same
 contract, and an MCP server mirrors the tool surface so an external MCP host can use
-it \cite{mcp}.
+it \citep{mcp}.
 
 The controls that make this safe are structural rather than prompt-based
 (Figure~\ref{fig:agentpath}):
@@ -447,7 +523,7 @@ erasing. This keeps a generative component away from the authoritative drawing.
 \label{sec:evidence}
 
 Files are uploaded to object storage and described in the database. The browser
-computes a lowercase hex SHA-256 \cite{fips180} with the Web Crypto API. Verification
+computes a lowercase hex SHA-256 \citep{fips180} with the Web Crypto API. Verification
 re-downloads the object, recomputes the digest and compares it with the recorded
 value.
 
@@ -470,7 +546,7 @@ whose fee payer is the signing wallet, creating no program state.
 Because the identifier is an opaque UUID, a reader can associate the proof with an
 attachment without learning anything about its contents or its owner. In the opt-in
 \emph{full-file} mode the plaintext is encrypted with AES-256-GCM
-\cite{sp800-38d} under a key derived by PBKDF2-SHA256 \cite{rfc8018} from a
+\citep{sp800-38d} under a key derived by PBKDF2-SHA256 \citep{rfc8018} from a
 user-supplied passphrase, split into ordered 256\,KiB chunks
 with per-chunk digests, and stored with a manifest under
 \texttt{<workspace-id>/anchors/<operation-id>/}. The chain receives the manifest hash
@@ -721,8 +797,8 @@ Forgery and token theft &
   Tokens sit in browser storage, readable by any script that achieves XSS \\
 
 Cross-tenant access &
-  80 tables with row-level security, 107 policies; privileged work in
-  \texttt{SECURITY DEFINER} RPCs &
+  Row-level security on all 41 operational tables, 171 policies in the
+  migration history; privileged work in \texttt{SECURITY DEFINER} RPCs &
   A new table shipped without RLS escapes this control \\
 
 Traversal and link guessing &
@@ -832,26 +908,81 @@ The repository states plainly what the system does not do: it does not certify
 accuracy, it does not make a sandbox payment settled, and it does not treat a hash as
 proof of authorship. Reviewers of a deployment are given a checklist covering
 row-level security, storage policies, function authorisation, cluster consistency and
-payment reconciliation.
+payment reconciliation. No external security audit or penetration test has been
+performed; the checks described here are our own, and an independent audit is
+named as future work.
 
 \section{Earth-observation engine}
 \label{sec:eo}
 
 Survey screening is a Python worker rather than a browser feature. It ingests
-multi-sensor open data (Sentinel-2 surface reflectance \cite{drusch2012}, a 30\,m
-Copernicus digital elevation model \cite{copernicusdem}, ALOS PALSAR radar \cite{jaxapalsar},
-Landsat water observations \cite{mueller2016}, ESA WorldCover \cite{zanaga2021} and CHIRPS
-rainfall \cite{funk2015}) onto a common
+multi-sensor open data (Sentinel-2 surface reflectance \citep{drusch2012}, a 30\,m
+Copernicus digital elevation model \citep{copernicusdem}, ALOS PALSAR radar \citep{jaxapalsar},
+Landsat water observations \citep{mueller2016}, ESA WorldCover \citep{zanaga2021} and CHIRPS
+rainfall \citep{funk2015}) onto a common
 30\,m metric grid (configured as UTM~35S for the Southern African reference deployment),
 and runs four category pipelines: groundwater potential with candidate borehole sites,
 mineral prospectivity with ranked targets, soil capability with erosion risk, and
 multi-hazard risk with safest buildable sites. Weights come from an analytic hierarchy
-process \cite{saaty1980} over the available indices, and deliverables are published as
+process \citep{saaty1980} over the available indices, and deliverables are published as
 GeoTIFF, GeoJSON, CSV, KMZ and a PMTiles archive for the map workbench. Imagery is
-acquired from the Digital Earth Africa open data cube \cite{dea}. This section
+acquired from the Digital Earth Africa open data cube \citep{dea}. This section
 describes the mineral pipeline in detail, because it is the one whose outputs a
 surveyor acts on in the field, and shows the workbench as it renders a completed run
 (Figs.~\ref{fig:eo-workbench}--\ref{fig:eo-publish}).
+
+\begin{table}[t]
+\centering
+\caption{The four screening pipelines: what each answers, and where its claim stops.}
+\label{tab:eo-pipelines}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.24\columnwidth}
+  >{\raggedright\arraybackslash}p{0.34\columnwidth}
+  >{\raggedright\arraybackslash}p{0.30\columnwidth}@{}}
+\toprule
+Pipeline & Headline output & Claim ceiling \\
+\midrule
+Groundwater potential & Candidate borehole sites with a yield class &
+  Open-data screening, not a yield guarantee \\
+Mineral prospectivity & Ranked field targets and a commodity screen &
+  Percentiles within the surveyed area, not grades or tonnages \\
+Soil capability & Capability class and erosion risk &
+  DEM and cover estimates to first ground \\
+Multi-hazard risk & Safest buildable sites &
+  Open-data screening, not a site investigation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, minimum width=4.2cm, minimum height=10mm},
+  pipe/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, minimum width=3.4cm, minimum height=9mm, fill=gray!10},
+  ar/.style={-{Latex[length=1.4mm]}, thin}
+]
+  \node[box] (in) at (0,0) {Acquisition core\\Sentinel-2 $\cdot$ Copernicus DEM $\cdot$ ALOS PALSAR\\Landsat water $\cdot$ WorldCover $\cdot$ CHIRPS};
+  \node[pipe] (gw) at (6.0,2.4) {Groundwater\\borehole sites};
+  \node[pipe] (mn) at (6.0,0.8) {Mineral\\prospectivity};
+  \node[pipe] (so) at (6.0,-0.8) {Soil capability\\erosion risk};
+  \node[pipe] (hz) at (6.0,-2.4) {Multi-hazard\\buildable sites};
+  \node[box] (out) at (12.0,0) {Published deliverables\\GeoTIFF $\cdot$ GeoJSON $\cdot$ CSV $\cdot$ KMZ $\cdot$ PMTiles};
+  \draw[ar] (in.east) -- (gw.west);
+  \draw[ar] (in.east) -- (mn.west);
+  \draw[ar] (in.east) -- (so.west);
+  \draw[ar] (in.east) -- (hz.west);
+  \draw[ar] (gw.east) -- (out.west);
+  \draw[ar] (mn.east) -- (out.west);
+  \draw[ar] (so.east) -- (out.west);
+  \draw[ar] (hz.east) -- (out.west);
+\end{tikzpicture}
+\caption{Four screening pipelines over one acquisition, grid and provenance core. Each
+pipeline reuses the same cached inputs and publishes through the same workbench; the
+mineral pipeline is the one detailed in Section~\ref{sec:eo}.}
+\label{fig:eo-pipelines}
+\end{figure*}
 
 \subsection{Acquisition, grid and provenance}
 
@@ -909,7 +1040,7 @@ from any known field is not penalised for lacking one.
 \paragraph{Overlay and classification.} Each layer is robustly normalised by
 clipping at its 2nd and 98th percentiles, then combined with the AHP weights of
 Table~\ref{tab:eo-weights}. The weighted mean is classified with Jenks natural breaks
-\cite{jenks1967} ($k=5$) over valid cells, excluding water and built-up land cover from both the fit
+\citep{jenks1967} ($k=5$) over valid cells, excluding water and built-up land cover from both the fit
 and the map. Classes are therefore relative to this area's own evidence distribution.
 
 \paragraph{Targets.} Candidate targets are cells in the top two classes, at least
@@ -1200,7 +1331,7 @@ card purchase and a $-4$ debit for the specimen screening run. Packages are pric
 credit so a surveyor can compare tiers, and each offers pay-from-balance or pay-by-card.
 Storage packages are a separate kind with their own expiry, because compute credit and
 stored bytes are different obligations. Checkout runs through the payment state machine
-of Section~\ref{sec:security}; the capture initiates no payment.
+of Section~\ref{sec:payments}; the capture initiates no payment.
 
 \begin{figure}[H]
   \centering
@@ -1227,24 +1358,28 @@ real-shaped rows. That is the claim this section makes, and no more.
 \section{Engineering evidence}
 \label{sec:eval}
 
-I trust the checks more than the demo. The system described above is held to account
+We trust the checks more than the demo. The system described above is held to account
 by continuous engineering checks:
 
 \begin{itemize}
   \item TypeScript project checks and a strict lint pass over the web application;
-  \item more than 850 automated TypeScript tests and 124 edge-function tests,
-        including the service-key gate, agent workspace scoping, the payment state
+  \item 911 automated TypeScript tests and 109 edge-function test cases,
+        including the service-key gate, agent workspace scoping (with injection
+        attempts that try to widen the tenant predicate), the payment state
         machine and the anchoring state machine;
   \item a production build, which also generates the sitemap and copies the security
         contact file;
   \item deterministic evaluation scripts for the agent: tool-shape consistency,
-        memory behaviour, model allowlists and round budgets;
+        memory behaviour, model allowlists and round budgets, pinned by 53
+        model-contract checks;
   \item workflow linting, and a secret scan over the entire commit history.
+
 \end{itemize}
 
-These are engineering checks, not a user study. No claim is made here about
+All counts above are taken at commit \texttt{753d6f2} on the main branch. These are
+engineering checks, not a user study. No claim is made here about
 productivity, accuracy of the geospatial screening against ground truth, or usability
-measured with practitioners; those are the obvious next evaluations, and I name them as
+measured with practitioners; those are the obvious next evaluations, and we name them as
 future work rather than let a demo imply them.
 
 \section{Limitations and threats to validity}
@@ -1284,14 +1419,20 @@ The implementation is released under the MIT licence at
 \url{https://github.com/ConsoleMangena/sitesurveyor-framework}. Releases are archived
 on Zenodo, which mints a version DOI under a stable concept DOI, and the repository
 carries citation metadata so that a release can be cited without consulting this
-paper. The manuscript describes the v2.0 release line of the code. The manuscript itself is deposited on Zenodo as a preprint and carries its own
+paper. The manuscript describes the v2.0 release line of the code and the subsequent
+commits on \texttt{main}; every count quoted in this paper is taken at commit
+\texttt{753d6f2}. The manuscript itself is deposited on Zenodo as a preprint and carries its own
 DOI, linked to the software record. The repository does not ship a shared hosted
 instance: an adopter supplies their own database project, Earth-observation token and
 provider keys, and the documentation states which configuration values are public.
 \end{sloppypar}
 
 Building the paper requires only a standard \LaTeX{} installation; the source and
-the figure assets are in the \texttt{paper/} directory of the repository.
+the figure assets are in the \texttt{paper/} directory of the repository. The figures
+regenerate offline: the walkthrough screenshots with \texttt{node capture.mjs} in
+\texttt{apps/web/.tour-harness/}, and the earth-observation figures by running the
+seeded generator \texttt{provision\_gravity.py} in \texttt{apps/engine/scripts/}
+followed by the same capture harness.
 
 \section{Conclusion}
 
@@ -1300,17 +1441,17 @@ the operational record in one tenant-scoped workspace removes the re-entry bound
 that lose context, and reserving the chain for wallet identity, settlement and a
 minimal digest keeps confidential content where it belongs. The same architecture
 treats an AI agent as an actor with a narrow tool contract and verified writes, not as
-an oracle, and it puts its limitations where a user will actually read them. I have
-tried to make the claims match the checks. What remains is the evaluation I cannot do
+an oracle, and it puts its limitations where a user will actually read them. We have
+tried to make the claims match the checks. What remains is the evaluation we cannot do
 alone: the screening against field data, and a practitioner study of the workspace
 itself.
 
 \section*{Declarations}
 
-\paragraph{Funding.} The author declares no external funding for this work.
+\paragraph{Funding.} We declare no external funding for this work.
 
-\paragraph{Competing interests.} The author is the sole developer and maintainer of
-SiteSurveyor, the software described here, and so has a direct interest in its
+\paragraph{Competing interests.} We are the sole developer and maintainer of
+SiteSurveyor, the software described here, and so have a direct interest in its
 adoption. The limitations and cryptographic non-claims above are stated with that
 interest in mind.
 
@@ -1323,154 +1464,134 @@ the MIT licence.
 
 \begin{thebibliography}{26}
 
-\bibitem{boumezbeur2025}
-Insaf Boumezbeur, Abdelhalim Benoughidene, Imane Harkat, Farah Boutouatou,
-  Dounia Keddari, and Karim Zarour.
-\newblock BACP-LRS: Blockchain and IPFS-based Land Record System.
-\newblock \emph{Acta Informatica Pragensia}, 14(1):42--62, 2025.
+\bibitem[Boumezbeur et al.(2025)]{boumezbeur2025}
+Boumezbeur, I., Benoughidene, A., Harkat, I., Boutouatou, F., Keddari, D. and
+  Zarour, K. (2025) `BACP-LRS: Blockchain and IPFS-based Land Record System',
+  \emph{Acta Informatica Pragensia}, 14(1), pp. 42--62.
 
-\bibitem{dea}
-Digital Earth Africa.
-\newblock \emph{Digital Earth Africa Open Data Cube Documentation}.
-\newblock \url{https://docs.digitalearthafrica.org}.
+\bibitem[Digital Earth Africa(n.d.)]{dea}
+Digital Earth Africa (n.d.) \emph{Digital Earth Africa Open Data Cube
+  Documentation}. Available at: \url{https://docs.digitalearthafrica.org}.
 
-\bibitem{drusch2012}
-M.~Drusch, U.~Del~Bello, S.~Carlier, O.~Colin, V.~Fernandez, F.~Gascon,
-  B.~Hoersch, C.~Isola, P.~Laberinti, P.~Martimort, A.~Meygret, F.~Spoto,
-  O.~Sy, F.~Marchese, and P.~Bargellini.
-\newblock Sentinel-2: ESA's Optical High-Resolution Mission for GMES Operational Services.
-\newblock \emph{Remote Sensing of Environment}, 120:25--36, 2012.
+\bibitem[Dworkin(2007)]{sp800-38d}
+Dworkin, M. (2007) \emph{Recommendation for Block Cipher Modes of Operation:
+  Galois/Counter Mode (GCM) and GMAC}, NIST Special Publication 800-38D.
+  Gaithersburg, MD: National Institute of Standards and Technology.
 
-\bibitem{sp800-38d}
-Morris Dworkin.
-\newblock \emph{Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC}.
-\newblock NIST Special Publication 800-38D, National Institute of Standards and Technology, 2007.
+\bibitem[Drusch et al.(2012)]{drusch2012}
+Drusch, M., Del~Bello, U., Carlier, S., Colin, O., Fernandez, V., Gascon, F.,
+  Hoersch, B., Isola, C., Laberinti, P., Martimort, P., Meygret, A., Spoto, F.,
+  Sy, O., Marchese, F. and Bargellini, P. (2012) `Sentinel-2: ESA's Optical
+  High-Resolution Mission for GMES Operational Services', \emph{Remote Sensing of
+  Environment}, 120, pp. 25--36.
 
-\bibitem{funk2015}
-Chris Funk, Pete Peterson, Martin Landsfeld, Diego Pedreros, James Verdin,
-  Shraddhanand Shukla, Gregory Husak, James Rowland, Laura Harrison, Andrew Hoell,
-  and Joel Michaelsen.
-\newblock The climate hazards infrared precipitation with stations---a new environmental record for monitoring extremes.
-\newblock \emph{Scientific Data}, 2:150066, 2015.
+\bibitem[ESA(2021)]{copernicusdem}
+European Space Agency (2021) \emph{Copernicus DEM GLO-30: Global 30 metre Digital
+  Elevation Model}. Copernicus Space Data. Available at:
+  \url{https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model}.
 
-\bibitem{copernicusdem}
-European Space Agency.
-\newblock \emph{Copernicus DEM GLO-30: Global 30 metre Digital Elevation Model}.
-\newblock Copernicus Space Data, 2021.
-\newblock \url{https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model}.
+\bibitem[Funk et al.(2015)]{funk2015}
+Funk, C., Peterson, P., Landsfeld, M., Pedreros, D., Verdin, J., Shukla, S.,
+  Husak, G., Rowland, J., Harrison, L., Hoell, A. and Michaelsen, J. (2015) `The
+  climate hazards infrared precipitation with stations---a new environmental
+  record for monitoring extremes', \emph{Scientific Data}, 2, p. 150066.
 
-\bibitem{jaxapalsar}
-Japan Aerospace Exploration Agency.
-\newblock \emph{ALOS PALSAR: Phased Array type L-band Synthetic Aperture Radar}.
-\newblock JAXA Earth Observation Research Center.
-\newblock \url{https://www.eorc.jaxa.jp/ALOS/en/palsar_fnf/fnf_index.htm}.
+\bibitem[JAXA(n.d.)]{jaxapalsar}
+Japan Aerospace Exploration Agency (n.d.) \emph{ALOS PALSAR: Phased Array type
+  L-band Synthetic Aperture Radar}. JAXA Earth Observation Research Center.
+  Available at: \url{https://www.eorc.jaxa.jp/ALOS/en/palsar_fnf/fnf_index.htm}.
 
-\bibitem{zanaga2021}
-Daniele Zanaga, Ruben Van De Kerchove, Wanda De Keersmaecker, et~al.
-\newblock ESA WorldCover 10 m 2020 v100.
-\newblock Zenodo, 2021.
-\newblock \url{https://doi.org/10.5281/zenodo.5571936}.
+\bibitem[Jenks(1967)]{jenks1967}
+Jenks, G.F. (1967) `The Data Model Concept in Statistical Mapping', \emph{International
+  Yearbook of Cartography}, 7, pp. 186--190.
 
-\bibitem{jenks1967}
-George~F. Jenks.
-\newblock The Data Model Concept in Statistical Mapping.
-\newblock \emph{International Yearbook of Cartography}, 7:186--190, 1967.
+\bibitem[Kalu et al.(2025)]{sigstore2025}
+Kalu, K.G., Okorafor, S., Singla, T., Chen, S., Torres-Arias, S. and Davis, J.C.
+  (2025) `Why Johnny Adopts Identity-Based Software Signing: A Usability Case
+  Study of Sigstore', arXiv preprint arXiv:2503.00271.
 
-\bibitem{mcp}
-Model Context Protocol Contributors.
-\newblock \emph{Model Context Protocol Specification}.
-\newblock \url{https://modelcontextprotocol.io}.
+\bibitem[Laurie et al.(2013)]{rfc6962}
+Laurie, B., Langley, A. and Kasper, E. (2013) \emph{Certificate Transparency},
+  IETF RFC 6962. Available at: \url{https://www.rfc-editor.org/rfc/rfc6962}.
 
-\bibitem{rfc8018}
-Kathleen Moriarty, Burt Kaliski, and Andreas Rusch.
-\newblock \emph{PKCS \#5: Password-Based Cryptography Specification Version 2.1}.
-\newblock IETF RFC 8018, 2017.
+\bibitem[Model Context Protocol Contributors(n.d.)]{mcp}
+Model Context Protocol Contributors (n.d.) \emph{Model Context Protocol
+  Specification}. Available at: \url{https://modelcontextprotocol.io}.
 
-\bibitem{mueller2016}
-Norman Mueller, Adam Lewis, Dale Roberts, Stephen Ring, R.~Melrose, J.~Sixsmith,
-  Leo Lymburner, A.~McIntyre, P.~Tan, S.~Curnow, and A.~Ip.
-\newblock Water observations from space: Mapping surface water from 25 years of Landsat imagery across Australia.
-\newblock \emph{Remote Sensing of Environment}, 174:341--352, 2016.
+\bibitem[Moriarty et al.(2017)]{rfc8018}
+Moriarty, K., Kaliski, B. and Rusch, A. (2017) \emph{PKCS \#5: Password-Based
+  Cryptography Specification Version 2.1}, IETF RFC 8018.
 
-\bibitem{fips180}
-National Institute of Standards and Technology (NIST).
-\newblock \emph{Secure Hash Standard (SHS)}.
-\newblock Federal Information Processing Standards Publication 180-4, 2015.
+\bibitem[Mueller et al.(2016)]{mueller2016}
+Mueller, N., Lewis, A., Roberts, D., Ring, S., Melrose, R., Sixsmith, J.,
+  Lymburner, L., McIntyre, A., Tan, P., Curnow, S. and Ip, A. (2016) `Water
+  observations from space: Mapping surface water from 25 years of Landsat imagery
+  across Australia', \emph{Remote Sensing of Environment}, 174, pp. 341--352.
 
-\bibitem{pg-rls}
-PostgreSQL Global Development Group.
-\newblock \emph{PostgreSQL Documentation: Row Security Policies}.
-\newblock \url{https://www.postgresql.org/docs/current/ddl-rowsecurity.html}.
+\bibitem[NIST(2015)]{fips180}
+National Institute of Standards and Technology (2015) \emph{Secure Hash Standard
+  (SHS)}, FIPS PUB 180-4. Gaithersburg, MD: NIST.
 
-\bibitem{react2022}
-Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan,
-  and Yuan Cao.
-\newblock ReAct: Synergizing Reasoning and Acting in Language Models.
-\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2023.
-\newblock arXiv:2210.03629.
+\bibitem[PostgreSQL(n.d.)]{pg-rls}
+PostgreSQL Global Development Group (n.d.) `PostgreSQL Documentation: Row
+  Security Policies'. Available at:
+  \url{https://www.postgresql.org/docs/current/ddl-rowsecurity.html}.
 
-\bibitem{rfc6962}
-Ben Laurie, Adam Langley, and Emilia Kasper.
-\newblock \emph{Certificate Transparency}.
-\newblock IETF RFC 6962, 2013.
+\bibitem[Saaty(1980)]{saaty1980}
+Saaty, T.L. (1980) \emph{The Analytic Hierarchy Process: Planning, Priority
+  Setting, Resource Allocation}. New York: McGraw-Hill.
 
-\bibitem{saaty1980}
-Thomas~L. Saaty.
-\newblock \emph{The Analytic Hierarchy Process: Planning, Priority Setting, Resource Allocation}.
-\newblock McGraw-Hill, New York, 1980.
+\bibitem[Schick et al.(2023)]{toolformer2023}
+Schick, T., Dwivedi-Yu, J., Dessí, R., Raileanu, R., Lomeli, M., Zettlemoyer,
+  L., Cancedda, N. and Scialom, T. (2023) `Toolformer: Language Models Can Teach
+  Themselves to Use Tools', in \emph{Advances in Neural Information Processing
+  Systems (NeurIPS)}, arXiv:2302.04761.
 
-\bibitem{sigstore2025}
-Kelechi G. Kalu, Sofia Okorafor, Tanmay Singla, Sophie Chen,
-  Santiago Torres-Arias, and James C. Davis.
-\newblock Why Johnny Adopts Identity-Based Software Signing: A Usability Case Study of
-  Sigstore.
-\newblock arXiv:2503.00271, 2025.
+\bibitem[Sladić et al.(2021)]{sladic2021}
+Sladić, G., Milosavljević, B., Nikolić, S., Sladić, D. and Radulović, A. (2021)
+  `A Blockchain Solution for Securing Real Property Transactions: A Case Study
+  for Serbia', \emph{ISPRS International Journal of Geo-Information}, 10(1),
+  p. 35.
 
-\bibitem{sladic2021}
-Goran Sladi\'c, Branko Milosavljevi\'c, Sini\v{s}a Nikoli\'c, Dubravka Sladi\'c,
-  and Aleksandra Radulovi\'c.
-\newblock A Blockchain Solution for Securing Real Property Transactions: A Case Study for
-  Serbia.
-\newblock \emph{ISPRS International Journal of Geo-Information}, 10(1):35, 2021.
+\bibitem[Supabase Inc.(n.d.)]{supabase}
+Supabase Inc. (n.d.) \emph{Supabase Documentation}. Available at:
+  \url{https://supabase.com/docs}.
 
-\bibitem{supabase}
-Supabase Inc.
-\newblock \emph{Supabase Documentation}.
-\newblock \url{https://supabase.com/docs}.
+\bibitem[Tauri Programme(n.d.)]{tauri}
+Tauri Programme within The Commons Conservancy (n.d.) \emph{Tauri v2
+  Documentation}. Available at: \url{https://v2.tauri.app}.
 
-\bibitem{tauri}
-Tauri Programme within The Commons Conservancy.
-\newblock \emph{Tauri v2 Documentation}.
-\newblock \url{https://v2.tauri.app}.
+\bibitem[Torun(2018)]{torun2018}
+Torun, A. (2018) `Geodata Enabled Hierarchical Blockchain Architecture for
+  Resolving Boundary Conflicts in Cadastre Surveys and Land Registration', in
+  \emph{Proceedings of the FIG Congress 2018}, Istanbul, Turkey.
 
-\bibitem{toolformer2023}
-Timo Schick, Jane Dwivedi-Yu, Roberto Dess\'i, Roberta Raileanu, Maria Lomeli,
-  Luke Zettlemoyer, Nicola Cancedda, and Thomas Scialom.
-\newblock Toolformer: Language Models Can Teach Themselves to Use Tools.
-\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023.
-\newblock arXiv:2302.04761.
+\bibitem[Wallet Standard Contributors(n.d.)]{walletstandard}
+Wallet Standard Contributors (n.d.) \emph{Wallet Standard and Sign In With
+  Solana Specification}. Available at:
+  \url{https://github.com/wallet-standard/wallet-standard}.
 
-\bibitem{torun2018}
-Abdulvahit Torun.
-\newblock Geodata Enabled Hierarchical Blockchain Architecture for Resolving Boundary
-  Conflicts in Cadastre Surveys and Land Registration.
-\newblock In \emph{Proceedings of the FIG Congress 2018}, Istanbul, Turkey, 2018.
+\bibitem[Yakovenko(2017)]{yakovenko2017}
+Yakovenko, A. (2017) \emph{Solana: A new architecture for a high performance
+  blockchain}. Available at: \url{https://solana.com/solana-whitepaper.pdf}.
 
-\bibitem{walletstandard}
-Wallet Standard Contributors.
-\newblock \emph{Wallet Standard and Sign In With Solana Specification}.
-\newblock \url{https://github.com/wallet-standard/wallet-standard}.
+\bibitem[Zanaga et al.(2021)]{zanaga2021}
+Zanaga, D., Van De Kerchove, R., De Keersmaecker, W. et~al. (2021) `ESA
+  WorldCover 10 m 2020 v100'. Zenodo. Available at:
+  \url{https://doi.org/10.5281/zenodo.5571936}.
 
-\bibitem{zein2023}
-Reyan M. Zein and Hossana Twinomurinzi.
-\newblock Blockchain Technology in Land Registration: A Systematic Literature Review.
-\newblock \emph{JeDEM -- Journal of eDemocracy and Open Government}, 15(2):1--36, 2023.
+\bibitem[Yao et al.(2023)]{react2023}
+Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K. and Cao, Y.
+  (2023) `ReAct: Synergizing Reasoning and Acting in Language Models', in
+  \emph{International Conference on Learning Representations (ICLR)},
+  arXiv:2210.03629.
 
-\bibitem{yakovenko2017}
-Anatoly Yakovenko.
-\newblock \emph{Solana: A new architecture for a high performance blockchain}.
-\newblock Whitepaper, 2017.
+\bibitem[Zein and Twinomurinzi(2023)]{zein2023}
+Zein, R.M. and Twinomurinzi, H. (2023) `Blockchain Technology in Land
+  Registration: A Systematic Literature Review', \emph{JeDEM -- Journal of
+  eDemocracy and Open Government}, 15(2), pp. 1--36.
 
 \end{thebibliography}
+
 
 \end{document}

@@ -16,9 +16,10 @@ export const TITLE_CLASS =
 export const DESCRIPTION_CLASS =
   "text-[13px] leading-[1.5] text-muted-foreground";
 
-/** The small uppercase line above a title: record type or section name. */
+/** The small uppercase line above a title: record type or section name.
+    Floored at 12px like every other functional label in the app. */
 export const KICKER_CLASS =
-  "text-[10px] font-semibold uppercase leading-none tracking-[0.13em] text-muted-foreground";
+  "text-xs font-semibold uppercase leading-none tracking-[0.13em] text-muted-foreground";
 
 export type Tone = "default" | "danger" | "success" | "warning" | "info";
 

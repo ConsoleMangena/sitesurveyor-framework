@@ -2,7 +2,7 @@
 
 Open-access papers downloaded for the related-work gap analysis. Grouped by the
 SiteSurveyor section they speak to. Verify each claim against the PDF before
-citing it in `main.tex` / `references.bib`.
+citing it in the inline bibliography in `main.tex`.
 
 ## Blockchain in land administration / cadastre (closest genre competitors)
 

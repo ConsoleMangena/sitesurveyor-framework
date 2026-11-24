@@ -1346,14 +1346,23 @@ export default function BillingPage({
       ) : null}
 
       {/* ── Sections ─────────────────────────────────────── */}
-      <nav className="flex flex-wrap items-center gap-2" aria-label="Billing sections">
+      <nav
+        aria-label="Billing sections"
+        className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-border bg-muted p-1 sm:flex-wrap sm:overflow-visible"
+      >
         {visibleSections.map((item) => (
           <Button
             key={item.id}
             size="sm"
-            variant={activeSection === item.id ? "default" : "outline"}
+            variant="ghost"
             aria-current={activeSection === item.id ? "true" : undefined}
             onClick={() => goSection(item.id)}
+            className={cn(
+              "shrink-0 rounded-full",
+              activeSection === item.id
+                ? "bg-background text-foreground shadow-sm hover:bg-background"
+                : "text-muted-foreground hover:text-foreground",
+            )}
           >
             {item.label}
           </Button>

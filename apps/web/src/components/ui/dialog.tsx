@@ -84,21 +84,12 @@ const DialogContent = React.forwardRef<
           <span className="dlg-grabber" aria-hidden="true" />
         ) : null}
         {children}
-        {showCloseButton &&
-          (variant === "sheet" ? (
-            <DialogPrimitive.Close data-slot="dialog-close" className="dlg-close">
-              <X className="h-4 w-4" />
-              <span className="sr-only">Close</span>
-            </DialogPrimitive.Close>
-          ) : (
-            <DialogPrimitive.Close
-              data-slot="dialog-close"
-              className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute right-3 top-3 z-10 min-h-10 min-w-10 rounded-md p-2 opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:pointer-events-none"
-            >
-              <X className="h-4 w-4" />
-              <span className="sr-only">Close</span>
-            </DialogPrimitive.Close>
-          ))}
+        {showCloseButton ? (
+          <DialogPrimitive.Close data-slot="dialog-close" className="dlg-close">
+            <X className="h-4 w-4" />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        ) : null}
       </DialogPrimitive.Content>
     </DialogPortal>
   ),

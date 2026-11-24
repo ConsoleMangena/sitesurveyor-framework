@@ -39,6 +39,7 @@ import {
   serializeJobSpec,
 } from "../../../lib/surveys/jobSpec.ts";
 import CreditCostPanel from "../../../components/surveys/CreditCostPanel.tsx";
+import FieldError from "../../../components/errors/FieldError.tsx";
 import { DEFAULT_HALF_DEG, DEFAULT_TARGET, type SurveyFormValues } from "./model.ts";
 
 const fieldClass =
@@ -84,6 +85,7 @@ export default function EarthObservationSetupForm({
   const [longitude, setLongitude] = useState(DEFAULT_TARGET.longitude.toFixed(5));
   const [halfDeg, setHalfDeg] = useState(DEFAULT_HALF_DEG);
   const [problems, setProblems] = useState<string[]>([]);
+  const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -98,6 +100,7 @@ export default function EarthObservationSetupForm({
   const note = parsedLatitude !== null && parsedLongitude !== null
     ? coverageNoteFor(parsedLatitude, parsedLongitude)
     : "";
+  const nameError = attempted && !surveyName.trim() ? "A survey name is required." : null;
 
   const optical = values.dataSources?.optical ?? OPTICAL_PRODUCTS[0].id;
   const product = productById(optical);
@@ -114,6 +117,7 @@ export default function EarthObservationSetupForm({
   }
 
   async function handleCreateSurvey() {
+    setAttempted(true);
     const nextProblems = jobSpecProblems({
       title: surveyName,
       category,
@@ -209,7 +213,12 @@ export default function EarthObservationSetupForm({
                     disabled={saving}
                     onChange={(event) => setSurveyName(event.target.value)}
                     autoFocus
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? "eo-create-title-error" : undefined}
                   />
+                  {nameError ? (
+                    <FieldError id="eo-create-title-error">{nameError}</FieldError>
+                  ) : null}
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="eo-create-loc" className={labelClass}>Site Location / Address</Label>
@@ -265,6 +274,11 @@ export default function EarthObservationSetupForm({
                   {AOI_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
                 </select>
                 {draftQuote.quote ? <p className="text-[12px] sm:text-[11px] text-muted-foreground">Ground covered: <span className="font-medium text-foreground">{areaText(draftQuote.quote)}</span></p> : null}
+                {parsedLatitude !== null && parsedLongitude !== null ? (
+                  <p className="text-[12px] sm:text-[11px] font-mono tabular-nums text-muted-foreground">
+                    Centre {parsedLatitude.toFixed(5)}, {parsedLongitude.toFixed(5)}
+                  </p>
+                ) : null}
               </div>
               {note ? <p role="status" className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs leading-snug text-amber-700 dark:text-amber-400">{note}</p> : null}
             </CardContent>
@@ -342,7 +356,7 @@ export default function EarthObservationSetupForm({
 
           <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-4 sm:flex-row sm:justify-end">
             {onNavigate ? <Button type="button" variant="outline" onClick={() => onNavigate("projects", { projectId: projectContextId, tab: "earthObservation" })}>Cancel</Button> : null}
-            <Button type="button" className="h-9 gap-1.5 text-xs font-semibold" disabled={saving || queueing || !surveyName.trim()} onClick={() => void handleCreateSurvey()}>
+            <Button type="button" className="h-9 gap-1.5 text-xs font-semibold" disabled={saving || queueing} onClick={() => void handleCreateSurvey()}>
               {saving ? <Loader className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
               {saving ? "Creating Survey…" : draftQuote.quote ? `Create & Open Survey · ${draftQuote.quote.credits} credit${draftQuote.quote.credits === 1 ? "" : "s"}` : "Create & Open Survey"}
             </Button>

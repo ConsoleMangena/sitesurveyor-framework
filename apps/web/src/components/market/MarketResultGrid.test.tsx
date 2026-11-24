@@ -87,8 +87,10 @@ describe("MarketResultGrid", () => {
 
     const card = screen.getByTestId(`market-card-${items[0].id}`);
     expect(card.querySelectorAll("button, a")).toHaveLength(0);
-    expect(screen.getAllByRole("button")).toHaveLength(1);
-    expect(screen.getByRole("button")).toHaveTextContent("View details");
+    // One card action plus the sibling reaction control overlaid on the photo.
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+    expect(card).toHaveTextContent("View details");
+    expect(screen.getByRole("button", { name: "React to this item" })).toBeInTheDocument();
     expect(screen.queryByText(/open map/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^open$/i)).not.toBeInTheDocument();
   });

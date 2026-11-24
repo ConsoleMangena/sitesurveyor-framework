@@ -285,7 +285,7 @@ export async function completeProviderOnboarding(
   const { data, error } = await supabase.rpc("complete_provider_onboarding", {
     p_full_name: fullName,
     p_account_type: accountType,
-    p_company_name: companyName ?? null,
+    p_company_name: companyName,
   });
   if (error) {
     throw new ProvisioningError(

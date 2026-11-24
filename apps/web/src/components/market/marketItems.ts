@@ -1,5 +1,6 @@
 import { assetMediaUrl } from "../../lib/repositories/assetMedia.ts";
 import { portfolioMediaUrl } from "../../lib/repositories/portfolioMedia.ts";
+import type { CartListing } from "./AddToCartButton.tsx";
 import type {
   EventRow,
   FirmRow,
@@ -64,6 +65,8 @@ export interface RailItem {
   saves: number;
   /** True when the row comes from a seeded demo workspace; never real supply. */
   isSample?: boolean;
+  /** Cart payload for buyable listings, so result cards can offer Add to cart. */
+  cart?: CartListing;
 }
 
 export interface MarketRailData {
@@ -101,6 +104,18 @@ export function toListingItem(row: ListingRow): RailItem {
     verified: Boolean(row.is_verified),
     remote: Boolean(row.is_remote),
     saves: row.saves,
+    // The public view deliberately hides the seller's workspace id; checkout
+    // resolves the seller from the listing row server-side.
+    cart: {
+      id: row.id,
+      name: row.name,
+      price: row.price,
+      currency: row.currency,
+      listingType: row.listing_type,
+      seller: row.seller,
+      location: row.location,
+      sellerWorkspaceId: null,
+    },
   };
 }
 

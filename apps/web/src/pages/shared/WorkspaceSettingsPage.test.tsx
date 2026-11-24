@@ -47,6 +47,32 @@ vi.mock("../../lib/repositories/pesepay.ts", () => ({
   verifyWalletDeposit: vi.fn(),
 }));
 
+vi.mock("../../lib/repositories/workspaceSettings.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/repositories/workspaceSettings.ts")>()),
+  getWorkspaceSettings: vi.fn(async () => ({
+    workspace_id: "workspace-1",
+    default_currency: "USD",
+    timezone: "Africa/Harare",
+    country_code: "ZW",
+    settings: {
+      allow_team_invites: true,
+      require_admin_approval: false,
+      notify_email: true,
+      notify_project_updates: true,
+    },
+    created_at: "2026-10-01T00:00:00Z",
+    updated_at: "2026-10-01T00:00:00Z",
+  })),
+  setWorkspacePreference: vi.fn(async (_workspaceId: string, key: string, value: boolean) => ({
+    settings: { [key]: value },
+  })),
+  updateWorkspaceSettings: vi.fn(async (_workspaceId: string, patch: object) => patch),
+}));
+
+vi.mock("../../lib/repositories/workspaces.ts", () => ({
+  getMyWorkspaceMembership: vi.fn(async () => ({ role: "owner", status: "active" })),
+}));
+
 const initialWallet: PesepayWalletRow = {
   id: "wallet-1",
   workspace_id: "workspace-1",

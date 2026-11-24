@@ -37,8 +37,13 @@ import {
   workspaceParam,
 } from "./scoping.ts";
 import {
-  DEFAULT_MODEL,
+  ALLOWED_MODELS,
+  PROVIDER_ENDPOINTS,
+  PROVIDER_KEY_ENV,
   isAllowedModel,
+  messageContentToText,
+  providerFor,
+  resolveModel,
   scoreComplexity,
 } from "./models.ts";
 
@@ -58,6 +63,8 @@ export interface RunAgentOptions {
   history: ChatTurn[];
   userMessage: string;
   nvidiaApiKey: string;
+  /** Mistral API key (`mstrl-…`); required only when a Mistral model is selected. */
+  mistralApiKey?: string;
   supabaseUrl: string;
   serviceKey: string;
   maxToolRounds?: number;
@@ -71,7 +78,8 @@ export interface RunAgentOptions {
   memoryNote?: string;
   /** Optional abort signal so callers can cancel an in-flight agent run. */
   signal?: AbortSignal;
-  /** Override the default LLM model sent to NVIDIA NIM (Nemotron). */
+  /** Override the default LLM model; routed to its provider (NVIDIA NIM or
+   *  Mistral) and must be in the server allowlist. */
   model?: string;
   /** Signed-in user id, for run attribution (optional). */
   userId?: string;
@@ -87,9 +95,38 @@ export interface RunAgentOptions {
   mode?: "workspace" | "market";
 }
 
-const NVIDIA_NIM_URL =
-  "https://integrate.api.nvidia.com/v1/chat/completions";
 const MAX_TOOL_ROUNDS = 8;
+
+/** Models whose provider key is configured on this serve path — a requested
+ *  model without a key falls back to the default instead of failing mid-turn. */
+function availableModels(opts: {
+  nvidiaApiKey?: string;
+  mistralApiKey?: string;
+}): ReadonlySet<string> {
+  return new Set(
+    [...ALLOWED_MODELS].filter((m) =>
+      providerFor(m) === "mistral"
+        ? Boolean(opts.mistralApiKey)
+        : Boolean(opts.nvidiaApiKey),
+    ),
+  );
+}
+
+/** Key + endpoint for a model's provider, or null when the key is missing. */
+function providerConfig(
+  model: string,
+  opts: { nvidiaApiKey?: string; mistralApiKey?: string },
+): { apiKey: string; endpoint: string; keyEnv: string } | null {
+  const provider = providerFor(model);
+  const apiKey =
+    provider === "mistral" ? opts.mistralApiKey : opts.nvidiaApiKey;
+  if (!apiKey) return null;
+  return {
+    apiKey,
+    endpoint: PROVIDER_ENDPOINTS[provider],
+    keyEnv: PROVIDER_KEY_ENV[provider],
+  };
+}
 /** Routine (simple) tasks never need the full round budget — cap them lower so
  *  a single query can't chain eight slow model round-trips. Complex tasks keep
  *  the full budget via scoreComplexity(). Nemotron tends to issue one tool per
@@ -117,7 +154,7 @@ const LIVE_MESSAGE_CAP_CHARS = 6_000;
 // surfaces as an error instead of a frozen chat.
 const SUPABASE_TIMEOUT_MS = 15_000;
 const SCHEMA_TIMEOUT_MS = 10_000;
-/** Max silence between SSE chunks from NVIDIA NIM (Nemotron) before the round is aborted. */
+/** Max silence between SSE chunks from the model provider before the round is aborted. */
 const LLM_IDLE_TIMEOUT_MS = 60_000;
 /** Hard cap for one model round (streaming included). */
 const LLM_ROUND_TIMEOUT_MS = 240_000;
@@ -538,7 +575,8 @@ const TOOLS: ToolSchema[] = [
         additionalProperties: false,
       },
     },
-  },  {
+  },
+  {
     type: "function",
     function: {
       name: "quote_satellite_survey",
@@ -1656,7 +1694,8 @@ async function* sseEvents(res: Response): AsyncGenerator<{ data: string }> {
 
 interface UpstreamChoice {
   delta?: {
-    content?: string | null;
+    /** String on NVIDIA NIM; list of typed parts on Mistral. */
+    content?: string | null | unknown[];
     tool_calls?: {
       index: number;
       id?: string;
@@ -1741,7 +1780,8 @@ interface ModelRound {
  * events the caller should pass on and returns what the round produced.
  */
 async function* streamModelRound(opts: {
-  nvidiaApiKey: string;
+  apiKey: string;
+  endpoint: string;
   model: string;
   messages: OutboundMessage[];
   /** Omitting the schema is what makes a wrap-up turn unable to loop. */
@@ -1775,11 +1815,11 @@ async function* streamModelRound(opts: {
   try {
     let res: Response;
     try {
-      res = await fetch(NVIDIA_NIM_URL, {
+      res = await fetch(opts.endpoint, {
         method: "POST",
         signal: controller.signal,
         headers: {
-          Authorization: `Bearer ${opts.nvidiaApiKey}`,
+          Authorization: `Bearer ${opts.apiKey}`,
           "Content-Type": "application/json",
           "HTTP-Referer": "https://sitesurveyor.app",
           "X-Title": "SiteSurveyor AI",
@@ -1792,13 +1832,13 @@ async function* streamModelRound(opts: {
         }),
       });
     } catch (err) {
-      throw new Error(`Could not reach NVIDIA NIM (Nemotron): ${(err as Error).message}`);
+      throw new Error(`Could not reach the model provider: ${(err as Error).message}`);
     }
 
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => "");
       throw new Error(
-        `NVIDIA NIM error ${res.status}: ${detail.slice(0, 300) || "no response"}`,
+        `Model provider error ${res.status}: ${detail.slice(0, 300) || "no response"}`,
       );
     }
 
@@ -1818,9 +1858,10 @@ async function* streamModelRound(opts: {
         }
         const choice = parsed.choices?.[0];
         if (!choice) continue;
-        if (choice.delta?.content) {
-          content += choice.delta.content;
-          yield { type: "delta", text: choice.delta.content };
+        const deltaText = messageContentToText(choice.delta?.content);
+        if (deltaText) {
+          content += deltaText;
+          yield { type: "delta", text: deltaText };
         }
         for (const tc of choice.delta?.tool_calls ?? []) {
           const slot =
@@ -1913,10 +1954,18 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     yield { type: "error", message: `Model '${opts.model}' is not in the allowlist.` };
     return;
   }
-  if (!opts.nvidiaApiKey) {
+  // Resolve against the models whose provider key is configured here, so a
+  // selected model without its key falls back to the default, not an error.
+  const model = resolveModel(
+    opts.model,
+    scoreComplexity(opts.userMessage, 0),
+    availableModels(opts),
+  );
+  const provider = providerConfig(model, opts);
+  if (!provider) {
     yield {
       type: "error",
-      message: "Missing NVIDIA NIM API key (NVIDIA_API_KEY).",
+      message: `Missing API key (${PROVIDER_KEY_ENV[providerFor(model)]}) for model '${model}'.`,
     };
     return;
   }
@@ -1965,7 +2014,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
       workspace_id: opts.workspaceId ?? null,
       conversation_id: opts.conversationId ?? null,
       project_id: opts.projectId ?? null,
-      model: opts.model || DEFAULT_MODEL,
+      model,
       context: opts.context ?? (market ? "marketplace" : "dashboard"),
       started_at: startedAt,
       finished_at: new Date().toISOString(),
@@ -2025,8 +2074,9 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
   while (round < maxRounds) {
     round += 1;
     const modelRound = yield* streamModelRound({
-      nvidiaApiKey: opts.nvidiaApiKey,
-      model: opts.model || DEFAULT_MODEL,
+      apiKey: provider.apiKey,
+      endpoint: provider.endpoint,
+      model,
       messages: outbound,
       tools: market ? MARKET_TOOLS : TOOLS,
       externalSignal: opts.signal,
@@ -2150,8 +2200,9 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
   // gathered are worth far more to the user than an error message. Spend one
   // tool-free turn reading them; without the schema the model cannot loop.
   const wrap = yield* streamModelRound({
-    nvidiaApiKey: opts.nvidiaApiKey,
-    model: opts.model || DEFAULT_MODEL,
+    apiKey: provider.apiKey,
+    endpoint: provider.endpoint,
+    model,
     messages: [...outbound, { role: "user", content: WRAP_UP_INSTRUCTION }],
     externalSignal: opts.signal,
     phase: "wrapping up",
@@ -2201,27 +2252,35 @@ const SUMMARY_SYSTEM = [
  */
 export async function summarizeConversationTurns(opts: {
   nvidiaApiKey: string;
+  mistralApiKey?: string;
   priorSummary: string;
   turns: ChatTurn[];
   model?: string;
 }): Promise<string | null> {
   if (opts.turns.length === 0) return null;
+  const model = resolveModel(
+    opts.model,
+    "simple",
+    availableModels(opts),
+  );
+  const provider = providerConfig(model, opts);
+  if (!provider) return null;
   const transcript = opts.turns
     .map((t) => `${t.role}: ${elide(t.content, 2_000, 1_500, 300)}`)
     .join("\n");
   const t = timeoutSignal(30_000);
   try {
-    const res = await fetch(NVIDIA_NIM_URL, {
+    const res = await fetch(provider.endpoint, {
       method: "POST",
       signal: t.signal,
       headers: {
-        Authorization: `Bearer ${opts.nvidiaApiKey}`,
+        Authorization: `Bearer ${provider.apiKey}`,
         "Content-Type": "application/json",
         "HTTP-Referer": "https://sitesurveyor.app",
         "X-Title": "SiteSurveyor AI",
       },
       body: JSON.stringify({
-        model: opts.model || DEFAULT_MODEL,
+        model,
         stream: false,
         messages: [
           { role: "system", content: SUMMARY_SYSTEM },

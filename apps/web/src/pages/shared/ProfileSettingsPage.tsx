@@ -11,6 +11,10 @@ import {
   MapPin,
   Trash2,
   Upload,
+  KeyRound,
+  ShieldCheck,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { clearSiteData } from "../../lib/clearSiteData.ts";
 import {
@@ -21,7 +25,10 @@ import {
   uploadMyAvatar,
   requestAccountDeletion,
 } from "../../lib/repositories/profiles.ts";
-import { signOut } from "../../lib/auth/session.ts";
+import { getCurrentUser, signOut } from "../../lib/auth/session.ts";
+import { changePassword } from "../../lib/auth/email-auth.ts";
+import { useThemeMode } from "../../hooks/use-theme.ts";
+import { cn } from "../../lib/utils";
 import { initialsOf } from "../../lib/initials";
 import PageLoader from "../../components/PageLoader.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -93,6 +100,7 @@ export default function ProfileSettingsPage() {
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { theme, setTheme } = useThemeMode();
 
   // Core identity
   const [fullName, setFullName] = useState("");
@@ -120,6 +128,16 @@ export default function ProfileSettingsPage() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+
+  const [showPasswordDialog, setShowPasswordDialog] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordAttempted, setPasswordAttempted] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -133,6 +151,12 @@ export default function ProfileSettingsPage() {
     }
     void getAvatarSignedUrl(path).then(setAvatarUrl);
   };
+
+  useEffect(() => {
+    void getCurrentUser()
+      .then((user) => setAccountEmail(user?.email ?? null))
+      .catch(() => setAccountEmail(null));
+  }, []);
 
   useEffect(() => {
     getMyProfile()
@@ -233,6 +257,30 @@ export default function ProfileSettingsPage() {
     }
   };
 
+  const handleChangePassword = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setPasswordAttempted(true);
+    setPasswordError(null);
+    if (
+      !currentPassword ||
+      newPassword.length < 8 ||
+      !/[a-zA-Z]/.test(newPassword) ||
+      confirmPassword !== newPassword
+    ) {
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      await changePassword(currentPassword, newPassword);
+      setShowPasswordDialog(false);
+      showNotice("Password updated. Use it next time you sign in.");
+    } catch (err: unknown) {
+      setPasswordError(err instanceof Error ? err.message : "Failed to change password.");
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     if (deleteConfirmText.trim().toLowerCase() !== "delete") {
       setDeleteError("Type delete to confirm.");
@@ -269,6 +317,16 @@ export default function ProfileSettingsPage() {
     attempted && email.trim() !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const websiteError = attempted && website.trim() !== "" && !isValidUrl(website);
   const linkedinError = attempted && linkedin.trim() !== "" && !isValidUrl(linkedin);
+
+  const currentPasswordError = passwordAttempted && !currentPassword
+    ? "Enter your current password."
+    : null;
+  const newPasswordError =
+    passwordAttempted && (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword))
+      ? "At least 8 characters with one letter."
+      : null;
+  const confirmPasswordError =
+    passwordAttempted && confirmPassword !== newPassword ? "Passwords do not match." : null;
 
   if (loading) {
     return (
@@ -574,7 +632,7 @@ export default function ProfileSettingsPage() {
                   {specializationTags.map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-none bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                      className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
                     >
                       {tag}
                     </span>
@@ -608,10 +666,10 @@ export default function ProfileSettingsPage() {
               <img
                 src={avatarUrl}
                 alt=""
-                className="h-16 w-16 rounded-none object-cover ring-4 ring-primary/15"
+                className="h-16 w-16 rounded-full object-cover ring-4 ring-primary/15"
               />
             ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-none bg-gradient-to-br from-primary to-indigo-500 text-xl font-bold text-primary-foreground ring-4 ring-primary/15">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-indigo-500 text-xl font-bold text-primary-foreground ring-4 ring-primary/15">
                 {initials}
               </div>
             )}
@@ -667,7 +725,7 @@ export default function ProfileSettingsPage() {
                   {specializationTags.map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-none bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                      className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
                     >
                       {tag}
                     </span>
@@ -702,6 +760,87 @@ export default function ProfileSettingsPage() {
             </div>
             <p className="text-xs text-muted-foreground">
               Saved with your profile when you press Save Changes.
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* ── Security ── */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" /> Security
+            </CardTitle>
+            <CardDescription>Password and sign-in protection</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <Label className="text-sm">Password</Label>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  {accountEmail
+                    ? `Change the password for ${accountEmail}`
+                    : "You sign in with a wallet. Add an email and password from the sign-in page to enable password login."}
+                </p>
+              </div>
+              {accountEmail && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full shrink-0 sm:w-auto"
+                  onClick={() => {
+                    setShowPasswordDialog(true);
+                    setCurrentPassword("");
+                    setNewPassword("");
+                    setConfirmPassword("");
+                    setPasswordAttempted(false);
+                    setPasswordError(null);
+                  }}
+                >
+                  <KeyRound className="h-4 w-4" /> Change password
+                </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Appearance ── */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Sun className="h-4 w-4 text-primary" /> Appearance
+            </CardTitle>
+            <CardDescription>Light or dark theme across the app</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div
+              role="group"
+              aria-label="Theme"
+              className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-muted p-1"
+            >
+              {(["light", "dark"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={theme === mode}
+                  onClick={() => setTheme(mode)}
+                  className={cn(
+                    "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm capitalize transition-colors",
+                    theme === mode
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {mode === "light" ? (
+                    <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {mode}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Applies instantly and is remembered on this device.
             </p>
           </CardContent>
         </Card>
@@ -761,6 +900,102 @@ export default function ProfileSettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <DialogTemplate
+        open={showPasswordDialog}
+        onOpenChange={setShowPasswordDialog}
+        title={
+          <span className="flex items-center gap-2">
+            <KeyRound className="h-5 w-5" /> Change password
+          </span>
+        }
+        description="Confirm your current password, then choose a new one."
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => setShowPasswordDialog(false)}
+              disabled={passwordSaving}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="change-password-form"
+              disabled={passwordSaving}
+              aria-busy={passwordSaving}
+              className="w-full sm:w-auto"
+            >
+              {passwordSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {passwordSaving ? "Updating…" : "Update password"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="change-password-form"
+          onSubmit={(e) => void handleChangePassword(e)}
+          noValidate
+          className="space-y-4"
+        >
+          {passwordError && (
+            <Alert variant="destructive">
+              <AlertDescription>{passwordError}</AlertDescription>
+            </Alert>
+          )}
+          <div className="space-y-2">
+            <Label htmlFor="current-password">Current password</Label>
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              aria-invalid={currentPasswordError ? true : undefined}
+              aria-describedby={currentPasswordError ? "current-password-error" : undefined}
+            />
+            {currentPasswordError && (
+              <FieldError id="current-password-error">{currentPasswordError}</FieldError>
+            )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="new-password">New password</Label>
+            <Input
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              aria-invalid={newPasswordError ? true : undefined}
+              aria-describedby={newPasswordError ? "new-password-error" : "new-password-help"}
+            />
+            {newPasswordError ? (
+              <FieldError id="new-password-error">{newPasswordError}</FieldError>
+            ) : (
+              <p id="new-password-help" className="text-xs text-muted-foreground">
+                At least 8 characters with one letter.
+              </p>
+            )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="confirm-password">Confirm new password</Label>
+            <Input
+              id="confirm-password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              aria-invalid={confirmPasswordError ? true : undefined}
+              aria-describedby={confirmPasswordError ? "confirm-password-error" : undefined}
+            />
+            {confirmPasswordError && (
+              <FieldError id="confirm-password-error">{confirmPasswordError}</FieldError>
+            )}
+          </div>
+        </form>
+      </DialogTemplate>
 
       <DialogTemplate
         open={showDeleteAccount}

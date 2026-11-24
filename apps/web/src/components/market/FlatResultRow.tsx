@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ArrowUpRight, MapPin } from "lucide-react";
 import { DistanceChip } from "../shared/NearbyPrompt.tsx";
 import { cn } from "../../lib/utils.ts";
@@ -5,6 +6,9 @@ import { MARKET_DOT_COLORS } from "./marketDots";
 import { isNew, type RailItem } from "./marketItems";
 import { getKindPlaceholder } from "./marketPlaceholders";
 import { NewBadge, SampleBadge } from "./MarketRail.tsx";
+import { AddToCartButton } from "./AddToCartButton.tsx";
+import { ReactionBar } from "./ReactionBar.tsx";
+import { prefetchMarketReactions } from "../../lib/hooks/useMarketReactions.ts";
 
 export default function FlatResultRow({
   item,
@@ -19,6 +23,11 @@ export default function FlatResultRow({
 }) {
   const accent = MARKET_DOT_COLORS[item.kind];
   const photo = item.photoUrl || getKindPlaceholder(item.kind, item.meta);
+
+  useEffect(() => {
+    prefetchMarketReactions(item.kind, [item.id]);
+  }, [item.kind, item.id]);
+
   return (
     <li>
       <button
@@ -68,12 +77,25 @@ export default function FlatResultRow({
           <span className={cn("min-w-0 text-sm", item.kind === "firm" ? "font-medium text-muted-foreground" : "font-mono font-bold tabular-nums text-foreground")}>
             {item.priceLabel}
           </span>
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-            <span className="hidden sm:inline">View details</span>
-            <ArrowUpRight className="size-4" aria-hidden="true" />
-          </span>
+          {item.kind === "listing" && item.cart && !item.isSample ? (
+            <span className="inline-flex flex-col items-stretch gap-1.5 sm:items-end">
+              <AddToCartButton listing={item.cart} size="sm" className="h-9 px-3 text-xs" />
+              <span className="hidden items-center gap-1 text-xs font-semibold text-primary sm:inline-flex">
+                View details
+                <ArrowUpRight className="size-4" aria-hidden="true" />
+              </span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+              <span className="hidden sm:inline">View details</span>
+              <ArrowUpRight className="size-4" aria-hidden="true" />
+            </span>
+          )}
         </span>
       </button>
+      <div className="-mt-1 flex justify-end px-3 pb-2">
+        <ReactionBar kind={item.kind} id={item.id} compact label={item.title} />
+      </div>
     </li>
   );
 }

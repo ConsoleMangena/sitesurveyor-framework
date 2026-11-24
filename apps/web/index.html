@@ -6,7 +6,7 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:ital,opsz,wght@0,14..32,400..800;1,14..32,400..800&family=Manrope:wght@400..800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:ital,opsz,wght@0,14..32,400..800;1,14..32,400..800&family=Manrope:wght@400..800&display=swap" rel="stylesheet" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
     <meta name="color-scheme" content="light dark" />
@@ -41,13 +41,14 @@
           if (meta) meta.setAttribute("content", dark ? "#1e293b" : "#0f172a");
 
           // Same treatment for the UI typeface: the choice lives in a `font`
-          // cookie and the class must exist before the first paint, or Manrope
-          // users get an Inter flash. Unknown values fall back to the default.
-          var font = "inter";
+          // cookie and the class must exist before the first paint, or a saved
+          // choice flashes the default. Unknown values fall back to the default
+          // (IBM Plex Sans, the app face that pairs with the Plex Mono plates).
+          var font = "plex";
           try {
             var match = document.cookie.match(/(?:^|; )font=([^;]*)/);
             var saved = match ? decodeURIComponent(match[1]) : "";
-            if (saved === "manrope" || saved === "system") font = saved;
+            if (saved === "inter" || saved === "plex" || saved === "manrope" || saved === "system") font = saved;
           } catch (e) {}
           root.classList.add("font-" + font);
         } catch (e) {}

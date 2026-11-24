@@ -6,8 +6,8 @@ LaTeX build never touches the JS toolchain.
 
 | File | Purpose |
 | --- | --- |
-| `main.tex` | The paper. Two-column layout with a hand-set front page (logo, title block, full-width abstract). The architecture figure is TikZ; the only external asset is the logo under `assets/`. The bibliography is an inline `thebibliography` block, so the document needs no BibTeX run |
-| `references.bib` | Unused legacy BibTeX stub from the earlier `\bibliography{references}` setup. `main.tex` now carries its bibliography inline; keep this file only if the paper is moved back to BibTeX |
+| `main.tex` | The paper. Two-column layout with a hand-set front page (logo, title block, full-width abstract). The architecture figure is TikZ; the only external asset is the logo under `assets/`. Citations are Harvard author–date via `natbib` (`\citep`/`\citeyearpar`), with the reference list as an alphabetised inline `thebibliography` block whose `\bibitem[Author(Year)]{key}` labels carry the citation text — still no BibTeX run |
+| `references.bib` | Deleted: the bibliography has been inline `thebibliography` (Harvard author–date via `natbib` labels) since the numeric-citation draft, so no BibTeX file is needed |
 | `zenodo-metadata.md` | Values for the Zenodo deposit form, file list, related identifiers and publishing order |
 | `Makefile` | `make` builds with `tectonic`, falling back to `latexmk` |
 | `assets/logo.png` | The project mark, set above the title on the front page. Copied from `apps/web/public/logo.png`; refresh it from there if the logo changes |
@@ -37,7 +37,9 @@ after that the build is offline. The logo is read from `assets/logo.png` relativ
 the build directory, which is why the commands above `cd paper` first.
 
 Output is `main.pdf`. Build artefacts are ignored by `paper/.gitignore`; the PDF is
-not committed, because it is a generated binary that would silently go stale.
+not committed here, because it is a generated binary that would silently go stale.
+The copy the site serves is `apps/web/public/paper/sitesurveyor-preprint.pdf` — after
+every rebuild, copy it over: `cp paper/main.pdf apps/web/public/paper/sitesurveyor-preprint.pdf`.
 
 ## Publishing
 
@@ -59,7 +61,8 @@ is no separate account-approval step to wait for.
 | --- | --- |
 | Software (concept DOI, always newest version) | [10.5281/zenodo.24287890](https://doi.org/10.5281/zenodo.24287890) |
 | Paper (concept DOI, always newest version) | [10.5281/zenodo.24288094](https://doi.org/10.5281/zenodo.24288094) |
-| Paper v5 (current manuscript, sole-author front matter, declarations, EO mineral-exploration detail and the guided walkthrough) | [10.5281/zenodo.24350648](https://doi.org/10.5281/zenodo.24350648) |
+| Paper v6 (current manuscript: verified counts pinned to commit 753d6f2, payments/settlement subsection with state-machine figure, record-lifecycle and EO-pipeline diagrams, "we" voice, Harvard author–date references) | [10.5281/zenodo.24508764](https://doi.org/10.5281/zenodo.24508764) |
+| Paper v5 (sole-author front matter, declarations, EO mineral-exploration detail and the guided walkthrough) | [10.5281/zenodo.24350648](https://doi.org/10.5281/zenodo.24350648) |
 | Paper v4 (adds the risk mapping, the operation ledger, the EO pipeline detail and the guided walkthrough) | [10.5281/zenodo.24301833](https://doi.org/10.5281/zenodo.24301833) |
 
 Paper v1 (`10.5281/zenodo.24288095`) listed two authors and is superseded;

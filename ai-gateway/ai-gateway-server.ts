@@ -14,6 +14,8 @@
 // sitesurveyor) is available via USE_OPENCLAW=1; it is buffered. Configuration
 // via ai-gateway/.env:
 //   NVIDIA_API_KEY=nvapi-...                  provider key (from build.nvidia.com)
+//   MISTRAL_API_KEY=mstrl-...                 optional; enables the Mistral model
+//                                             (billed to SiteSurveyor credits)
 //   SUPABASE_URL=https://<project>.supabase.co
 //   SUPABASE_SERVICE_ROLE_KEY=<service role key>
 //   ALLOWED_ORIGINS=https://app.example.com   optional comma-separated CORS
@@ -45,6 +47,8 @@ if (fs.existsSync(envPath)) {
 }
 
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY ?? "";
+// Optional: without it, Mistral model requests fall back to the NVIDIA default.
+const MISTRAL_API_KEY = process.env.MISTRAL_API_KEY ?? "";
 const SUPABASE_URL = process.env.SUPABASE_URL ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 
@@ -91,6 +95,8 @@ for (const [name, value] of Object.entries({
   NVIDIA_API_KEY,
   SUPABASE_URL,
   SUPABASE_SERVICE_ROLE_KEY,
+  // Not fatal: the Mistral model is opt-in via MISTRAL_API_KEY.
+  ...(MISTRAL_API_KEY ? { MISTRAL_API_KEY } : {}),
 })) {
   if (!value) console.warn(`[host] warning: ${name} is not set — /api/chat disabled.`);
 }
@@ -98,9 +104,18 @@ for (const [name, value] of Object.entries({
 // The model id is resolved from models.ts (single source of truth) so both
 // serve paths agree. When the openclaw Gateway path below is opted in, auth is
 // delegated to `openclaw agent exec --auth-env-only`.
-const { resolveModel, scoreComplexity } = await import(
+const { ALLOWED_MODELS, NVIDIA_NEMOTRON_MODELS, providerFor, resolveModel, scoreComplexity } = await import(
   pathToFileURL(path.resolve(here, "../supabase/functions/_shared/models.ts")).href
 ) as typeof import("../supabase/functions/_shared/models.ts");
+
+/** Allowlisted models whose provider key is set on this host. A selected model
+ *  without its key (e.g. Mistral while MISTRAL_API_KEY is unset) falls back to
+ *  the default instead of failing mid-turn. */
+const AVAILABLE_MODELS: ReadonlySet<string> = new Set(
+  [...ALLOWED_MODELS].filter((m) =>
+    providerFor(m) === "mistral" ? Boolean(MISTRAL_API_KEY) : Boolean(NVIDIA_API_KEY),
+  ),
+);
 
 const { execOpenclawAgent, openclawAgentEvents, buildOpenclawEnv } = await import(
   pathToFileURL(path.resolve(here, "openclaw-runner.ts")).href
@@ -286,7 +301,7 @@ interface ConversationRow {
 }
 
 async function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (!NVIDIA_API_KEY || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+  if ((!NVIDIA_API_KEY && !MISTRAL_API_KEY) || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     return json(res, 503, {
       error: "AI fallback not configured on this host.",
     });
@@ -341,7 +356,7 @@ async function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
   // stronger (still free) model so the weakest model doesn't carry them.
   const rawModel = typeof payload.model === "string" ? payload.model.trim() : "";
   const complexity = scoreComplexity(message, 0);
-  const model = resolveModel(rawModel || undefined, complexity);
+  const model = resolveModel(rawModel || undefined, complexity, AVAILABLE_MODELS);
 
   // Auth and conversation lookup are independent — race them together.
   const [userId, convRes] = await Promise.all([
@@ -451,6 +466,7 @@ async function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
         SUPABASE_SERVICE_ROLE_KEY,
         WORKSPACE_ID: workspaceId ?? "",
         NVIDIA_API_KEY,
+        MISTRAL_API_KEY: MISTRAL_API_KEY || undefined,
       });
       const memoryNote = conversation.summary?.trim();
       const messageForAgent = memoryNote
@@ -472,6 +488,7 @@ async function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
         history,
         userMessage: message,
         nvidiaApiKey: NVIDIA_API_KEY,
+        mistralApiKey: MISTRAL_API_KEY || undefined,
         supabaseUrl: SUPABASE_URL,
         serviceKey: SUPABASE_SERVICE_ROLE_KEY,
         workspaceId: workspaceId ?? undefined,
@@ -599,8 +616,15 @@ async function handleMarketChat(req: http.IncomingMessage, res: http.ServerRespo
   }
 
   const history = sanitizeMarketHistory(payload.history);
+  // Public concierge stays on the free NVIDIA tier: paid models (Mistral)
+  // require SiteSurveyor credits in the workspace chat, so they fall back to
+  // the default here instead of spending the platform's paid key anonymously.
   const rawModel = typeof payload.model === "string" ? payload.model.trim() : "";
-  const model = resolveModel(rawModel || undefined, scoreComplexity(message, 0));
+  const model = resolveModel(
+    rawModel || undefined,
+    scoreComplexity(message, 0),
+    NVIDIA_NEMOTRON_MODELS,
+  );
 
   res.writeHead(200, {
     "Content-Type": "application/x-ndjson; charset=utf-8",

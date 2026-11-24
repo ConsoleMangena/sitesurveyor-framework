@@ -1,16 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import {
+  ChevronDown,
+  Download,
+  FileText,
+  Home,
+  Info,
+  LifeBuoy,
+  Newspaper,
+  Store,
+  Truck,
+  type LucideIcon,
+} from "lucide-react";
 
-const PUBLIC_LINKS = [
-  { to: "/", label: "Home", title: "SiteSurveyor home" },
-  { to: "/market", label: "Marketplace", title: "Instruments, people, jobs and training from the market" },
-  { to: "/transport", label: "Transport", title: "Runs and routes for what you hire or buy" },
-  { to: "/downloads", label: "Desktop", title: "Installers for the native desktop app" },
-  { to: "/journal", label: "Blogs", title: "Working notes on the product and the trade" },
-  { to: "/paper", label: "Paper", title: "The preprint manuscript and its Zenodo DOI" },
-  { to: "/help", label: "Help", title: "How the workspace works, from sign-in to settlement" },
-  { to: "/about", label: "About", title: "What SiteSurveyor is and how the project fits together" },
+const PUBLIC_LINKS: { to: string; label: string; title: string; icon: LucideIcon }[] = [
+  { to: "/", label: "Home", title: "SiteSurveyor home", icon: Home },
+  { to: "/market", label: "Marketplace", title: "Instruments, people, jobs and training from the market", icon: Store },
+  { to: "/transport", label: "Transport", title: "Runs and routes for what you hire or buy", icon: Truck },
+  { to: "/downloads", label: "Desktop", title: "Installers for the native desktop app", icon: Download },
+  { to: "/journal", label: "Blogs", title: "Working notes on the product and the trade", icon: Newspaper },
+  { to: "/paper", label: "Paper", title: "The preprint manuscript and its Zenodo DOI", icon: FileText },
+  { to: "/help", label: "Help", title: "How the workspace works, from sign-in to settlement", icon: LifeBuoy },
+  { to: "/about", label: "About", title: "What SiteSurveyor is and how the project fits together", icon: Info },
 ];
 
 const PRIMARY_TO = new Set(["/market", "/transport", "/paper"]);
@@ -51,7 +62,7 @@ export function PublicNavLinks({ onNavigate, flat = false }: PublicNavLinksProps
   const isCurrent = (to: string) =>
     pathname === to || (to !== "/" && pathname.startsWith(`${to}/`));
 
-  const renderLink = ({ to, label, title }: (typeof PUBLIC_LINKS)[number]) => (
+  const renderLink = ({ to, label, title, icon: Icon }: (typeof PUBLIC_LINKS)[number]) => (
     <Link
       key={to}
       to={to}
@@ -60,6 +71,7 @@ export function PublicNavLinks({ onNavigate, flat = false }: PublicNavLinksProps
       onClick={onNavigate}
       aria-current={isCurrent(to) ? "page" : undefined}
     >
+      <Icon aria-hidden="true" />
       {label}
     </Link>
   );
@@ -91,7 +103,7 @@ export function PublicNavLinks({ onNavigate, flat = false }: PublicNavLinksProps
           <ChevronDown aria-hidden="true" />
         </button>
         <div id="public-more-menu" className="public-nav-more-menu" hidden={!moreOpen}>
-          {MORE_LINKS.map(({ to, label, title }) => (
+          {MORE_LINKS.map(({ to, label, title, icon: Icon }) => (
             <Link
               key={to}
               to={to}
@@ -103,6 +115,7 @@ export function PublicNavLinks({ onNavigate, flat = false }: PublicNavLinksProps
               }}
               aria-current={isCurrent(to) ? "page" : undefined}
             >
+              <Icon aria-hidden="true" />
               {label}
             </Link>
           ))}

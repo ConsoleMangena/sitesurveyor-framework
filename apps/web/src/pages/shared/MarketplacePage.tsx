@@ -1361,7 +1361,7 @@ export default function MarketplacePage({
                       <Card
                         key={l.id}
                         className={cn(
-                          "cursor-pointer transition-all hover:border-primary hover:shadow-md",
+                          "cursor-pointer overflow-hidden transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-primary hover:shadow-lg",
                           l.assets?.status === "deployed" && "opacity-70",
                         )}
                         onClick={() => openListingDetail(l)}
@@ -1374,54 +1374,48 @@ export default function MarketplacePage({
                           }
                         }}
                       >
-                        <CardContent className="flex flex-col gap-3 p-5">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-center gap-2">
-                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-none bg-primary/10 text-xs font-semibold text-primary">
-                                {itemNumber}
-                              </span>
-                              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md bg-muted">
-                                <img
-                                  src={listingPhoto(l)}
-                                  alt=""
-                                  loading="lazy"
-                                  onError={photoFallback(l)}
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap justify-end gap-1">
-                              <Badge variant={conditionVariant[l.condition] as never}>{l.condition}</Badge>
-                              {l.assets?.status === "deployed" && (
-                                <Badge variant="secondary">In Use</Badge>
-                              )}
-                              <Badge variant={l.listing_type === "hire" ? "purple" : "outline"}>
-                                {l.listing_type === "hire" ? "Hire" : "Sale"}
-                              </Badge>
-                            </div>
+                        {/* Storefront product card: photo banner first, facts below,
+                            buy action last — the same arrangement as the public market. */}
+                        <div className="relative aspect-[16/10] w-full shrink-0 overflow-hidden bg-muted">
+                          <img
+                            src={listingPhoto(l)}
+                            alt=""
+                            loading="lazy"
+                            onError={photoFallback(l)}
+                            className="h-full w-full object-cover"
+                          />
+                          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/95 px-2.5 py-1 text-micro font-semibold text-foreground/80">
+                            <Badge variant={l.listing_type === "hire" ? "purple" : "outline"}>
+                              {l.listing_type === "hire" ? "Hire" : "Sale"}
+                            </Badge>
+                          </span>
+                          <span className="absolute right-3 top-3 flex flex-col items-end gap-1.5">
+                            <Badge variant={conditionVariant[l.condition] as never}>{l.condition}</Badge>
+                            {l.assets?.status === "deployed" && (
+                              <Badge variant="secondary">In Use</Badge>
+                            )}
+                          </span>
+                        </div>
+                        <CardContent className="flex flex-1 flex-col gap-2 p-4">
+                          <div className="min-w-0">
+                            <h3 className="truncate font-semibold text-foreground">{l.name}</h3>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {l.type} · {l.seller} · {l.location}
+                            </p>
                           </div>
-                          <div>
-                            <h3 className="font-semibold text-foreground">{l.name}</h3>
-                            <p className="text-sm text-muted-foreground">{l.type}</p>
-                          </div>
-                          <p className="text-lg font-semibold text-foreground">
+                          <p className="font-mono text-base font-bold tabular-nums text-foreground">
                             ${l.price.toLocaleString()}{" "}
                             <span className="text-xs font-normal text-muted-foreground">
                               {l.currency} {l.listing_type === "hire" ? "/ day" : "one-time"}
                             </span>
                           </p>
-                          <div className="text-xs text-muted-foreground">
-                            <span>{l.seller}</span>
-                            <span className="mx-1">·</span>
-                            <span>{l.location}</span>
-                          </div>
-                          <p className="mt-auto text-xs text-muted-foreground">
+                          <p className="text-micro text-muted-foreground">
                             Posted {new Date(l.created_at).toLocaleDateString()}
                           </p>
                           {canBuy(l) ? (
                             <AddToCartButton
                               listing={cartListingOf(l)}
-                              className="w-full"
+                              className="mt-auto w-full"
                             />
                           ) : null}
                         </CardContent>

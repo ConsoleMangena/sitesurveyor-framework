@@ -71,7 +71,7 @@ export function VehicleDetailDialog({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent size="xl" className="w-full p-0">
+      <DialogContent size="2xl" className="p-0">
         {/* Banner with Vehicle Photo and Tier Theme */}
         <div className="relative flex min-h-44 w-full shrink-0 items-end overflow-hidden border-b border-border/70 sm:min-h-52">
           <img

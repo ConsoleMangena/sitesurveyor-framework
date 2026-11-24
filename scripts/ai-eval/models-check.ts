@@ -4,7 +4,10 @@
 import {
   ALLOWED_MODELS,
   DEFAULT_MODEL,
+  MISTRAL_MODELS,
   NVIDIA_NEMOTRON_MODELS,
+  PROVIDER_ENDPOINTS,
+  PROVIDER_KEY_ENV,
   STRONG_MODEL,
   isAllowedModel,
   providerFor,
@@ -24,11 +27,35 @@ function check(name: string, cond: boolean): void {
   }
 }
 
-// Allowlist shape: one model, used for everything.
+// Allowlist shape: the NVIDIA default plus the selectable Mistral catalog.
 check("allowlist-has-default", ALLOWED_MODELS.has(DEFAULT_MODEL));
 check("allowlist-has-strong", ALLOWED_MODELS.has(STRONG_MODEL));
-check("allowlist-size", ALLOWED_MODELS.size === 1);
+check(
+  "allowlist-size",
+  ALLOWED_MODELS.size === NVIDIA_NEMOTRON_MODELS.size + MISTRAL_MODELS.size,
+);
 check("strong-is-default", STRONG_MODEL === DEFAULT_MODEL);
+
+// Mistral catalog: selectable, routed to the Mistral provider.
+const MISTRAL_ID = "mistral-large-latest";
+check("allowlist-has-mistral", ALLOWED_MODELS.has(MISTRAL_ID));
+check("mistral-set-has-id", MISTRAL_MODELS.has(MISTRAL_ID));
+check("provider-mistral", providerFor(MISTRAL_ID) === "mistral");
+check(
+  "mistral-endpoint",
+  PROVIDER_ENDPOINTS.mistral === "https://api.mistral.ai/v1/chat/completions",
+);
+check("mistral-key-env", PROVIDER_KEY_ENV.mistral === "MISTRAL_API_KEY");
+check(
+  "mistral-resolve-explicit",
+  resolveModel(MISTRAL_ID, "simple") === MISTRAL_ID,
+);
+// Mistral requested but its key is not configured -> falls back to default.
+check(
+  "mistral-unavailable-falls-back",
+  resolveModel(MISTRAL_ID, "simple", new Set([DEFAULT_MODEL])) === DEFAULT_MODEL,
+);
+check("is-allowed-mistral", isAllowedModel(MISTRAL_ID));
 
 // isAllowedModel + resolveModel: explicit allowed value wins.
 check(
@@ -64,6 +91,11 @@ check(
 check("provider-nvidia", providerFor(DEFAULT_MODEL) === "nvidia-nim");
 check("provider-nvidia-strong", providerFor(STRONG_MODEL) === "nvidia-nim");
 check("provider-unknown-defaults-nvidia", providerFor("wat") === "nvidia-nim");
+check(
+  "nvidia-endpoint",
+  PROVIDER_ENDPOINTS["nvidia-nim"] === "https://integrate.api.nvidia.com/v1/chat/completions",
+);
+check("nvidia-key-env", PROVIDER_KEY_ENV["nvidia-nim"] === "NVIDIA_API_KEY");
 
 // Availability-aware resolution.
 check("resolve-explicit-nemotron", resolveModel(DEFAULT_MODEL, "simple") === DEFAULT_MODEL);
@@ -162,6 +194,15 @@ check(
   "boundary-nvidia-no-key",
   nvidiaNoKey?.type === "error" &&
     /nvidia/i.test(String((nvidiaNoKey as { message?: string }).message)),
+);
+
+// Mistral selected but MISTRAL_API_KEY unset (nvidia key present): resolves to
+// the default model instead of erroring on the missing key.
+const mistralNoKey = await firstEvent(MISTRAL_ID);
+check(
+  "boundary-mistral-no-key-falls-back",
+  mistralNoKey?.type !== "error" ||
+    !/missing api key/i.test(String((mistralNoKey as { message?: string }).message)),
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -102,9 +102,9 @@ export default function StorageSection({
                     / {usage.limit_mb.toFixed(0)} MB
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-none bg-muted">
+                <div className="h-1.5 w-full rounded-full bg-muted">
                   <div
-                    className={`h-full rounded-none ${usage.over_quota ? "bg-destructive" : "bg-primary"}`}
+                    className={`h-full rounded-full ${usage.over_quota ? "bg-destructive" : "bg-primary"}`}
                     style={{ width: `${Math.min(100, usage.percent)}%` }}
                   />
                 </div>
@@ -169,7 +169,7 @@ export default function StorageSection({
         onChanged={load}
       />
 
-      <div className="border rounded-none overflow-hidden">
+      <div className="rounded-lg border overflow-hidden">
         <ResponsiveTable records>
           <Table>
             <TableHeader>

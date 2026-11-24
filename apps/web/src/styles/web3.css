@@ -24,7 +24,7 @@
     /* Type ramp — the same rem steps as the Tailwind scale (text-xs/sm/
        base/xl), so the market's chrome sits on the grid the ported
        shadcn primitives use. rem keeps it honest if the base moves. */
-    --web3-text-micro: 0.6875rem; /* 11px — data-viz labels, map bubbles */
+    --web3-text-micro: 0.75rem; /* 12px — data-viz labels, map bubbles (functional floor) */
     --web3-text-caption: 0.75rem; /* 12px — text-xs: meta, subs, notes */
     --web3-text-body: 0.875rem; /* 14px — text-sm: buttons, rows, values */
     --web3-text-title: 1rem; /* 16px — text-base: panel titles */
@@ -42,6 +42,15 @@
     color: var(--foreground);
     font-family: var(--sans);
     background: var(--background);
+  }
+
+  /* The assistant launcher is viewport-bound at the bottom-right; on phones
+     give the tail of the page enough clearance that the launcher never sits
+     on top of the last row of text or a final control. */
+  @media (max-width: 639px) {
+    .web3-surface {
+      padding-bottom: max(88px, calc(72px + env(safe-area-inset-bottom)));
+    }
   }
 
   .web3-surface ::selection,
@@ -902,7 +911,7 @@
 
   .transport-vehicle-eta {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--foreground);
@@ -1049,7 +1058,7 @@
   }
 
   .transport-fleet-cluster-title {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--foreground);
   }
@@ -1073,11 +1082,11 @@
     .transport-fleet-cluster-count {
       width: 26px;
       height: 26px;
-      font-size: 11px;
+      font-size: 12px;
     }
 
     .transport-fleet-cluster-title {
-      font-size: 10px;
+      font-size: 12px;
     }
 
     .transport-fleet-cluster-title-full {

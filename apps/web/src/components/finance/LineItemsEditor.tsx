@@ -146,7 +146,7 @@ export function LineItemsEditor({
       {bare ? (
         rows
       ) : (
-        <div className="rounded-none border bg-card">
+        <div className="rounded-lg border bg-card">
           <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             <span>Line items · {items.length}</span>
             <Button

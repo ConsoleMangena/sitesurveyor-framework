@@ -638,7 +638,7 @@
   align-items: center;
   gap: 12px;
   font-family: var(--mono-plate);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted-foreground);
@@ -1112,6 +1112,17 @@ button.auth-field-row:focus-visible {
 @media (max-width: 479px) {
   .auth-escape-full {
     display: none;
+  }
+
+  /* On the narrowest phones the drafting plate is brand, not information:
+     keep it present but shorter so the primary action lands inside the
+     first viewport instead of below the fold. */
+  .auth-plat {
+    min-height: 140px;
+  }
+
+  .auth-plat-figure {
+    flex-basis: 56%;
   }
 }
 

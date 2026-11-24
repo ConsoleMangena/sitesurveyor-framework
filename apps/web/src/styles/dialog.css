@@ -171,11 +171,27 @@
   .dlg-header {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: 12px;
     padding: 18px 52px 16px 20px;
     border-bottom: 1px solid var(--border);
     background: var(--surface);
+  }
+
+  /* Children must be able to shrink, or a long title pushes the description
+     off the right edge instead of wrapping. */
+  .dlg-header > * {
+    min-width: 0;
+  }
+
+  /* On phones the description drops under the title instead of running beside
+     it and clipping behind the close button; on wide cards it may share the
+     title's line. */
+  @media (max-width: 639px) {
+    .dlg-header [data-slot='dialog-description'] {
+      flex-basis: 100%;
+    }
   }
 
   .dlg-header-icon {
@@ -207,7 +223,7 @@
   }
 
   .dlg-kicker {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.13em;
     line-height: 1;
@@ -276,6 +292,38 @@
   .dlg-close:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
+  }
+
+  /* ── Side drawer (Sheet) ──
+     The same red datum mark as the sheet, drawn along the drawer's leading
+     edge so every popup announces itself the same way. */
+  .dlg-drawer::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 2px;
+    background: linear-gradient(
+      180deg,
+      var(--accent) 0 46px,
+      color-mix(in oklab, var(--accent) 14%, transparent) 46px 100%
+    );
+    pointer-events: none;
+  }
+
+  .dlg-drawer[data-side='left']::before {
+    inset: 0 0 0 auto;
+  }
+
+  .dlg-drawer[data-side='top']::before,
+  .dlg-drawer[data-side='bottom']::before {
+    inset: 0 0 auto 0;
+    width: auto;
+    height: 2px;
+    background: linear-gradient(
+      90deg,
+      var(--accent) 0 46px,
+      color-mix(in oklab, var(--accent) 14%, transparent) 46px 100%
+    );
   }
 
   @media (min-width: 640px) {

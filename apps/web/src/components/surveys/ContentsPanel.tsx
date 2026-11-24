@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Briefcase, ChevronLeft, Loader, LogOut, Pencil, Trash2, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { ConfirmDialog } from "@/components/templates/ConfirmDialog.tsx";
 import { BlockTitle } from "./BlockTitle.tsx";
 
 import type { SurveyProvenance, SurveyRun } from "../../lib/repositories/satelliteSurveys.ts";
@@ -103,6 +105,7 @@ export default function ContentsPanel({
 
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
+  const [deleteJobId, setDeleteJobId] = useState<string | null>(null);
 
   function commitRename() {
     const jobId = editingJobId;
@@ -112,6 +115,8 @@ export default function ContentsPanel({
     if (!title) return;
     void onRenameJob(jobId, title);
   }
+
+  const deletingJob = jobs?.find((job) => job.id === deleteJobId) ?? null;
 
   return (
     <div className="sw-panel sw-panel--left" aria-label="Map contents">
@@ -368,9 +373,12 @@ export default function ContentsPanel({
                               {job.location ?? "No location specified"}
                             </span>
                           </span>
-                          <span className="text-[11px] sm:text-[10px] uppercase font-semibold text-muted-foreground shrink-0">
+                          <Badge
+                            variant="outline"
+                            className="shrink-0 text-[11px] sm:text-[10px] uppercase"
+                          >
                             {job.status}
-                          </span>
+                          </Badge>
                         </button>
                       )}
                       {isEditing ? null : (
@@ -399,9 +407,7 @@ export default function ContentsPanel({
                               title="Delete survey"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (window.confirm(`Delete survey "${job.title}"?`)) {
-                                  void onDeleteJob(job.id);
-                                }
+                                setDeleteJobId(job.id);
                               }}
                             >
                               <Trash2 className="size-3" />
@@ -469,6 +475,25 @@ export default function ContentsPanel({
         </section>
         ) : null}
       </div>
+
+      <ConfirmDialog
+        open={deleteJobId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteJobId(null);
+        }}
+        title="Delete this survey?"
+        description={
+          deletingJob
+            ? `“${deletingJob.title}” and its runs are removed from this project. This cannot be undone.`
+            : "This survey and its runs are removed. This cannot be undone."
+        }
+        confirmText="Delete"
+        destructive
+        onConfirm={() => {
+          if (deleteJobId && onDeleteJob) void onDeleteJob(deleteJobId);
+          setDeleteJobId(null);
+        }}
+      />
     </div>
   );
 }
