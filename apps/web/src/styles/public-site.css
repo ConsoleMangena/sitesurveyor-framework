@@ -94,8 +94,8 @@
   .public-sign-in-link:hover { color: var(--foreground); }
 
   .public-site-nav-link[aria-current="page"] {
-    background: color-mix(in srgb, var(--primary) 8%, transparent);
-    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 12%, var(--background));
+    color: var(--foreground);
     font-weight: 600;
   }
 
@@ -154,8 +154,8 @@
   .public-nav-more-link:hover { background: var(--accent); color: var(--foreground); }
 
   .public-nav-more-link[aria-current="page"] {
-    background: color-mix(in srgb, var(--primary) 8%, transparent);
-    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 12%, var(--background));
+    color: var(--foreground);
     font-weight: 600;
   }
 
@@ -178,6 +178,14 @@
   }
 
   .public-header-cta:hover { background: var(--brand-hover); }
+
+  /* Purple-on-purple missed 4.5:1 in both themes. Keep the semantic purple
+     ground and border, but use the high-contrast foreground for the label. */
+  .web3-mainnet-badge {
+    background: color-mix(in srgb, var(--accent-purple) 12%, var(--web3-bg-2));
+    color: var(--foreground);
+    border: 1px solid color-mix(in srgb, var(--accent-purple) 25%, transparent);
+  }
 
   .public-home-container { width: min(100% - 3rem, 76rem); margin: 0 auto; }
   .public-home-hero { padding: 5.5rem 0 3.5rem; }

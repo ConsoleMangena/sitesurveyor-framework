@@ -37,8 +37,8 @@
     "@scure/base": "^2.4.0",
     "@scure/bip39": "^2.4.0",
     "@solana/wallet-adapter-base": "0.9.28",
+    "@solana/wallet-adapter-phantom": "0.9.30",
     "@solana/wallet-adapter-react": "0.15.40",
-    "@solana/wallet-adapter-wallets": "0.19.40",
     "@solana/web3.js": "^1.99.0",
     "@supabase/supabase-js": "^2.104.1",
     "@tabler/icons-react": "^3.50.0",
@@ -69,8 +69,8 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",
     "tweetnacl": "^1.0.3",
-    "uuid": "^8.3.2",
-    "zod": "^3.24.1",
+    "uuid": "^11.1.1",
+    "zod": "^4.6.7",
     "zustand": "^5.0.14"
   },
   "devDependencies": {

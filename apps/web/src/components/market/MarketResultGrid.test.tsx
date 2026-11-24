@@ -82,6 +82,17 @@ describe("MarketResultGrid", () => {
     expect(job.getAttribute("data-highlighted")).toBe("true");
   });
 
+  it("keeps one result action instead of repeating Open and Open map controls", () => {
+    render(<MarketResultGrid items={[items[0]]} highlighted={null} onSelect={() => {}} />);
+
+    const card = screen.getByTestId(`market-card-${items[0].id}`);
+    expect(card.querySelectorAll("button, a")).toHaveLength(0);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByRole("button")).toHaveTextContent("View details");
+    expect(screen.queryByText(/open map/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^open$/i)).not.toBeInTheDocument();
+  });
+
   it("passes the selected item to onSelect", async () => {
     const onSelect = vi.fn();
     render(<MarketResultGrid items={items} highlighted={null} onSelect={onSelect} />);

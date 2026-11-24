@@ -360,10 +360,10 @@ def set_target_site(
     TARGET_LON = float(lon)
     HALF_DEG = float(half_deg)
 
-    if client:
-        CLIENT = client
-    if address:
-        CLIENT_ADDRESS = address
+    # Each call describes a complete run. Omitted or empty identity must restore the
+    # neutral defaults, never retain the previous sequential survey's client metadata.
+    CLIENT = (client or "").strip() or DEFAULT_CLIENT
+    CLIENT_ADDRESS = (address or "").strip() or DEFAULT_CLIENT_ADDRESS
 
     # Automatic UTM Zone calculation:
     # 6-degree longitudinal zones, 326xx for North, 327xx for South
@@ -415,8 +415,8 @@ def set_target_site(
 def clear_target_site() -> None:
     """Return the live AOI and client identity to the neutral defaults.
 
-    ``set_target_site`` only overwrites CLIENT when handed a truthy name, so a finished
-    survey's client sticks to the module until something replaces it. Wiping the processed
+    ``set_target_site`` restores neutral identity defaults when client or address is
+    omitted, so sequential surveys cannot retain another client's metadata. Wiping the
     data has to replace it, or the next report would stamp this client's name on an
     instance that now holds no data about them at all.
     """

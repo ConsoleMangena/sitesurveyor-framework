@@ -15,8 +15,12 @@ export interface SolanaMarketFeed {
 
 const POLL_MS = 30_000;
 
-/** Polls the live Solana market snapshot; pauses while the tab is hidden. */
-export function useSolanaMarketFeed(): SolanaMarketFeed {
+/** Polls the live Solana market snapshot; pauses while disabled or the tab is hidden. */
+export function useSolanaMarketFeed({
+  enabled = true,
+}: {
+  enabled?: boolean;
+} = {}): SolanaMarketFeed {
   const [snapshot, setSnapshot] = useState<SolanaMarketSnapshot>(
     EMPTY_MARKET_SNAPSHOT,
   );
@@ -27,6 +31,7 @@ export function useSolanaMarketFeed(): SolanaMarketFeed {
   const refresh = useCallback(() => setTick((value) => value + 1), []);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
 
     const load = async () => {
@@ -54,7 +59,7 @@ export function useSolanaMarketFeed(): SolanaMarketFeed {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [tick]);
+  }, [tick, enabled]);
 
   return { snapshot, loading, error, refresh };
 }

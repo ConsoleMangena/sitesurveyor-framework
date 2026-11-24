@@ -30,6 +30,8 @@ describe("workspace account access helpers", () => {
   it("falls back to dashboard for views outside the account type", () => {
     expect(getAccessibleView("personal", "dispatch")).toBe("dashboard");
     expect(getAccessibleView("business", "contacts")).toBe("dashboard");
+    expect(getAccessibleView("business", "invoices")).toBe("dashboard");
+    expect(getAccessibleView("business", "billing")).toBe("billing");
   });
 
   it("exposes platform admin views only when isPlatformAdmin is true", () => {

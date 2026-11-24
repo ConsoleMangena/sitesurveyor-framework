@@ -185,7 +185,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
           marker.bindTooltip(
             `<div style="font-family: inherit; font-size: 12px; line-height: 1.35; padding: 2px;">
               <div style="font-weight: 650; color: var(--foreground);">${name}</div>
-              <div style="font-size: 11px; color: var(--muted-foreground); text-transform: capitalize; margin-top: 2px;">
+              <div style="font-size: var(--web3-text-micro, 0.6875rem); color: var(--muted-foreground); text-transform: capitalize; margin-top: 2px;">
                 ${dot.kind}${location ? ` · ${location}` : ""}
               </div>
             </div>`,
@@ -503,7 +503,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
                             aria-pressed={!hidden}
                             aria-label={`${hidden ? "Show" : "Hide"} ${kind} pins`}
                             onClick={() => toggleKind(kind)}
-                            className={`-my-1 flex min-h-8 items-center gap-1.5 py-1 text-micro font-medium transition-opacity ${
+                            className={`flex min-h-8 min-w-6 items-center gap-1.5 py-1 text-micro font-medium transition-opacity ${
                               hidden
                                 ? "opacity-40 line-through"
                                 : "text-foreground"
@@ -534,7 +534,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
                   onClick={() => zoomBy(1)}
                   title="Zoom in"
                   aria-label="Zoom in"
-                  className="flex size-10 items-center justify-center text-foreground transition-colors hover:bg-muted"
+                  className="flex size-10 items-center justify-center text-foreground transition-colors hover:bg-muted max-sm:size-11"
                 >
                   <Plus className="size-4" aria-hidden="true" />
                 </button>
@@ -544,7 +544,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
                   onClick={() => zoomBy(-1)}
                   title="Zoom out"
                   aria-label="Zoom out"
-                  className="flex size-10 items-center justify-center text-foreground transition-colors hover:bg-muted"
+                  className="flex size-10 items-center justify-center text-foreground transition-colors hover:bg-muted max-sm:size-11"
                 >
                   <Minus className="size-4" aria-hidden="true" />
                 </button>
@@ -559,10 +559,10 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
                   setOpenCluster(null);
                   fitToDots();
                 }}
-                className="flex items-center gap-1.5 rounded-full border border-border/80 bg-background/92 px-3.5 py-2 text-xs font-semibold text-foreground shadow-sm backdrop-blur-md transition-all hover:bg-background hover:shadow"
+                className="flex min-h-6 min-w-6 items-center gap-1.5 rounded-full border border-border/80 bg-background/92 px-3.5 py-2 text-xs font-semibold text-foreground shadow-sm backdrop-blur-md transition-all hover:bg-background hover:shadow"
                 title="Fit map to the pins"
               >
-                <RotateCcw className="size-3 text-muted-foreground" />
+                <RotateCcw className="size-3 text-muted-foreground" aria-hidden="true" />
                 Fit pins
               </button>
             </div>
@@ -587,7 +587,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
                       type="button"
                       onClick={() => setOpenCluster(null)}
                       aria-label="Close pin list"
-                      className="flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      className="flex size-6 items-center justify-center rounded text-muted-foreground coarse:size-11 transition-colors hover:bg-muted hover:text-foreground"
                     >
                       <X className="size-3.5" aria-hidden="true" />
                     </button>
@@ -607,7 +607,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
                               onSelectRef.current(dot);
                               setOpenCluster(null);
                             }}
-                            className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-muted/60 ${
+                            className={`flex min-h-8 w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-muted/60 ${
                               matched ? "" : "opacity-45"
                             }`}
                           >

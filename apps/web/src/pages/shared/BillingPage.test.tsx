@@ -164,6 +164,30 @@ beforeEach(() => {
 });
 
 describe("BillingPage payment rails", () => {
+  it("explains invoice failures, disables payment rails, and retries without showing a successful empty state", async () => {
+    vi.mocked(listInvoices).mockReset().mockRejectedValueOnce(new Error("Invoice service unavailable"));
+    renderBilling();
+
+    expect(await screen.findByRole("heading", { name: "Unable to load invoices" })).toBeInTheDocument();
+    expect(screen.getByText("Billing totals are incomplete")).toBeInTheDocument();
+    expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: /make a payment/i });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    await userEvent.click(trigger);
+
+    expect(screen.getByRole("heading", { name: "Invoices could not be loaded" })).toBeInTheDocument();
+    expect(screen.getByText("Payment options are temporarily unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Payment rail")).not.toBeInTheDocument();
+    expect(screen.queryByText("No open invoices found.")).not.toBeInTheDocument();
+
+    vi.mocked(listInvoices).mockReset().mockResolvedValue([invoice]);
+    const retryButtons = screen.getAllByRole("button", { name: "Retry invoices" });
+    await userEvent.click(retryButtons[retryButtons.length - 1]);
+    await waitFor(() => expect(listInvoices).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Payment rail")).toBeInTheDocument();
+    expect(screen.queryByText("Payment options are temporarily unavailable")).not.toBeInTheDocument();
+  }, 15000);
+
   it("shows crypto wallets and the prepaid balance as separate rails", async () => {
     renderBilling();
 

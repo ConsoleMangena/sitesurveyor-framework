@@ -434,7 +434,7 @@ export default function PublicTransportPage() {
         ) : undefined}
       />
 
-      <main>
+      <main id="public-main-content" tabIndex={-1}>
         <section className="mx-auto grid w-full max-w-7xl gap-8 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-start lg:gap-12 lg:py-16">
           <div className="max-w-xl">
             <span className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/5 px-3 py-1 text-micro font-semibold uppercase tracking-[0.14em] text-primary">

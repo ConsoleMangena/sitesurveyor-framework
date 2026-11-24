@@ -1,4 +1,5 @@
 import { Clock, X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useAuthStore } from "../lib/auth/auth-store";
 import { Alert } from "./ui/alert";
 
@@ -19,12 +20,12 @@ export default function SessionExpiredBanner() {
           <Clock size={14} />
         </span>
         <span className="font-medium">Session expired</span>
-        <a
-          href="/login"
+        <Link
+          to="/login"
           className="underline underline-offset-4 hover:text-foreground"
         >
           Sign in again
-        </a>
+        </Link>
         <button
           type="button"
           onClick={dismiss}

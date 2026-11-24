@@ -16,7 +16,8 @@ export default function OfflineStatusBanner() {
           icon={<WifiOff size={16} />}
           title="Working offline"
         >
-          Cached pages and local changes remain available.
+          Cached app pages may remain available. Workspace reads and writes,
+          sign-in, and other network operations require a connection.
         </ErrorNotice>
       </div>
     </div>

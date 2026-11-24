@@ -5434,6 +5434,14 @@ export type Database = {
         Args: { workspace_name: string; workspace_slug?: string }
         Returns: string
       }
+      create_invoice_with_items: {
+        Args: { p_workspace_id: string; p_invoice: Json; p_items?: Json }
+        Returns: Json
+      }
+      delete_job_transaction: {
+        Args: { p_workspace_id: string; p_job_id: string; p_job_title?: string | null }
+        Returns: undefined
+      }
       delete_survey_run: {
         Args: { p_run_id: string }
         Returns: { storage_path: string }[]
@@ -5447,7 +5455,7 @@ export type Database = {
         Returns: { storage_path: string }[]
       }
       fail_survey_run: {
-        Args: { p_error: string; p_run_id: string }
+        Args: { p_error: string; p_run_id: string; p_worker_id: string }
         Returns: undefined
       }
       fulfil_workspace_package_purchase: {
@@ -5525,9 +5533,18 @@ export type Database = {
         Args: { p_item_id: string; p_kind: string }
         Returns: string
       }
+      market_create_order: {
+        Args: {
+          p_listing_id: string
+          p_buyer_workspace_id: string
+          p_currency: string
+          p_payer_wallet_address: string
+        }
+        Returns: Database["public"]["Tables"]["marketplace_orders"]["Row"][]
+      }
       market_listing_payout: {
         Args: { p_listing_id: string }
-        Returns: { wallet_address: string | null; workspace_id: string }[]
+        Returns: { wallet_address: string | null }[]
       }
       market_order_attach_signature: {
         Args: { p_order_id: string; p_signature: string }
@@ -5598,6 +5615,7 @@ export type Database = {
           p_result: Json
           p_run_id: string
           p_targets: Json
+          p_worker_id: string
         }
         Returns: undefined
       }
@@ -5841,12 +5859,17 @@ export type Database = {
         Args: { p_address: string; p_workspace_id: string }
         Returns: undefined
       }
+      replace_invoice_items: {
+        Args: { p_workspace_id: string; p_invoice_id: string; p_items: Json }
+        Returns: Json
+      }
       update_survey_run_progress: {
         Args: {
           p_progress: number
           p_run_id: string
           p_stage: string
           p_status?: string
+          p_worker_id: string
         }
         Returns: undefined
       }

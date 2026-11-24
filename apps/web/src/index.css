@@ -8,6 +8,8 @@
 @import './styles/public-editorial.css';
 @import './styles/survey-workbench.css';
 
+@custom-variant coarse (@media (pointer: coarse));
+
 /* ─────────────────────────────────────────────────────────────
    SiteSurveyor — shadcn-admin design tokens (ported)
    Light (default) + dark (`.dark`, `[data-theme="dark"]`)
@@ -108,6 +110,8 @@
   --radius: 0.625rem;
   --panel-pad: 16px;
   --panel-pad-lg: 20px;
+  --control-target-min: 24px;
+  --control-target-touch: 44px;
   --table-head-bg: var(--surface-muted);
   --table-row-hover-bg: var(--surface-muted);
 
@@ -236,10 +240,58 @@ body {
 }
 
 @media (max-width: 767px) {
-  input,
-  select,
-  textarea {
-    font-size: 16px !important;
+  html {
+    font-size: 1rem;
+  }
+
+  body {
+    font-size: 1rem;
+  }
+
+  /* Raise dense functional metadata without changing the desktop type ramp. */
+  :root {
+    font-size: 1rem;
+    --text-micro: 0.75rem;
+    --web3-text-micro: 0.75rem;
+  }
+}
+
+/* The WCAG floor applies to mouse and keyboard too; touch gets a larger box.
+   Inline text links are deliberately not blanket-targeted. */
+:where(button, [role="button"], input, select, textarea) {
+  min-width: var(--control-target-min);
+  min-height: var(--control-target-min);
+}
+
+@media (pointer: coarse) {
+  :where(button, [role="button"], input, select, textarea, .auth-escape,
+    .public-site-tool, .public-site-nav-link, .public-sign-in-link,
+    .public-nav-more-link, .public-header-cta, .public-home-primary,
+    .public-home-secondary, .public-feature a, .public-site-footer-group a,
+    label:has(input[type="checkbox"], input[type="radio"])) {
+    min-width: var(--control-target-touch);
+    min-height: var(--control-target-touch);
+  }
+}
+
+@media (max-width: 767px) {
+  :where(.text-xs) {
+    font-size: 0.875rem;
+  }
+
+  :where(.text-micro) {
+    font-size: 0.75rem;
+  }
+
+  .auth-rule,
+  .auth-choice-sub {
+    font-size: 0.75rem;
+  }
+
+  :where(.auth-rule, .auth-note-fine, .public-product-note,
+    .public-site-footer-brand > span, .public-site-footer-group a,
+    .public-site-footer-bottom) {
+    font-size: 0.75rem;
   }
 }
 
@@ -411,6 +463,7 @@ button:not(:disabled),
 
 button:focus-visible,
 a:focus-visible,
+input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: none;

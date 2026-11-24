@@ -55,7 +55,7 @@ export default function AuthShell({
         <section className="auth-side">
           <header className="auth-side-bar">
             {!isDesktopShell() && (
-              <Link to="/market" className="auth-escape">
+              <Link to="/market" className="auth-escape" aria-label="Surveyor's Market">
                 <Store className="size-4" aria-hidden="true" />
                 <span className="auth-escape-full">Surveyor's Market</span>
                 <span className="auth-escape-short">Market</span>

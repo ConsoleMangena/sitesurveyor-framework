@@ -12,10 +12,12 @@ interface PublicHeaderProps {
   actions?: ReactNode;
   /** Signed-in account menu supplied by pages that have one. */
   account?: ReactNode;
+  /** Set false when the page shell owns an equivalent skip link. */
+  showSkipLink?: boolean;
 }
 
 /** Public navigation with accessible mobile disclosure and a clear assistant entry point. */
-export function PublicHeader({ section, actions, account }: PublicHeaderProps) {
+export function PublicHeader({ section, actions, account, showSkipLink = true }: PublicHeaderProps) {
   const user = useAuthStore((state) => state.user);
   const { openAssistant } = useAssistant();
   const [navigationOpen, setNavigationOpen] = useState(false);
@@ -33,7 +35,16 @@ export function PublicHeader({ section, actions, account }: PublicHeaderProps) {
   }, [navigationOpen]);
 
   return (
-    <header className="public-site-header" data-account={user && account ? "true" : undefined}>
+    <>
+      {showSkipLink ? (
+        <a
+          href="#public-main-content"
+          className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow focus:ring-2 focus:ring-ring"
+        >
+          Skip to main content
+        </a>
+      ) : null}
+      <header className="public-site-header" data-account={user && account ? "true" : undefined}>
       <div className="public-site-header-inner">
         <div className="public-site-header-left">
           <Link to="/" aria-label="SiteSurveyor home" className="web3-brand">
@@ -75,5 +86,6 @@ export function PublicHeader({ section, actions, account }: PublicHeaderProps) {
         </button>
       </div>
     </header>
+    </>
   );
 }

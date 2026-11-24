@@ -191,7 +191,7 @@ describe("Web3MarketTerminal", () => {
     );
 
     expect(screen.getByText("Web3 Market Terminal")).toBeInTheDocument();
-    expect(screen.getByText("Solana Mainnet")).toBeInTheDocument();
+    expect(screen.getByText("Solana Mainnet")).toHaveClass("web3-mainnet-badge");
     expect(screen.getByRole("tab", { name: /SOL/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /USDC/i })).toBeInTheDocument();
     expect(screen.getByText("Solana On-Chain Telemetry")).toBeInTheDocument();
@@ -225,7 +225,10 @@ describe("Web3MarketTerminal", () => {
     );
 
     const toggleBtn = screen.getByRole("button", { name: /Collapse Chart/i });
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(toggleBtn.getAttribute("aria-controls")!)).toBeInTheDocument();
     fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
 
     expect(screen.getByText("Show Technical Candlestick Chart →")).toBeInTheDocument();
 

@@ -8,11 +8,12 @@ export interface OfflineSyncStatus {
 }
 
 export const offlineSyncStatus$ = new BehaviorSubject<OfflineSyncStatus>({
-  status: "synced",
+  status: "idle",
 });
 
+/** Workspace repositories currently query Supabase directly; no sync is started. */
 export function startWorkspaceSync(..._args: unknown[]): void {
-  offlineSyncStatus$.next({ status: "synced" });
+  offlineSyncStatus$.next({ status: "idle" });
 }
 
 export function stopAllSync(): void {
