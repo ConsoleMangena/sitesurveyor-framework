@@ -61,7 +61,6 @@ vi.mock("../../components/market/marketFeed.ts", async (importOriginal) => {
   return {
     ...actual,
     fetchMarketData: mocks.fetchMarketData,
-    useSampleMarketItemKeys: () => new Set<string>(),
   };
 });
 vi.mock("../../components/market/PublicMarketGlobe.tsx", () => ({

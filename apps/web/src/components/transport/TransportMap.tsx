@@ -785,7 +785,7 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
 
                 {tierCounts.length === 0 ? (
                   <p className="border-t border-border/60 pt-2 text-micro font-medium text-muted-foreground">
-                    No vehicles match the current filters
+                    No vehicles published on this route yet
                   </p>
                 ) : null}
               </div>

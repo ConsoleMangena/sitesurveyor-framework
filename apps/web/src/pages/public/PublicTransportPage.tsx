@@ -62,7 +62,6 @@ import {
   calculateRoadDistanceKm,
   estimateDriveDurationMinutes,
   formatDriveDuration,
-  generateFleetForCoordinates,
   isUpcomingTrip,
   loadSavedBookings,
   removeBookingFromStorage,
@@ -194,7 +193,9 @@ export default function PublicTransportPage() {
 
   const durationMinutes = useMemo(() => estimateDriveDurationMinutes(distanceKm), [distanceKm]);
 
-  const baseFleet = useMemo(() => generateFleetForCoordinates(pickup, "all"), [pickup]);
+  // No generated sample fleet: only real, operator-published vehicles are
+  // listed, so the board starts empty until operators register transport.
+  const baseFleet = useMemo<HireVehicle[]>(() => [], []);
 
   const tierCounts = useMemo(() => {
     const counts: Record<string, number> = { all: baseFleet.length };
@@ -482,21 +483,26 @@ export default function PublicTransportPage() {
             </div>
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={handleBookNearest} className="web3-btn web3-btn-primary gap-1.5">
+              <button
+                type="button"
+                onClick={handleBookNearest}
+                disabled={baseFleet.length === 0}
+                className="web3-btn web3-btn-primary gap-1.5"
+              >
                 Book nearest vehicle
                 <IconTruck className="size-4" aria-hidden="true" />
               </button>
               <button type="button" onClick={scrollToFleet} className="web3-btn gap-1.5">
-                Browse the sample fleet
+                Browse available vehicles
                 <IconChevronDown className="size-4" aria-hidden="true" />
               </button>
               <span className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-                {baseFleet.length} sample vehicles nearby
+                <span className={`size-1.5 rounded-full ${baseFleet.length > 0 ? "bg-success" : "bg-muted-foreground/50"}`} aria-hidden="true" />
+                {baseFleet.length} {baseFleet.length === 1 ? "vehicle" : "vehicles"} nearby
               </span>
             </div>
             <p className="mt-3 text-micro font-medium text-muted-foreground">
-              Illustrative only, not live availability.
+              Only operator-published vehicles are listed — no demo fleet.
             </p>
           </div>
 
@@ -915,7 +921,7 @@ export default function PublicTransportPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground" aria-live="polite">
                 {filteredFleet.length === 0
-                  ? "No vehicles match your filters."
+                  ? "No vehicles published yet — operators can register transport from their workspace Marketplace."
                   : `Showing ${filteredFleet.length} of ${baseFleet.length} vehicles for ${distanceKm.toLocaleString()} km`}
               </p>
               {activeFilters.length > 0 ? (
@@ -943,13 +949,17 @@ export default function PublicTransportPage() {
                 {filteredFleet.length === 0 ? (
                   <div className="flex flex-col items-center rounded-2xl border border-dashed border-border px-6 py-14 text-center">
                     <IconTruck className="size-8 text-muted-foreground/60" aria-hidden="true" />
-                    <h3 className="mt-4 text-base font-semibold text-foreground">No vehicles in this section</h3>
+                    <h3 className="mt-4 text-base font-semibold text-foreground">No vehicles available</h3>
                     <p className="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
-                      Try another class, widen the capacity filters, or reset to see the whole fleet.
+                      {baseFleet.length === 0
+                        ? "No transport operators have published vehicles on this route yet. Set your pickup and destination, then check back — or ask an operator to list their fleet from the workspace Marketplace."
+                        : "No vehicles match the current filters — try another class or reset to see the whole fleet."}
                     </p>
-                    <Button type="button" variant="outline" className="mt-5 min-h-11" onClick={resetFilters}>
-                      Reset filters
-                    </Button>
+                    {baseFleet.length > 0 ? (
+                      <Button type="button" variant="outline" className="mt-5 min-h-11" onClick={resetFilters}>
+                        Reset filters
+                      </Button>
+                    ) : null}
                   </div>
                 ) : (
                   <div
