@@ -6,7 +6,6 @@ import {
   Bookmark,
   ChevronDown,
   Globe2,
-  Info,
   LayoutGrid,
   List,
   LocateFixed,
@@ -58,7 +57,6 @@ const PublicMarketGlobe = lazy(
 import {
   fetchMarketData,
   classifyFailure,
-  useSampleMarketItemKeys,
 } from "../../components/market/marketFeed.ts";
 import type {
   EventRow,
@@ -230,20 +228,6 @@ export default function PublicMarketPage() {
         { name: "Market", path: "/market" },
       ]),
   });
-  // Demo rows seeded by the sample workspace look exactly like real supply;
-  // they are badged here so a visitor never waits on a demo seller.
-  const sampleKeys = useSampleMarketItemKeys();
-  const markSample = useCallback(
-    (items: RailItem[]) =>
-      sampleKeys.size === 0
-        ? items
-        : items.map((item) =>
-            sampleKeys.has(`${item.kind}:${item.id}`)
-              ? { ...item, isSample: true }
-              : item,
-          ),
-    [sampleKeys],
-  );
   const [data, setData] = useState<MarketData | null>(null);
   const [failure, setFailure] = useState<LoadFailure | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -602,13 +586,13 @@ export default function PublicMarketPage() {
   const groupedItems = useMemo(() => {
     if (scope !== "all") return [];
     return [
-      { scope: "listing" as const, title: "Equipment", description: "Instruments and accessories for sale or hire.", items: markSample(sortedListings.map((row) => toItem("listing", row))).slice(0, 6) },
-      { scope: "professional" as const, title: "Professionals", description: "Independent expertise for field and office work.", items: markSample(sortedProfessionals.map((row) => toItem("professional", row))).slice(0, 6) },
-      { scope: "firm" as const, title: "Survey firms", description: "Companies and the services they provide.", items: markSample(sortedFirms.map((row) => toItem("firm", row))).slice(0, 6) },
-      { scope: "job" as const, title: "Open jobs", description: "Roles and contracts from surveying teams.", items: markSample(sortedJobs.map((row) => toItem("job", row))).slice(0, 6) },
-      { scope: "event" as const, title: "Training & events", description: "Courses and professional development, soonest first.", items: markSample(sortedEvents.map((row) => toItem("event", row))).slice(0, 6) },
+      { scope: "listing" as const, title: "Equipment", description: "Instruments and accessories for sale or hire.", items: sortedListings.map((row) => toItem("listing", row)).slice(0, 6) },
+      { scope: "professional" as const, title: "Professionals", description: "Independent expertise for field and office work.", items: sortedProfessionals.map((row) => toItem("professional", row)).slice(0, 6) },
+      { scope: "firm" as const, title: "Survey firms", description: "Companies and the services they provide.", items: sortedFirms.map((row) => toItem("firm", row)).slice(0, 6) },
+      { scope: "job" as const, title: "Open jobs", description: "Roles and contracts from surveying teams.", items: sortedJobs.map((row) => toItem("job", row)).slice(0, 6) },
+      { scope: "event" as const, title: "Training & events", description: "Courses and professional development, soonest first.", items: sortedEvents.map((row) => toItem("event", row)).slice(0, 6) },
     ].filter((group) => group.items.length > 0);
-  }, [scope, sortedListings, sortedProfessionals, sortedFirms, sortedJobs, sortedEvents, markSample]);
+  }, [scope, sortedListings, sortedProfessionals, sortedFirms, sortedJobs, sortedEvents]);
 
   const flatItems: RailItem[] = useMemo(() => {
     if (!data) return [];
@@ -627,13 +611,9 @@ export default function PublicMarketPage() {
     // Re-sort chronologically only for "newest"; price sorts keep the stable
     // per-kind group order (cross-kind price comparators are meaningless).
     return sort === "newest"
-      ? markSample(merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)))
-      : markSample(merged);
-  }, [data, scope, sort, sortedListings, sortedProfessionals, sortedJobs, sortedFirms, sortedEvents, markSample]);
-
-  const sampleInView = scope === "all"
-    ? groupedItems.flatMap((group) => group.items).filter((item) => item.isSample).length
-    : flatItems.filter((item) => item.isSample).length;
+      ? merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      : merged;
+  }, [data, scope, sort, sortedListings, sortedProfessionals, sortedJobs, sortedFirms, sortedEvents]);
 
   // Distance range: a `kind:id` lookup for chips and a band grouping for the
   // "grouped by how near it is" flat view. Both are empty without a GPS fix.
@@ -1423,13 +1403,6 @@ export default function PublicMarketPage() {
                   />
                 ) : null}
 
-                {sampleInView > 0 ? (
-                  <div role="note" className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3.5 py-2.5 text-xs leading-5 text-warning">
-                    <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                    <span>{sampleInView === 1 ? "1 item here is sample content" : `${sampleInView} items here are sample content`} published by a demo workspace to show how the market works. It cannot accept requests or orders.</span>
-                  </div>
-                ) : null}
-
                 {failed ? (
                   <LoadErrorPanel failure={failure} onRetry={retry} />
                 ) : loading ? (
@@ -1734,9 +1707,6 @@ export default function PublicMarketPage() {
         event={selectedEvent}
         onClose={handleDialogClose}
         allowRequest
-        isSample={
-          selectedDot ? sampleKeys.has(`${selectedDot.kind}:${selectedDot.id}`) : false
-        }
         onOpenInApp={
           user
             ? (view, id) => {

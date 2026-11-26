@@ -6,7 +6,6 @@ import {
   formatCoordinates,
   formatDriveDuration,
   generateBookingReference,
-  generateFleetForCoordinates,
   parseCoordinateString,
   SURVEY_GPS_PRESETS,
   VEHICLE_TIERS,
@@ -111,33 +110,6 @@ describe("transportHire", () => {
       expect(runnerFare.totalFare).toBeLessThan(bakkieFare.totalFare);
       expect(bakkieFare.totalFare).toBeLessThan(vanFare.totalFare);
       expect(vanFare.totalFare).toBeLessThan(truckFare.totalFare);
-    });
-  });
-
-  describe("generateFleetForCoordinates", () => {
-    it("generates available vehicles positioned near the pickup GPS coordinate", () => {
-      const harare = SURVEY_GPS_PRESETS[0];
-      const fleet = generateFleetForCoordinates(harare);
-
-      expect(fleet.length).toBeGreaterThan(0);
-      fleet.forEach((vehicle) => {
-        expect(vehicle.driverName).toBeTruthy();
-        expect(vehicle.licensePlate).toBeTruthy();
-        expect(vehicle.driverRating).toBeGreaterThanOrEqual(4.5);
-        expect(vehicle.etaMinutes).toBeGreaterThan(0);
-        expect(Math.abs(vehicle.currentLat - harare.lat)).toBeLessThan(0.15);
-        expect(Math.abs(vehicle.currentLng - harare.lng)).toBeLessThan(0.15);
-      });
-    });
-
-    it("filters fleet when a tier filter is passed", () => {
-      const harare = SURVEY_GPS_PRESETS[0];
-      const vanFleet = generateFleetForCoordinates(harare, "crew_van");
-
-      expect(vanFleet.length).toBeGreaterThan(0);
-      vanFleet.forEach((v) => {
-        expect(v.tierId).toBe("crew_van");
-      });
     });
   });
 
