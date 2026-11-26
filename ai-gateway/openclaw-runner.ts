@@ -79,28 +79,45 @@ export const SITESURVEYOR_AGENT_ID = "sitesurveyor";
  */
 export function execOpenclawAgent(opts: ExecAgentOpts): Promise<AgentRunResult> {
   return new Promise((resolve) => {
-    const cmd = win32
-      ? buildWin32Command(opts)
-      : ["openclaw", ...buildArgs(opts)].join(" ");
+    const args = buildArgs(opts);
+    // Never build a shell string from user input. POSIX spawns the binary with
+    // a plain argv array (no shell). win32 needs cmd.exe for the .cmd shim, so
+    // every argument is quoted and `"` — the only character that can break out
+    // of a double-quoted cmd argument — is neutralised to `'`.
+    const child = win32
+      ? spawn(
+          "cmd.exe",
+          ["/d", "/s", "/c", `openclaw ${args.map(winQuote).join(" ")}`],
+          { env: opts.env, windowsVerbatimArguments: true },
+        )
+      : spawn("openclaw", args, { env: opts.env });
 
     let stdout = "";
     let stderr = "";
-    // On win32 `openclaw` is a `.cmd` shim that requires a shell; spawn passes
-    // a pre-quoted command string so arguments with spaces survive parsing.
-    const child = spawn(cmd, {
-      env: opts.env,
-      shell: win32,
-    });
-
+    let settled = false;
     const killer = setTimeout(() => {
       child.kill();
     }, opts.timeoutMs ?? 600_000);
+    const finish = (result: AgentRunResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killer);
+      resolve(result);
+    };
 
     child.stdout.on("data", (c: Buffer) => (stdout += c.toString()));
     child.stderr.on("data", (c: Buffer) => (stderr += c.toString()));
+    // A spawn failure (binary missing, EACCES) must resolve, not crash the host.
+    child.on("error", (err) => {
+      finish({
+        ok: false,
+        status: "error",
+        final: "",
+        error: { message: `Failed to start openclaw: ${err.message}` },
+      });
+    });
     child.on("close", (code) => {
-      clearTimeout(killer);
-      resolve(parseGatewayEnvelope(stdout, stderr, code));
+      finish(parseGatewayEnvelope(stdout, stderr, code));
     });
   });
 }
@@ -114,15 +131,9 @@ function buildArgs(opts: ExecAgentOpts): string[] {
   return args;
 }
 
-/** Quote an argument for cmd.exe: wrap in double quotes, doubling inner quotes. */
-function q(s: string): string {
-  return `"${String(s).replaceAll('"', '""')}"`;
-}
-
-/** Build a single shell command line for cmd.exe on win32. */
-function buildWin32Command(opts: ExecAgentOpts): string {
-  const args = buildArgs(opts);
-  return `openclaw ${args.map((a) => /[\s"]/.test(a) ? q(a) : a).join(" ")}`;
+/** Quote an argument for a cmd.exe command line without allowing breakout. */
+function winQuote(s: string): string {
+  return `"${String(s).replaceAll('"', "'")}"`;
 }
 
 interface GatewayEnvelope {

@@ -217,7 +217,10 @@ export interface MapExportOptions {
   /** Approximate number of grid divisions per axis on the sheet. Default 7. */
   gridLineCount?: number;
   /** Sheet grid labels: geographic degrees or UTM easting/northing (X/Y). Default "degrees". */
-  coordMode?: "degrees" | "utm";
+  coordMode?: "degrees" | "utm" | "survey";
+  /** The CRS the user entered for this survey (run EPSG like "EPSG:32736", or the
+   *  project datum like "WGS84 / UTM 36S"). Used when coordMode is "survey". */
+  crs?: string | null;
   /** Optical sensor the analysis was computed from, e.g. "Copernicus Sentinel-2". */
   opticalSource?: string;
   /** "view" frames the sheet to the live map's current point of view -- the extent
@@ -436,6 +439,82 @@ export function utmZoneFor(longitude: number): number {
   return Math.min(60, Math.max(1, Math.floor((longitude + 180) / 6) + 1));
 }
 
+export interface ParsedCrs {
+  kind: "utm" | "degrees" | "unsupported";
+  zone?: number;
+  south?: boolean;
+  label: string;
+}
+
+/**
+ * Parse a user-entered coordinate system: an EPSG code ("EPSG:32736") or a datum
+ * label ("WGS84 / UTM 36S", "Arc 1950"). Returns null when nothing is recognised.
+ * Only WGS 84 geographic and UTM zones are projectable on the sheet; anything
+ * else is reported "unsupported" so the caller can fall back honestly.
+ */
+export function parseCrsLabel(input: string | null | undefined): ParsedCrs | null {
+  const text = (input ?? "").trim();
+  if (!text) return null;
+  const epsgMatch = /epsg[: ](\d{4,5})/i.exec(text);
+  if (epsgMatch) {
+    const code = Number(epsgMatch[1]);
+    if (code === 4326) return { kind: "degrees", label: "WGS 84 · EPSG:4326 (geographic)" };
+    if (code >= 32601 && code <= 32660) {
+      const zone = code - 32600;
+      return { kind: "utm", zone, south: false, label: `WGS 84 / UTM zone ${zone}N · EPSG:${code}` };
+    }
+    if (code >= 32701 && code <= 32760) {
+      const zone = code - 32700;
+      return { kind: "utm", zone, south: true, label: `WGS 84 / UTM zone ${zone}S · EPSG:${code}` };
+    }
+    return { kind: "unsupported", label: `EPSG:${code} (sheet grid falls back to WGS 84 / UTM)` };
+  }
+  const utmMatch = /utm\s*(\d{1,2})\s*([ns])/i.exec(text);
+  if (utmMatch) {
+    const zone = Math.min(60, Math.max(1, Number(utmMatch[1])));
+    const south = utmMatch[2].toLowerCase() === "s";
+    const code = south ? 32700 + zone : 32600 + zone;
+    return { kind: "utm", zone, south, label: `WGS 84 / UTM zone ${zone}${south ? "S" : "N"} · EPSG:${code}` };
+  }
+  if (/arc\s*1950/i.test(text)) {
+    return { kind: "degrees", label: "Arc 1950 (geographic graticule, approx.)" };
+  }
+  return null;
+}
+
+export interface SheetCrs {
+  kind: "utm" | "degrees";
+  zone?: number;
+  label: string;
+}
+
+/**
+ * Resolve the sheet's coordinate system: "survey" follows the CRS the user entered
+ * (run EPSG or project datum), "utm" is the auto zone from the sheet centre,
+ * "degrees" is the WGS 84 graticule.
+ */
+export function resolveSheetCrs(
+  coordMode: "degrees" | "utm" | "survey" | undefined,
+  enteredCrs: string | null | undefined,
+  centerLat: number,
+  centerLng: number,
+): SheetCrs {
+  if (coordMode === "degrees") return { kind: "degrees", label: "WGS 84 · geographic (lat/lon)" };
+  if (coordMode === "survey") {
+    const parsed = parseCrsLabel(enteredCrs);
+    if (parsed?.kind === "utm" && parsed.zone) {
+      return { kind: "utm", zone: parsed.zone, label: parsed.label };
+    }
+    if (parsed?.kind === "degrees") return { kind: "degrees", label: parsed.label };
+  }
+  const zone = utmZoneFor(centerLng);
+  return {
+    kind: "utm",
+    zone,
+    label: `WGS 84 / UTM zone ${zone}${centerLat < 0 ? "S" : "N"}`,
+  };
+}
+
 function utmCentralMeridian(zone: number): number {
   return (zone - 1) * 6 - 180 + 3;
 }
@@ -559,10 +638,12 @@ function latForNorthing(
 export function utmGridLines(
   extent: { south: number; west: number; north: number; east: number },
   maxTicks: number,
+  zoneOverride?: number,
 ): UtmGrid {
   const centerLng = (extent.west + extent.east) / 2;
   const centerLat = (extent.south + extent.north) / 2;
-  const zone = utmZoneFor(centerLng);
+  // An explicit zone (from the user's entered CRS) wins over the auto zone.
+  const zone = zoneOverride ?? utmZoneFor(centerLng);
   const corners = [
     forwardUTM(extent.south, extent.west, zone),
     forwardUTM(extent.south, extent.east, zone),
@@ -1406,6 +1487,8 @@ export interface PanelData {
   organization: string;
   surveyor: string;
   coords: string;
+  /** Centre restated in the sheet CRS (UTM easting/northing), when applicable. */
+  centreCrsText?: string;
   coverageText: string;
   gridText: string;
   opticalSource: string;
@@ -1872,6 +1955,7 @@ function drawPanel(
       { label: "WATER TABLE", value: data.waterTableText },
       { label: "FIELD TARGET", value: data.fieldTargetText },
       { label: "CENTRE", value: data.coords },
+      { label: "CENTRE (CRS)", value: data.centreCrsText ?? "" },
       { label: "SHEET COVERAGE", value: data.coverageText },
       { label: "GRID", value: data.gridText },
       { label: "OPTICAL SOURCE", value: data.opticalSource },
@@ -2707,6 +2791,12 @@ function drawMapFurniture(
     // any ground cover, ticks on the frame, labels in paper chips just inside
     // the edge (the page margin is too slim for labels).
     const maxTicks = Math.max(2, Math.min(12, Math.round(options.gridLineCount ?? 7)));
+    const sheetCrs = resolveSheetCrs(
+      options.coordMode,
+      options.crs,
+      (compose.south + compose.north) / 2,
+      (compose.west + compose.east) / 2,
+    );
 
     interface GridPoly {
       axis: "x" | "y";
@@ -2715,7 +2805,7 @@ function drawMapFurniture(
     }
 
     const polys: GridPoly[] = [];
-    if (options.coordMode === "utm") {
+    if (sheetCrs.kind === "utm") {
       const grid = utmGridLines(
         {
           south: compose.south,
@@ -2724,6 +2814,7 @@ function drawMapFurniture(
           east: compose.east,
         },
         maxTicks,
+        sheetCrs.zone,
       );
       for (const line of grid.lines) {
         polys.push({
@@ -3123,12 +3214,25 @@ export async function buildMapSheetPdf(
     month: "short",
     day: "numeric",
   });
+  const sheetCrs = resolveSheetCrs(
+    options.coordMode,
+    options.crs,
+    (compose.south + compose.north) / 2,
+    (compose.west + compose.east) / 2,
+  );
   const gridText =
-    options.coordMode === "utm"
-      ? `WGS 84 / UTM zone ${utmZoneFor((compose.west + compose.east) / 2)}${
-          (compose.north + compose.south) / 2 < 0 ? "S" : "N"
-        } · X=Easting, Y=Northing (m)`
-      : "WGS 84 · geographic (lat/lon)";
+    sheetCrs.kind === "utm"
+      ? `${sheetCrs.label} · X=Easting, Y=Northing (m)`
+      : `${sheetCrs.label} · lat/lon`;
+  // The centre restated in the sheet's own CRS, so the title block reads in the
+  // coordinate system the user entered, not only in degrees.
+  const centreCrsText =
+    sheetCrs.kind === "utm" && sheetCrs.zone && options.target
+      ? (() => {
+          const c = forwardUTM(options.target.latitude, options.target.longitude, sheetCrs.zone);
+          return `E ${Math.round(c.easting).toLocaleString("en-US")} · N ${Math.round(c.northing).toLocaleString("en-US")} m`;
+        })()
+      : undefined;
 
   const domain = domainLabel(options.categoryName);
   const cleanTitle = normalizePdfTitle(
@@ -3148,6 +3252,7 @@ export async function buildMapSheetPdf(
     organization: options.organization?.trim() ?? "",
     surveyor: options.surveyor?.trim() ?? "",
     coords: options.coords || "—",
+    centreCrsText,
     coverageText: `${formatMeters(compose.groundWidthM)} E-W x ${formatMeters(
       compose.groundHeightM,
     )} N-S`,

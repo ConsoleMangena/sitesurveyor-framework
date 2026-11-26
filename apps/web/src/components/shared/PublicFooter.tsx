@@ -12,6 +12,7 @@ const FOOTER_GROUPS = [
   {
     label: "Resources",
     links: [
+      { to: "/academy", label: "Academy" },
       { to: "/journal", label: "Blogs" },
       { to: "/paper", label: "Paper" },
       { to: "/help", label: "Help" },

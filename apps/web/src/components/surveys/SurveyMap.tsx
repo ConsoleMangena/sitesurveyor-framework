@@ -265,6 +265,15 @@ export default function SurveyMap({
           maxNativeZoom={tile.maxNativeZoom ?? 19}
           crossOrigin="anonymous"
         />
+        {tile.labelsUrl ? (
+          <TileLayer
+            url={tile.labelsUrl}
+            attribution=""
+            maxZoom={20}
+            maxNativeZoom={tile.maxNativeZoom ?? 19}
+            crossOrigin="anonymous"
+          />
+        ) : null}
 
         {layers.aoi ? (
           <Rectangle

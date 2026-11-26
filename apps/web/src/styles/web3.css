@@ -1000,6 +1000,43 @@
     }
   }
 
+  /* Pulsing halo under the selected vehicle (SVG circleMarker, so the
+     transform origin must be the shape's own box). */
+  .leaflet-container .transport-pin-pulse {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: transport-pin-pulse 1.6s ease-out infinite;
+    pointer-events: none;
+  }
+
+  @keyframes transport-pin-pulse {
+    0% {
+      transform: scale(0.55);
+      opacity: 0.85;
+    }
+    70% {
+      transform: scale(1.25);
+      opacity: 0.18;
+    }
+    100% {
+      transform: scale(1.45);
+      opacity: 0;
+    }
+  }
+
+  /* GPS accuracy circles: the radius the device vouches for. CSS (not
+     Leaflet's presentation attributes) owns the colors so they follow the
+     theme — class rules beat presentation attributes in the cascade. */
+  .leaflet-container .market-accuracy-circle {
+    stroke: #3b82f6;
+    fill: #3b82f6;
+  }
+
+  .leaflet-container .transport-accuracy-circle {
+    stroke: var(--success);
+    fill: var(--success);
+  }
+
   /* ── Fleet cluster callout (national zoom) ───────────────────── */
 
   .transport-fleet-cluster {
@@ -1009,9 +1046,12 @@
     gap: 8px;
     padding: 5px 12px 5px 5px;
     border-radius: 9999px;
-    background: var(--background);
-    border: 1px solid var(--border);
-    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+    /* Ink bubble matches the market globe clusters, so the callout reads the
+       same over any basemap — light or dark — in either app theme. */
+    background: oklch(0.21 0.03 260 / 0.92);
+    border: 2px solid oklch(1 0 0 / 0.9);
+    color: oklch(0.99 0 0);
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.24);
     cursor: pointer;
     white-space: nowrap;
     transition: transform 0.18s ease, box-shadow 0.18s ease;
@@ -1019,21 +1059,21 @@
 
   .transport-fleet-cluster:hover {
     transform: translateY(-2px);
-    box-shadow: 0 14px 30px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.08);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 0.3);
   }
 
   .transport-fleet-cluster::after {
     content: "";
     position: absolute;
     left: 50%;
-    bottom: -5px;
+    bottom: -6px;
     width: 8px;
     height: 8px;
     transform: translateX(-50%) rotate(45deg);
     border-radius: 1px;
-    background: var(--background);
-    border-right: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    background: oklch(0.21 0.03 260 / 0.92);
+    border-right: 2px solid oklch(1 0 0 / 0.9);
+    border-bottom: 2px solid oklch(1 0 0 / 0.9);
   }
 
   .transport-fleet-cluster-count {
@@ -1060,7 +1100,7 @@
   .transport-fleet-cluster-title {
     font-size: 12px;
     font-weight: 700;
-    color: var(--foreground);
+    color: oklch(0.99 0 0);
   }
 
   .transport-fleet-cluster-title-compact {
@@ -1068,9 +1108,11 @@
   }
 
   .transport-fleet-cluster-meta {
+    font-family: var(--mono);
     font-size: 9px;
     font-weight: 600;
-    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+    color: oklch(1 0 0 / 0.65);
   }
 
   @media (max-width: 640px) {

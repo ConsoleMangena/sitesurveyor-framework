@@ -249,7 +249,7 @@ export function dmsText(latitude: number, longitude: number): string {
   return `${coordWithHemisphere(latitude, "lat")}, ${coordWithHemisphere(longitude, "lon")}`;
 }
 
-export type BasemapId = "satellite" | "sentinel" | "street";
+export type BasemapId = "satellite" | "sentinel" | "street" | "dark";
 
 export interface Basemap {
   id: BasemapId;
@@ -258,6 +258,8 @@ export interface Basemap {
   attribution: string;
   maxZoom: number;
   maxNativeZoom?: number;
+  /** Optional quiet label overlay drawn above the base (Esri canvas reference). */
+  labelsUrl?: string | null;
   /** The swatch the Contents panel shows beside the name. */
   swatch: string;
 }
@@ -271,6 +273,23 @@ export interface Basemap {
  * covered the survey. The drape now claims an explicit index above the tiles.
  */
 export const DRAPE_Z_INDEX = 200;
+
+/**
+ * The CARTO basemap key, read from the gitignored `.env` (`VITE_CARTO_API_KEY`).
+ * CARTO raster keys are client-side by design — they ship in the bundle either
+ * way — but keeping the value in env keeps it out of source control and makes
+ * rotation a one-line change. Unset simply loads tiles without a key.
+ */
+export function cartoApiKey(): string {
+  return (import.meta.env.VITE_CARTO_API_KEY as string | undefined) ?? "";
+}
+
+/** CARTO raster tile URL with the key appended when one is configured. */
+export function cartoTileUrl(path: string): string {
+  const key = cartoApiKey();
+  const base = `https://{s}.basemaps.cartocdn.com/${path}/{z}/{x}/{y}{r}.png`;
+  return key ? `${base}?key=${key}` : base;
+}
 
 export const BASEMAPS: Basemap[] = [
   {
@@ -293,12 +312,33 @@ export const BASEMAPS: Basemap[] = [
   },
   {
     id: "street",
-    label: "Street map",
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution: "© OpenStreetMap contributors",
+    label: cartoApiKey() ? "Street map (CARTO Voyager)" : "Street map (Esri)",
+    url: cartoApiKey()
+      ? cartoTileUrl("rastertiles/voyager")
+      : "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    attribution: cartoApiKey()
+      ? "© OpenStreetMap contributors © CARTO"
+      : 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
     maxZoom: 20,
     maxNativeZoom: 19,
-    swatch: "linear-gradient(135deg,#2c3b52,#4a5c76)",
+    swatch: "linear-gradient(135deg,#c8bfa8,#8f9bb0)",
+  },
+  {
+    id: "dark",
+    label: cartoApiKey() ? "Dark canvas (CARTO)" : "Dark canvas (Esri)",
+    // Note the Esri tile order {z}/{y}/{x} — not Leaflet's usual {z}/{x}/{y}.
+    url: cartoApiKey()
+      ? cartoTileUrl("dark_all")
+      : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    labelsUrl: cartoApiKey()
+      ? null
+      : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    attribution: cartoApiKey()
+      ? "© OpenStreetMap contributors © CARTO"
+      : 'Tiles &copy; <a href="https://www.esri.com/">Esri</a> — Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+    maxZoom: 20,
+    maxNativeZoom: 16,
+    swatch: "linear-gradient(135deg,#0d0d0f,#2a2a2e)",
   },
 ];
 

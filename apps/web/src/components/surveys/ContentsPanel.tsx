@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Briefcase, ChevronLeft, Loader, LogOut, Pencil, Trash2, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button.tsx";
@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { ConfirmDialog } from "@/components/templates/ConfirmDialog.tsx";
 import { BlockTitle } from "./BlockTitle.tsx";
+import ChangeDetectionPanel from "./ChangeDetectionPanel.tsx";
 
 import type { SurveyProvenance, SurveyRun } from "../../lib/repositories/satelliteSurveys.ts";
 import type { JobWithProject } from "../../lib/repositories/jobs.ts";
@@ -13,6 +14,7 @@ import type { ContentsTab } from "./WorkbenchBar.tsx";
 import { SurveyStatusChip } from "../../components/surveys/SurveyStatusChip.tsx";
 import { coordText, type DossierCategory, CATEGORY_LEGEND_CODES, CATEGORY_RASTER_PALETTE, CATEGORY_ZONE_LABELS } from "../../lib/surveys/labels.ts";
 import { coverageRows, type CoverageRow } from "../../lib/surveys/sources.ts";
+import { requestedOverlays } from "../../lib/surveys/geodetic.ts";
 import {
   BAND_RANGES,
   BASEMAPS,
@@ -34,6 +36,7 @@ const PANE_TABS: { id: ContentsTab; label: string }[] = [
   { id: "layers", label: "Layers" },
   { id: "data", label: "Data" },
   { id: "surveys", label: "Surveys" },
+  { id: "compare", label: "Compare" },
 ];
 
 interface ContentsPanelProps {
@@ -102,6 +105,9 @@ export default function ContentsPanel({
     code,
     label: CATEGORY_ZONE_LABELS[rasterCategory][code],
   }));
+
+  const selectedRun = runs.find((run) => run.id === selectedId) ?? null;
+  const geodeticOverlays = requestedOverlays(selectedRun?.dataSources);
 
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
@@ -307,7 +313,8 @@ export default function ContentsPanel({
           </>
         ) : null}
 
-        {tab === "data" ? <DataBrowser provenance={provenance} /> : null}
+        {tab === "data" ? <DataBrowser provenance={provenance} overlays={geodeticOverlays} /> : null}
+        {tab === "compare" ? <ChangeDetectionPanel runs={runs} /> : null}
 
         {tab === "surveys" ? (
         <section className="sw-block px-3.5 py-3">
@@ -431,6 +438,8 @@ export default function ContentsPanel({
               No survey has run in this workspace yet.
             </p>
           ) : (
+            <>
+            <RunTimeline runs={runs} selectedId={selectedId} onSelect={onSelect} />
             <ul className="mt-1.5 space-y-1">
               {runs.map((run) => (
                 <li key={run.id} className="flex items-center gap-1">
@@ -471,6 +480,7 @@ export default function ContentsPanel({
                 </li>
               ))}
             </ul>
+            </>
           )}
         </section>
         ) : null}
@@ -498,8 +508,15 @@ export default function ContentsPanel({
   );
 }
 
-/** The data browser: the coverages this run read, as it recorded them. */
-function DataBrowser({ provenance }: { provenance: SurveyProvenance | null }) {
+/** The data browser: the coverages this run read, as it recorded them, plus any
+ *  geodetic overlays the run was queued with. */
+function DataBrowser({
+  provenance,
+  overlays,
+}: {
+  provenance: SurveyProvenance | null;
+  overlays: ReturnType<typeof requestedOverlays>;
+}) {
   const rows = coverageRows(provenance);
 
   if (rows.length === 0) {
@@ -518,6 +535,30 @@ function DataBrowser({ provenance }: { provenance: SurveyProvenance | null }) {
     <>
       <CoverageGroup title="Chosen for this run" rows={rows.filter((row) => row.chosen)} />
       <CoverageGroup title="Pinned by the engine" rows={rows.filter((row) => !row.chosen)} />
+      {overlays.length > 0 ? (
+        <section className="sw-block px-3.5 py-3">
+          <BlockTitle count={overlays.length}>Geodetic overlays requested</BlockTitle>
+          <ul className="mt-1.5 list-none space-y-1.5 p-0">
+            {overlays.map((overlay) => (
+              <li key={overlay.id} className="border-b border-border/50 pb-1.5 last:border-0 last:pb-0">
+                <span className="block text-[12.5px] sm:text-[11.5px] font-medium text-foreground">
+                  {overlay.label}
+                </span>
+                <span className="block text-[11px] sm:text-[10px] leading-snug text-muted-foreground">
+                  {overlay.provider} · {overlay.resolution} · every {overlay.revisit} · cross-checks {overlay.crossChecks}
+                </span>
+                <span className="block text-[11px] sm:text-[10px] leading-snug text-muted-foreground">
+                  {overlay.measures}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[11px] sm:text-[10px] leading-snug text-muted-foreground">
+            Free public geodetic data — no extra credits. Cross-check agreement appears in the
+            survey report when the engine publishes readings for these sources.
+          </p>
+        </section>
+      ) : null}
     </>
   );
 }
@@ -566,6 +607,65 @@ function SnapshotRow({
       <dd className="sw-mono truncate text-[12px] sm:text-[11px]" title={value}>
         {value}
       </dd>
+    </div>
+  );
+}
+
+/** A slider across the runs of the same area of interest, oldest to newest, so a
+ *  monitoring sequence can be scrubbed like a timeline instead of picked from a list. */
+function RunTimeline({
+  runs,
+  selectedId,
+  onSelect,
+}: {
+  runs: SurveyRun[];
+  selectedId: string | null;
+  onSelect: (runId: string) => void;
+}) {
+  const sorted = useMemo(() => {
+    const reference = runs.find((run) => run.id === selectedId) ?? runs[0];
+    const aoiKey = reference ? `${reference.latitude.toFixed(4)},${reference.longitude.toFixed(4)}` : null;
+    const sameAoi = aoiKey
+      ? runs.filter((run) => `${run.latitude.toFixed(4)},${run.longitude.toFixed(4)}` === aoiKey)
+      : runs;
+    return [...sameAoi].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+    );
+  }, [runs, selectedId]);
+
+  if (sorted.length < 2) return null;
+  const currentIndex = Math.max(0, sorted.findIndex((run) => run.id === selectedId));
+  const current = sorted[currentIndex];
+
+  return (
+    <div className="mt-2 rounded-md border border-border bg-muted/30 px-2 py-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Run timeline · same area
+        </span>
+        <span className="sw-mono text-[10.5px] tabular-nums text-muted-foreground">
+          {new Date(current.completedAt ?? current.createdAt).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={sorted.length - 1}
+        step={1}
+        value={currentIndex}
+        aria-label="Slide across the runs of this area"
+        className="mt-1 w-full accent-primary"
+        onChange={(event) => onSelect(sorted[Number(event.target.value)].id)}
+      />
+      <div className="flex justify-between text-[10px] text-muted-foreground">
+        <span>oldest</span>
+        <span className="tabular-nums">{currentIndex + 1} / {sorted.length}</span>
+        <span>newest</span>
+      </div>
     </div>
   );
 }

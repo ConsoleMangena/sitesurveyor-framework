@@ -463,10 +463,13 @@ Deno.serve(async (req) => {
           );
         }
       } catch (err) {
+        // Refund with the detail logged server-side; the streamed error stays
+        // generic so provider/internal error text is not disclosed to clients.
+        console.error("ai-chat agent error", err);
         if (billableWorkspaceId) {
           await refundAiTurn(billableWorkspaceId, user.id, operationId, (err as Error).message);
         }
-        send({ type: "error", message: (err as Error).message });
+        send({ type: "error", message: "The assistant hit an error — your credits were refunded. Please try again." });
       } finally {
         controller.close();
       }

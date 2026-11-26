@@ -24,6 +24,7 @@ export const personalNavGroups: WorkspaceNavGroup[] = [
     label: "FINANCES",
     items: [
       { view: "invoices", label: "Invoices", icon: "document" },
+      { view: "reports", label: "Reports", icon: "report" },
       { view: "billing", label: "Billing & Payments", icon: "billing" },
     ],
   },

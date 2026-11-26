@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Download,
   FileText,
+  GraduationCap,
   Home,
   Info,
   LifeBuoy,
@@ -17,6 +18,7 @@ const PUBLIC_LINKS: { to: string; label: string; title: string; icon: LucideIcon
   { to: "/", label: "Home", title: "SiteSurveyor home", icon: Home },
   { to: "/market", label: "Marketplace", title: "Instruments, people, jobs and training from the market", icon: Store },
   { to: "/transport", label: "Transport", title: "Runs and routes for what you hire or buy", icon: Truck },
+  { to: "/academy", label: "Academy", title: "Master SiteSurveyor's modern tools — free modules, quizzes and a verifiable certificate", icon: GraduationCap },
   { to: "/downloads", label: "Desktop", title: "Installers for the native desktop app", icon: Download },
   { to: "/journal", label: "Blogs", title: "Working notes on the product and the trade", icon: Newspaper },
   { to: "/paper", label: "Paper", title: "The preprint manuscript and its Zenodo DOI", icon: FileText },
@@ -24,7 +26,7 @@ const PUBLIC_LINKS: { to: string; label: string; title: string; icon: LucideIcon
   { to: "/about", label: "About", title: "What SiteSurveyor is and how the project fits together", icon: Info },
 ];
 
-const PRIMARY_TO = new Set(["/market", "/transport", "/paper"]);
+const PRIMARY_TO = new Set(["/market", "/transport", "/academy", "/paper"]);
 const PRIMARY_LINKS = PUBLIC_LINKS.filter((link) => PRIMARY_TO.has(link.to));
 const MORE_LINKS = PUBLIC_LINKS.filter((link) => link.to !== "/" && !PRIMARY_TO.has(link.to));
 

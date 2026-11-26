@@ -6,6 +6,7 @@ export type SavedMarketSearch = {
   scope: string;
   sort: string;
   listing_category: string;
+  notify_on_match: boolean;
 };
 
 export type MarketFavorite = {
@@ -17,7 +18,7 @@ export type MarketFavorite = {
 export async function getSavedMarketSearch(query: string, scope: string, sort: string, listingCategory: string) {
   const { data, error } = await supabase
     .from("market_saved_searches")
-    .select("id, query, scope, sort, listing_category")
+    .select("id, query, scope, sort, listing_category, notify_on_match")
     .eq("query", query)
     .eq("scope", scope)
     .eq("sort", sort)
@@ -27,11 +28,13 @@ export async function getSavedMarketSearch(query: string, scope: string, sort: s
   return data as SavedMarketSearch | null;
 }
 
-export async function saveMarketSearch(input: Omit<SavedMarketSearch, "id">) {
+export async function saveMarketSearch(
+  input: Omit<SavedMarketSearch, "id" | "notify_on_match"> & { notify_on_match?: boolean },
+) {
   const { data, error } = await supabase
     .from("market_saved_searches")
     .upsert(input, { onConflict: "user_id,query,scope,sort,listing_category" })
-    .select("id, query, scope, sort, listing_category")
+    .select("id, query, scope, sort, listing_category, notify_on_match")
     .single();
   if (error) throw error;
   return data as SavedMarketSearch;

@@ -25,9 +25,13 @@ export interface CreateNotificationInput {
 export async function createNotification(
   input: CreateNotificationInput,
 ): Promise<NotificationRow> {
+  const user = await getCurrentUser();
   const row: NotificationInsert = {
     workspace_id: input.workspaceId,
     user_id: input.userId,
+    // The INSERT policy requires actor_id = auth.uid(); attribute the row to
+    // the signed-in sender so notifications cannot be forged anonymously.
+    actor_id: user?.id ?? null,
     title: input.title,
     body: input.body ?? null,
     metadata: input.metadata ?? {},
@@ -50,9 +54,11 @@ export async function createNotifications(
 ): Promise<void> {
   if (inputs.length === 0) return;
 
+  const user = await getCurrentUser();
   const rows: NotificationInsert[] = inputs.map((input) => ({
     workspace_id: input.workspaceId,
     user_id: input.userId,
+    actor_id: user?.id ?? null,
     title: input.title,
     body: input.body ?? null,
     metadata: input.metadata ?? {},

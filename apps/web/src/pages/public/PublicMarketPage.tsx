@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
+  Bell,
   Bookmark,
   ChevronDown,
   Globe2,
@@ -78,10 +79,12 @@ import {
   toItem,
   type RailItem,
 } from "../../components/market/marketItems.ts";
-import { getSavedMarketSearch, saveMarketSearch, removeMarketSearch } from "../../lib/repositories/marketPreferences.ts";
+import { getSavedMarketSearch, saveMarketSearch, removeMarketSearch, type SavedMarketSearch } from "../../lib/repositories/marketPreferences.ts";
+import { setSavedSearchNotify } from "../../lib/repositories/marketTrust.ts";
 import { NearbyPrompt } from "../../components/shared/NearbyPrompt.tsx";
 import { PublicFooter } from "../../components/shared/PublicFooter.tsx";
 import { useDeviceLocation } from "../../lib/geo/useDeviceLocation.ts";
+import { formatAccuracyRadius, isLowPrecisionFix } from "../../lib/geo/deviceLocation.ts";
 import { groupByDistance, formatDistanceKm, haversineKm, type DistanceGroup } from "../../lib/geo/distance.ts";
 
 
@@ -247,6 +250,7 @@ export default function PublicMarketPage() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [savedSearch, setSavedSearch] = useState(false);
+  const [savedSearchRow, setSavedSearchRow] = useState<SavedMarketSearch | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const cartCount = useCartCount();
@@ -319,9 +323,15 @@ export default function PublicMarketPage() {
       }
       try {
         const saved = await getSavedMarketSearch(search, scope, sort, listingCategory);
-        if (!cancelled) setSavedSearch(saved !== null);
+        if (!cancelled) {
+          setSavedSearch(saved !== null);
+          setSavedSearchRow(saved);
+        }
       } catch {
-        if (!cancelled) setSavedSearch(false);
+        if (!cancelled) {
+          setSavedSearch(false);
+          setSavedSearchRow(null);
+        }
       }
     };
     void loadSaved();
@@ -338,11 +348,31 @@ export default function PublicMarketPage() {
     }
     try {
       const saved = await getSavedMarketSearch(search, scope, sort, listingCategory);
-      if (saved) await removeMarketSearch(saved.id);
-      else await saveMarketSearch({ query: search, scope, sort, listing_category: listingCategory });
-      setSavedSearch(!saved);
+      if (saved) {
+        await removeMarketSearch(saved.id);
+        setSavedSearch(false);
+        setSavedSearchRow(null);
+      } else {
+        await saveMarketSearch({ query: search, scope, sort, listing_category: listingCategory });
+        const row = await getSavedMarketSearch(search, scope, sort, listingCategory);
+        setSavedSearch(true);
+        setSavedSearchRow(row);
+      }
     } catch {
       setSavedSearch(false);
+      setSavedSearchRow(null);
+    }
+  };
+
+  /** Turns new-listing alerts on/off for the saved search. */
+  const toggleSearchAlerts = async () => {
+    if (!savedSearchRow) return;
+    const next = !savedSearchRow.notify_on_match;
+    try {
+      await setSavedSearchNotify(savedSearchRow.id, next);
+      setSavedSearchRow({ ...savedSearchRow, notify_on_match: next });
+    } catch {
+      /* the toggle simply stays as it was */
     }
   };
 
@@ -825,7 +855,7 @@ export default function PublicMarketPage() {
   // switches the registry into distance-grouped mode via the shared hook.
   const handleFindMyLocation = useCallback(async () => {
     const fix = await geo.locate();
-    if (fix) globeRef.current?.showMe(fix.lat, fix.lng);
+    if (fix) globeRef.current?.showMe(fix.lat, fix.lng, fix.accuracy);
   }, [geo]);
 
   const selectedDot: MarketDot | null = useMemo(() => {
@@ -1178,6 +1208,20 @@ export default function PublicMarketPage() {
                   >
                     <Bookmark className="size-4" fill={savedSearch ? "currentColor" : "none"} aria-hidden="true" />
                   </Button>
+                  {savedSearch && savedSearchRow ? (
+                    <Button
+                      type="button"
+                      variant={savedSearchRow.notify_on_match ? "default" : "outline"}
+                      size="icon"
+                      className="size-9 shrink-0 rounded-lg"
+                      onClick={() => void toggleSearchAlerts()}
+                      aria-pressed={savedSearchRow.notify_on_match}
+                      aria-label={savedSearchRow.notify_on_match ? "Turn off new-listing alerts" : "Alert me about new matching listings"}
+                      title={savedSearchRow.notify_on_match ? "Alerts on — you'll be notified of new matching listings" : "Get notified when a new listing matches this search"}
+                    >
+                      <Bell className="size-4" fill={savedSearchRow.notify_on_match ? "currentColor" : "none"} aria-hidden="true" />
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant={activeFilters.length > 0 ? "default" : "outline"}
@@ -1467,6 +1511,23 @@ export default function PublicMarketPage() {
                         <LocateFixed className="size-3.5" aria-hidden="true" />
                         {geo.status === "locating" ? "Locating…" : "Find my location"}
                       </Button>
+                      {geo.location ? (
+                        <span
+                          className={cn(
+                            "hidden font-mono text-micro tabular-nums sm:inline",
+                            isLowPrecisionFix(geo.location) ? "text-warning" : "text-muted-foreground",
+                          )}
+                          title={
+                            isLowPrecisionFix(geo.location)
+                              ? "Low-precision fix (Wi-Fi/IP based) — set the point on the map for an exact location"
+                              : "Accuracy radius reported by your device"
+                          }
+                        >
+                          {formatAccuracyRadius(geo.location.accuracy) ?? "fix"}
+                          {geo.isStale ? " · stale" : ""}
+                          {isLowPrecisionFix(geo.location) ? " · low precision" : ""}
+                        </span>
+                      ) : null}
                       <span className="font-mono text-xs tabular-nums text-muted-foreground">{totalPoints} mapped</span>
                     </div>
                   </div>
@@ -1482,6 +1543,7 @@ export default function PublicMarketPage() {
                         failed={failed}
                         onSelect={handlePinSelect}
                         onRetry={retry}
+                        onClearFilters={resetFilters}
                         heightClassName={marketView === "map" ? "h-[65dvh] min-h-[440px]" : "h-[42svh] min-h-[300px] xl:h-[440px]"}
                       />
                     ) : (

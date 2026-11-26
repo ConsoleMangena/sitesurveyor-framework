@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProjects } from "../../../lib/hooks/useProjects.ts";
-import { ChevronLeft, Coins } from "lucide-react";
+import { CheckCircle2, ChevronLeft, Coins, ScrollText } from "lucide-react";
 import { cn } from "@/lib/utils.ts";
+import { useThemeMode } from "@/hooks/use-theme.ts";
 import type { Map as LeafletMap } from "leaflet";
 
 import { Button } from "@/components/ui/button.tsx";
@@ -19,6 +20,16 @@ import IndicatorsPanel from "@/components/surveys/IndicatorsPanel.tsx";
 import MineralsPanel from "@/components/surveys/MineralsPanel.tsx";
 import SurveyMap, { type MapViewInfo } from "@/components/surveys/SurveyMap.tsx";
 import MapExportModal from "@/components/surveys/MapExportModal.tsx";
+
+import RunLogPanel from "@/components/surveys/RunLogPanel.tsx";
+
+import GroundTruthPanel from "@/components/surveys/GroundTruthPanel.tsx";
+import {
+  buildSurveyReportModel,
+  generateSurveyReportHtml,
+  printSurveyReport,
+} from "../../../lib/surveys/surveyReport.ts";
+import { buildMapSheetPdf } from "../../../lib/surveys/mapExport.ts";
 import {
   StatusStrip,
   WorkbenchBar,
@@ -33,12 +44,20 @@ import {
   cancelSurveyRun,
   deliverableUrl,
   getSurveyRunDetail,
+  retrySurveyRun,
+  setSurveyRunShareToken,
   startSurvey,
   surveyTilesSource,
   type SurveyDeliverable,
   type SurveyProvenance,
   type SurveyTilesSource,
 } from "../../../lib/repositories/satelliteSurveys.ts";
+
+import { targetsToGeoJsonText } from "../../../lib/surveys/geojson.ts";
+
+import { downloadTextFile } from "../../../lib/share/shareLinks.ts";
+
+import { toast } from "sonner";
 import { getAiCreditBalance } from "../../../lib/repositories/pesepay.ts";
 import {
   listJobs,
@@ -207,6 +226,10 @@ function SurveyWorkbench({
   const [queuedThisSession, setQueuedThisSession] = useState<string | null>(null);
   const [queueing, setQueueing] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  /** Ground truth saved this session, so the PDF report prints it even before the
+   *  detail hook re-reads the run. */
+  const [gtSaved, setGtSaved] = useState<{ runId: string; points: unknown[] } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
   const [layers, setLayers] = useState({ aoi: true, candidates: true, raster: true });
@@ -371,8 +394,19 @@ function SurveyWorkbench({
 
   const [mapInstance, setMapInstance] = useState<LeafletMap | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
   const [mapViewInfo, setMapViewInfo] = useState<MapViewInfo>({ zoom: 13, scale: "—", coords: "—" });
-  const [basemap, setBasemap] = useState("satellite");
+  const { theme } = useThemeMode();
+  const basemapChosen = useRef(false);
+  const [basemap, setBasemap] = useState(() => (theme === "dark" ? "dark" : "street"));
+  // The canvas basemap follows the app theme until the user picks one explicitly.
+  useEffect(() => {
+    if (!basemapChosen.current) setBasemap(theme === "dark" ? "dark" : "street");
+  }, [theme]);
+  const chooseBasemap = useCallback((next: string) => {
+    basemapChosen.current = true;
+    setBasemap(next);
+  }, []);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [view, setView] = useState<MapViewInfo | null>(null);
@@ -665,9 +699,12 @@ function SurveyWorkbench({
   const downloads = useMemo<PublishItem[]>(() => {
     const kinds = CATEGORY_EXPORTS[jobDossierCategory];
     const available = new Set((detail?.deliverables ?? []).map((file) => file.kind));
+    const targetsAvailable =
+      selected?.status === "succeeded" && (detail?.targets.length ?? 0) > 0;
     const files = [
       { kind: kinds.kmz, label: "KMZ" },
       { kind: kinds.geojson, label: "GeoJSON" },
+      { kind: "geojson-targets", label: "Targets (GeoJSON)" },
       { kind: kinds.tif, label: "GeoTIFF" },
       { kind: SHARED_EXPORTS.dossier, label: "Dossier JSON" },
       ...(jobDossierCategory === "minerals"
@@ -678,17 +715,44 @@ function SurveyWorkbench({
           ]
         : []),
     ];
-    return files.map((file) => ({ ...file, available: available.has(file.kind) }));
-  }, [detail?.deliverables, jobDossierCategory]);
+    return files.map((file) => ({
+      ...file,
+      available:
+        file.kind === "geojson-targets" ? Boolean(targetsAvailable) : available.has(file.kind),
+    }));
+  }, [detail?.deliverables, detail?.targets, jobDossierCategory, selected?.status]);
 
   const handleDownload = useCallback(
     async (kind: string) => {
+      // The detected targets export is built from the run's own rows, not from a
+      // published file, so it is available whenever the run published targets.
+      if (kind === "geojson-targets") {
+        if (!detail || !selected) return;
+        const text = targetsToGeoJsonText(
+          detail.targets.map((target) => ({
+            category: target.category,
+            rank: target.rank,
+            latitude: target.latitude,
+            longitude: target.longitude,
+            score: target.score,
+            distanceKm: target.distanceKm,
+            readout: target.readout,
+          })),
+          { runId: selected.id, clientName: selected.clientName, createdAt: selected.createdAt },
+        );
+        downloadTextFile(
+          `survey-${selected.id.slice(0, 8)}-targets.geojson`,
+          text,
+          "application/geo+json;charset=utf-8;",
+        );
+        return;
+      }
       const file = (detail?.deliverables ?? []).find((entry) => entry.kind === kind);
       if (!file) return;
       const url = await deliverableUrl(file);
       if (url) window.open(url, "_blank", "noreferrer");
     },
-    [detail?.deliverables],
+    [detail, selected],
   );
 
   const snapshot: SurveySnapshot = {
@@ -839,6 +903,38 @@ function SurveyWorkbench({
     }
   }
 
+  /** Builds and prints the automated per-run survey report (AOI, categories,
+   *  scores, targets, credits, provenance and the map sheet). */
+  async function handleExportReport() {
+    if (!selected || !detail || detail.run.id !== selected.id) return;
+    setReportBusy(true);
+    try {
+      const effectiveDetail =
+        gtSaved && gtSaved.runId === detail.run.id
+          ? { ...detail, run: { ...detail.run, groundTruth: gtSaved.points } }
+          : detail;
+      const model = buildSurveyReportModel(effectiveDetail);
+      let mapImage: string | null = null;
+      if (mapInstance) {
+        try {
+          const built = await buildMapSheetPdf(mapInstance, { frame: "survey", dpi: 110 });
+          const { renderSheetPreview } = await import("../../../lib/surveys/sheetRender.ts");
+          const { canvas } = await renderSheetPreview(built.bytes, 0, 1);
+          mapImage = canvas.toDataURL("image/png");
+        } catch (mapErr) {
+          // The report still prints — without the map image, with the AOI overview.
+          console.warn("Map sheet image skipped for the report:", mapErr);
+        }
+      }
+      printSurveyReport(
+        generateSurveyReportHtml(model, mapImage),
+        `SiteSurveyor survey report — ${model.clientName}`,
+      );
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
   async function submit() {
     if (!openedJob || openedJob.id !== routeJobId || queueing || running) return;
     const checked = validateForm(values);
@@ -860,8 +956,17 @@ function SurveyWorkbench({
     setRefused(null);
     try {
       await recordJobSpecification();
+      // A batch (extra areas) or a recurring survey shares one batch id, so the
+      // runs read as one program in the workbench and in change detection.
+      const extraTargets = checked.draft.extraTargets ?? [];
+      const recurrence = checked.draft.recurrence ?? "none";
+      const batchId =
+        extraTargets.length > 0 || recurrence !== "none" ? crypto.randomUUID() : null;
       const outcome = await startSurvey({
         ...checked.draft,
+        extraTargets: undefined,
+        batchId,
+        recurrence,
         workspaceId,
         jobId: openedJob.id,
         projectId: openedJob.project_id,
@@ -870,8 +975,36 @@ function SurveyWorkbench({
       adopt(outcome.run);
       selectRun(outcome.run.id);
       setQueuedThisSession(outcome.run.id);
-      setCharged({ credits: outcome.creditsCharged, remaining: outcome.remainingBalance });
-      if (outcome.remainingBalance !== null) setBalance(outcome.remainingBalance);
+      let totalCharged = outcome.creditsCharged;
+      let remaining: number | null = outcome.remainingBalance;
+      // Queue each extra AOI as its own run in the same batch. A failure part-way
+      // leaves the earlier runs queued — reported, never silently dropped.
+      for (const [index, target] of extraTargets.entries()) {
+        try {
+          const extra = await startSurvey({
+            ...checked.draft,
+            extraTargets: undefined,
+            batchId,
+            recurrence,
+            latitude: target.latitude,
+            longitude: target.longitude,
+            clientName: `${checked.draft.clientName} — Area ${index + 2}`,
+            workspaceId,
+            jobId: openedJob.id,
+            projectId: openedJob.project_id,
+          });
+          adopt(extra.run);
+          totalCharged += extra.creditsCharged;
+          remaining = extra.remainingBalance;
+        } catch (err) {
+          setRefused(
+            `Area ${index + 2} could not be queued (${err instanceof Error ? err.message : "unknown error"}). The other ${index + 1} area${index === 0 ? " was" : "s were"} queued.`,
+          );
+          break;
+        }
+      }
+      setCharged({ credits: totalCharged, remaining });
+      if (remaining !== null) setBalance(remaining);
     } catch (err) {
       setRefused(
         err instanceof InsufficientCreditsError
@@ -883,6 +1016,44 @@ function SurveyWorkbench({
     } finally {
       setQueueing(false);
       void refresh();
+    }
+  }
+
+  const shareUrl = selected?.shareToken
+    ? `${window.location.origin}/survey/${selected.shareToken}`
+    : null;
+
+  /** Creates (or copies) the public, read-only /survey/:token link for a finished run. */
+  async function handleSharePublic() {
+    if (!selected || selected.status !== "succeeded") return;
+    try {
+      let url = shareUrl;
+      if (!url) {
+        const token = crypto.randomUUID();
+        await setSurveyRunShareToken(selected.id, token);
+        url = `${window.location.origin}/survey/${token}`;
+        void refresh();
+      }
+      await navigator.clipboard.writeText(url);
+      toast.success("Public link copied to clipboard", { description: url });
+    } catch (err) {
+      toast.error("The public link could not be created", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  /** Re-queues a failed or cancelled run so a worker can claim it again. */
+  async function retryRun(runId: string) {
+    setRetrying(runId);
+    setRefused(null);
+    try {
+      await retrySurveyRun(runId);
+      void refresh();
+    } catch (err) {
+      setRefused(err instanceof Error ? err.message : "The run could not be re-queued.");
+    } finally {
+      setRetrying(null);
     }
   }
 
@@ -1035,11 +1206,17 @@ function SurveyWorkbench({
         onToggleRight={() => togglePanel("right")}
         published={selected !== null && !selected.active}
         onExportPdf={() => setExportModalOpen(true)}
+        onExportReport={() => void handleExportReport()}
+        reportBusy={reportBusy}
         downloads={downloads}
         onDownload={(kind) => void handleDownload(kind)}
         projectName={project?.name}
         surveyName={openedJob.title}
         onBack={returnToProject}
+        onSharePublic={
+          selected?.status === "succeeded" ? () => void handleSharePublic() : undefined
+        }
+        publicShared={Boolean(shareUrl)}
       />
 
       {listError || refused || charged ? (
@@ -1100,6 +1277,27 @@ function SurveyWorkbench({
         </div>
       ) : null}
 
+      {selected && !selected.active && selected.status === "succeeded" && queuedThisSession === selected.id ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-2 text-xs"
+        >
+          <CheckCircle2 className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+          <span className="text-foreground">Survey complete — the automated report is ready.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto h-7 gap-1.5 px-2 text-xs"
+            disabled={reportBusy}
+            onClick={() => void handleExportReport()}
+          >
+            <ScrollText className="size-3.5" aria-hidden="true" />
+            {reportBusy ? "Building report…" : "Download report (PDF)"}
+          </Button>
+        </div>
+      ) : null}
+
       <div
         className="sw-workspace"
         data-left={leftOpen ? undefined : "collapsed"}
@@ -1116,7 +1314,7 @@ function SurveyWorkbench({
           onRasterOpacityChange={setRasterOpacity}
           hasRaster={hasRaster}
           basemap={basemap}
-          onBasemap={setBasemap}
+          onBasemap={chooseBasemap}
           snapshot={snapshot}
           runs={runs}
           selectedId={selected?.id ?? null}
@@ -1236,7 +1434,16 @@ function SurveyWorkbench({
               quoteLoading={quoteLoading}
               balance={balance}
               onNavigateBilling={() => onNavigate?.("billing")}
+              workspaceId={workspaceId}
             />
+
+            {selected ? (
+              <RunLogPanel
+                run={selected}
+                retrying={retrying === selected.id}
+                onRetry={(runId) => void retryRun(runId)}
+              />
+            ) : null}
 
             {detailError ? (
               <ErrorNotice tone="danger" title="This result could not be loaded">
@@ -1253,6 +1460,13 @@ function SurveyWorkbench({
               commodities={detail?.run.result?.commodities ?? []}
               unscreenable={detail?.run.result?.unscreenableCommodities ?? []}
             />
+            {selected?.status === "succeeded" ? (
+              <GroundTruthPanel
+                run={selected}
+                targets={detail?.targets ?? []}
+                onSaved={(points) => setGtSaved({ runId: selected.id, points })}
+              />
+            ) : null}
             {tableOpen ? null : (
               <CandidateTable
                 rows={rows}
@@ -1309,6 +1523,8 @@ function SurveyWorkbench({
           attribution: exportBasemap.attribution,
           maxNativeZoom: exportBasemap.maxNativeZoom ?? 19,
         }}
+        surveyCrs={detail?.run.result?.target?.crs ?? null}
+        projectDatum={project?.datum ?? null}
       />
     </DashboardShell>
   );

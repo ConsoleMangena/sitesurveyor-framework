@@ -10,6 +10,7 @@ import { PublicWebOnly } from "./components/shared/PublicWebOnly";
 import WorkspaceRouter from "./components/WorkspaceRouter";
 import GlobalLoader from "./components/GlobalLoader";
 import OfflineStatusBanner from "./components/OfflineStatusBanner";
+import { PlatformBanner } from "./components/shared/PlatformBanner";
 import { Toaster } from "./components/ui/sonner";
 import SignInPage from "./pages/auth/SignInPage";
 import SignUpPage from "./pages/auth/SignUpPage";
@@ -29,6 +30,7 @@ function RouteRobots() {
 }
 
 const PublicMarketPage = lazy(() => import("./pages/public/PublicMarketPage"));
+const PublicAcademyPage = lazy(() => import("./pages/public/PublicAcademyPage"));
 const PublicTransportPage = lazy(() => import("./pages/public/PublicTransportPage"));
 const DownloadsPage = lazy(() => import("./pages/public/DownloadsPage"));
 const AboutPage = lazy(() => import("./pages/public/AboutPage"));
@@ -40,6 +42,7 @@ const ContactPage = lazy(() => import("./pages/public/ContactPage"));
 const PrivacyPage = lazy(() => import("./pages/public/PrivacyPage"));
 const TermsPage = lazy(() => import("./pages/public/TermsPage"));
 const PaperPage = lazy(() => import("./pages/public/PaperPage"));
+const PublicSurveyPage = lazy(() => import("./pages/public/PublicSurveyPage"));
 
 /** Public routes are browser-only; the desktop shell stays in the workspace. */
 function lazyPublic(element: React.ReactNode) {
@@ -305,6 +308,7 @@ export default function App() {
     <ErrorBoundary>
       <GlobalLoader />
       <OfflineStatusBanner />
+      <PlatformBanner />
       <Toaster position="bottom-right" richColors closeButton />
       <BrowserRouter>
         <RecoveryRedirect />
@@ -368,6 +372,10 @@ export default function App() {
             element={lazyPublic(<PublicTransportPage />)}
           />
           <Route
+            path="/academy"
+            element={lazyPublic(<PublicAcademyPage />)}
+          />
+          <Route
             path="/about"
             element={lazyPublic(<AboutPage />)}
           />
@@ -382,6 +390,8 @@ export default function App() {
           <Route path="/privacy" element={lazyPublic(<PrivacyPage />)} />
           <Route path="/terms" element={lazyPublic(<TermsPage />)} />
           <Route path="/paper" element={lazyPublic(<PaperPage />)} />
+          {/* Public, read-only view of one shared survey run — no sign-in needed. */}
+          <Route path="/survey/:token" element={lazyPublic(<PublicSurveyPage />)} />
           <Route
             path="/"
             element={lazyPublic(<LandingPage />)}

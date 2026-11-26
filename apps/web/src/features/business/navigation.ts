@@ -22,7 +22,10 @@ export const businessNavGroups: WorkspaceNavGroup[] = [
   },
   {
     label: "FINANCES",
-    items: [{ view: "billing", label: "Billing & Payments", icon: "billing" }],
+    items: [
+      { view: "reports", label: "Reports", icon: "report" },
+      { view: "billing", label: "Billing & Payments", icon: "billing" },
+    ],
   },
   {
     label: "RESOURCES",

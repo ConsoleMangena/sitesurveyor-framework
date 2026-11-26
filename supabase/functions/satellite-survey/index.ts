@@ -43,7 +43,18 @@ interface StartInput {
   composite: Record<string, unknown>;
   /** Queue priority: higher claims first, ties stay FIFO. -100..100, 0 = normal. */
   priority: number;
+  /** Runs queued together in one multi-AOI batch share this id. */
+  batchId?: string | null;
+  /** How the run repeats: none, weekly or monthly. */
+  recurrence?: "none" | "weekly" | "monthly";
 }
+
+const RECURRENCES = ["none", "weekly", "monthly"] as const;
+
+// Geodetic overlay sources the form can attach (SWOT, GRACE-FO, ICESat-2, Copernicus
+// DEM 12 m). They are free public data, so they price no credits — but the id list is
+// validated here so a hand-edited request cannot smuggle an unknown source into a run.
+const GEODETIC_OVERLAY_IDS = ["swot", "grace-fo", "icesat2", "cop-dem-12"] as const;
 
 function isUuid(value: unknown): value is string {
   return typeof value === "string" &&
@@ -107,6 +118,33 @@ export function validate(rawBody: unknown): { input?: StartInput; problems: stri
     problems.push("Priority must be an integer between -100 and 100.");
   }
 
+  // Geodetic overlays travel inside dataSources.geodetic as a comma-separated id list.
+  const dataSourcesRaw =
+    typeof body.dataSources === "object" && body.dataSources !== null
+      ? (body.dataSources as Record<string, unknown>)
+      : {};
+  const geodeticRaw = dataSourcesRaw.geodetic;
+  if (typeof geodeticRaw === "string" && geodeticRaw.trim() !== "") {
+    const ids = geodeticRaw.split(",").map((part) => part.trim()).filter(Boolean);
+    const unknownOverlays = ids.filter(
+      (id) => !(GEODETIC_OVERLAY_IDS as readonly string[]).includes(id),
+    );
+    if (unknownOverlays.length) {
+      problems.push(`Unknown geodetic overlay: ${unknownOverlays.join(", ")}.`);
+    }
+  } else if (geodeticRaw !== undefined && geodeticRaw !== null && typeof geodeticRaw !== "string") {
+    problems.push("The geodetic overlay list must be a comma-separated string.");
+  }
+
+  const batchId = body.batchId;
+  if (batchId !== null && batchId !== undefined && !isUuid(batchId)) {
+    problems.push("The batch id must be a valid id.");
+  }
+  const recurrence = typeof body.recurrence === "string" ? body.recurrence : "none";
+  if (!(RECURRENCES as readonly string[]).includes(recurrence)) {
+    problems.push("Recurrence must be one of: none, weekly, monthly.");
+  }
+
   if (problems.length) return { problems };
 
   return {
@@ -130,6 +168,8 @@ export function validate(rawBody: unknown): { input?: StartInput; problems: stri
         ? body.composite as Record<string, unknown>
         : {},
       priority,
+      batchId: isUuid(batchId) ? batchId.toLowerCase() : null,
+      recurrence: recurrence as "none" | "weekly" | "monthly",
     },
   };
 }
@@ -230,6 +270,87 @@ async function chargeSurvey(
   };
 }
 
+/**
+ * Monthly credit budget, enforced before a single credit moves.
+ *
+ * The workspace can cap its monthly credit spend in settings (`credit_budget` in
+ * workspace_settings.settings). When the cap is set, this prices the requested
+ * survey, adds what the ledger has already debited this calendar month, and
+ * refuses the run with a 402 when the two would cross the cap — recurring
+ * surveys pause automatically because every successor passes through here too.
+ * A refusal raises a notification so it is visible in the inbox and the daily
+ * digest. When the cap is not set, or any read fails, the function fails open:
+ * the balance check in the charge RPC is still the hard rule.
+ */
+async function creditBudgetBlock(
+  admin: ReturnType<typeof adminClient>,
+  workspaceId: string,
+  userId: string,
+  input: StartInput,
+): Promise<string | null> {
+  try {
+    const { data: settingsData, error: settingsError } = await admin
+      .from("workspace_settings")
+      .select("settings")
+      .eq("workspace_id", workspaceId)
+      .maybeSingle();
+    if (settingsError) return null;
+    const settingsRow = Array.isArray(settingsData) ? settingsData[0] : settingsData;
+    const raw = settingsRow && typeof settingsRow.settings === "object" && settingsRow.settings !== null
+      ? (settingsRow.settings as Record<string, unknown>).credit_budget
+      : undefined;
+    const budget = Number(raw);
+    if (!Number.isFinite(budget) || budget <= 0) return null;
+
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const { data: usageRows } = await admin
+      .from("workspace_ai_credit_transactions")
+      .select("credits_delta")
+      .eq("workspace_id", workspaceId)
+      .eq("kind", "usage")
+      .gte("created_at", monthStart.toISOString());
+    const spent = (usageRows ?? []).reduce(
+      (sum, row) =>
+        sum + Math.abs(Number((row as { credits_delta: number | null }).credits_delta ?? 0)),
+      0,
+    );
+
+    const { data: quote, error: quoteError } = await admin.rpc("price_satellite_survey", {
+      p_categories: input.categories,
+      p_half_deg: input.halfDeg,
+      p_latitude: input.latitude,
+    });
+    if (quoteError) return null;
+    const quoteCredits = Number((quote as Record<string, unknown> | null)?.credits ?? NaN);
+    if (!Number.isFinite(quoteCredits)) return null;
+    if (spent + quoteCredits <= budget) return null;
+
+    await admin.from("notifications").insert({
+      workspace_id: workspaceId,
+      user_id: userId,
+      actor_id: userId,
+      title: "Monthly credit budget reached",
+      body:
+        `${spent} of ${budget} credits spent this month, and a survey quoted at ${quoteCredits} ` +
+        "credits was refused. Recurring surveys pause while the budget is exceeded — raise the " +
+        "cap in workspace Settings or wait for next month.",
+      metadata: { type: "survey_budget", spent, budget, quote_credits: quoteCredits },
+      status: "unread",
+    });
+
+    return (
+      `Monthly credit budget of ${budget} credits reached — ${spent} already spent this month ` +
+      `and this survey would cost ${quoteCredits} more. Raise the budget in workspace Settings ` +
+      "or wait for next month; recurring surveys pause automatically while over budget."
+    );
+  } catch (error) {
+    console.error("credit budget check failed, leaving the charge path to enforce the balance", error);
+    return null;
+  }
+}
+
 async function refundQuietly(
   admin: ReturnType<typeof adminClient>,
   workspaceId: string,
@@ -304,6 +425,11 @@ export async function start(
     }
   }
 
+  // The monthly budget cap is checked before the run id exists, so a refused
+  // survey never enters the queue and never needs a refund.
+  const budgetError = await creditBudgetBlock(admin, input.workspaceId, caller.id, input);
+  if (budgetError) return json({ error: budgetError }, 402);
+
   const runId = crypto.randomUUID();
   const charge = await chargeSurvey(admin, input.workspaceId, caller.id, runId, input);
   if (!charge.ok) return json({ error: charge.error }, charge.status);
@@ -335,6 +461,12 @@ export async function start(
       quoted_credits: charge.charged,
       surface_area_km2: quote?.surface_area_km2 ?? null,
       credit_quote: charge.quote,
+      batch_id: input.batchId ?? null,
+      recurrence: input.recurrence ?? "none",
+      logs: [
+        "Queued from the Earth Observation workbench",
+        `Charged ${charge.charged} credits`,
+      ],
     })
     .select("*")
     .single();

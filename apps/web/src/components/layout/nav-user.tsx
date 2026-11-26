@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { BadgeCheck, ChevronsUpDown, Info, LogOut, Store } from "lucide-react";
+import { BadgeCheck, ChevronsUpDown, GraduationCap, Info, LogOut, Store } from "lucide-react";
 
 import {
   AccountMenu,
@@ -105,14 +105,24 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
                   <span>Edit profile</span>
                 </button>
                 {!isDesktopShell() && (
-                  <Link
-                    to="/market"
-                    onClick={handleMarket}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent text-start transition-colors"
-                  >
-                    <Store className="size-4 shrink-0 text-muted-foreground" />
-                    <span>Surveyor's Market</span>
-                  </Link>
+                  <>
+                    <Link
+                      to="/market"
+                      onClick={handleMarket}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent text-start transition-colors"
+                    >
+                      <Store className="size-4 shrink-0 text-muted-foreground" />
+                      <span>Surveyor's Market</span>
+                    </Link>
+                    <Link
+                      to="/academy"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent text-start transition-colors"
+                    >
+                      <GraduationCap className="size-4 shrink-0 text-muted-foreground" />
+                      <span>Academy</span>
+                    </Link>
+                  </>
                 )}
                 <button
                   type="button"
@@ -185,12 +195,19 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
                 onClick={handleProfile}
               />
               {!isDesktopShell() && (
-                <AccountMenuItem
-                  icon={Store}
-                  label="Surveyor's Market"
-                  to="/market"
-                  onClick={handleMarket}
-                />
+                <>
+                  <AccountMenuItem
+                    icon={Store}
+                    label="Surveyor's Market"
+                    to="/market"
+                    onClick={handleMarket}
+                  />
+                  <AccountMenuItem
+                    icon={GraduationCap}
+                    label="Academy"
+                    to="/academy"
+                  />
+                </>
               )}
               <AccountMenuItem
                 icon={Info}

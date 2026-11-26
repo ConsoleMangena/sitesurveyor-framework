@@ -5,6 +5,7 @@ import {
   Database,
   Eraser,
   FileDown,
+  ScrollText,
   FileText,
   FolderGit2,
   Hand,
@@ -18,13 +19,20 @@ import {
   RefreshCw,
   RotateCcw,
   Ruler,
+  Share2,
   Sparkles,
   Table2,
+  Globe,
+  GraduationCap,
+  Link2,
 } from "lucide-react";
+
 
 import { Button } from "@/components/ui/button.tsx";
 import { ThemeToggle } from "@/components/theme/ThemeToggle.tsx";
-import { CATEGORY_LABELS, SURVEY_CATEGORY_OPTIONS, type DossierCategory } from "@/lib/surveys/labels.ts";
+import { CATEGORY_LABELS, fromDossierCategory, toDossierCategory, type DossierCategory } from "@/lib/surveys/labels.ts";
+import { whatsappShareUrl } from "@/lib/share/shareLinks.ts";
+import SurveyTypePicker from "./SurveyTypePicker.tsx";
 import type { MapViewInfo } from "./SurveyMap.tsx";
 
 export interface EnginePill {
@@ -38,7 +46,7 @@ export type RibbonTab = "home" | "data" | "analyze" | "view" | "publish";
 /** What a click on the canvas means. Pan is the default and the only one that drags. */
 export type MapTool = "pan" | "measure" | "target";
 
-export type ContentsTab = "layers" | "data" | "surveys";
+export type ContentsTab = "layers" | "data" | "surveys" | "compare";
 
 /** One published file the reader can take away. Absent means the run did not write it. */
 export interface PublishItem {
@@ -74,6 +82,9 @@ interface WorkbenchBarProps {
   /** True once a completed run is on screen; nothing can be published before then. */
   published: boolean;
   onExportPdf: () => void;
+  /** Opens the automated per-run survey report (PDF). */
+  onExportReport: () => void;
+  reportBusy?: boolean;
   downloads: PublishItem[];
   onDownload: (kind: string) => void;
   /** Console title bar context; the bar stays a plain ribbon without it. */
@@ -81,6 +92,10 @@ interface WorkbenchBarProps {
   surveyName?: string;
   /** Back to the project's Earth Observation tab. */
   onBack?: () => void;
+  /** Creates (or copies) the public /survey/:token link for the published run. */
+  onSharePublic?: () => void;
+  /** True when the run on screen already has a public link. */
+  publicShared?: boolean;
 }
 
 const TABS: { id: RibbonTab; label: string; icon: typeof FolderGit2 }[] = [
@@ -128,11 +143,15 @@ export function WorkbenchBar({
   onToggleRight,
   published,
   onExportPdf,
+  onExportReport,
+  reportBusy = false,
   downloads,
   onDownload,
   projectName,
   surveyName,
   onBack,
+  onSharePublic,
+  publicShared = false,
 }: WorkbenchBarProps) {
   function selectTab(next: RibbonTab) {
     onTab(next);
@@ -227,6 +246,18 @@ export function WorkbenchBar({
                 {onAskAi ? (
                   <RibbonButton onClick={onAskAi} icon={Sparkles} label="Ask AI" title="Discuss this survey with SiteSurveyor AI" />
                 ) : null}
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-7 shrink-0 gap-1.5 text-[12.5px] sm:text-[11.5px] font-medium"
+                  title="Learn to use the Earth Observation engine in SiteSurveyor Academy"
+                >
+                  <a href="/academy">
+                    <GraduationCap className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>Learn this</span>
+                  </a>
+                </Button>
                 <RibbonButton onClick={onResetView} icon={RotateCcw} label="Fit AOI" title="Frame the study area again" />
                 <RibbonButton onClick={onReload} icon={RefreshCw} label="Reload" title="Ask the platform for the queue again" />
                 <RibbonButton onClick={onClear} icon={Eraser} label="Clear board" title="Take this survey off the canvas without deleting it" />
@@ -249,22 +280,13 @@ export function WorkbenchBar({
             {tab === "analyze" ? (
               <>
                 <div className="sw-ribbon__group" role="group" aria-label="EO process">
-                  {SURVEY_CATEGORY_OPTIONS.map(({ id, dossier }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={process === dossier}
-                      onClick={() => onProcess(dossier)}
-                      title={`${CATEGORY_LABELS[dossier].name} — produces ${CATEGORY_LABELS[dossier].noun}`}
-                      className={`h-7 rounded-md border px-2 text-[12.5px] sm:text-[11.5px] font-medium transition-colors ${
-                        process === dossier
-                          ? "border-primary/50 bg-primary/10 text-primary"
-                          : "border-border bg-background text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {CATEGORY_LABELS[dossier].short}
-                    </button>
-                  ))}
+                  <SurveyTypePicker
+                    value={fromDossierCategory(process)}
+                    onChange={(id) => onProcess(toDossierCategory(id))}
+                    triggerPrefix="Process:"
+                    triggerClassName="h-7 w-auto rounded-md px-2 text-[12.5px] sm:text-[11.5px]"
+                    align="start"
+                  />
                 </div>
                 <div className="sw-ribbon__group">
                   <RibbonButton
@@ -326,6 +348,13 @@ export function WorkbenchBar({
                   primary
                   title={published ? "Export the cartographic sheet" : "Run or select a completed survey first"}
                 />
+                <RibbonButton
+                  onClick={onExportReport}
+                  disabled={!published || reportBusy}
+                  icon={ScrollText}
+                  label={reportBusy ? "Building report…" : "Survey report (PDF)"}
+                  title={published ? "Automated client-ready report: AOI, categories, scores, targets, costs and map sheet" : "Run or select a completed survey first"}
+                />
                 {downloads.map((item) => (
                   <RibbonButton
                     key={item.kind}
@@ -336,6 +365,34 @@ export function WorkbenchBar({
                     title={item.available ? `Download ${item.label}` : "This run did not publish that file"}
                   />
                 ))}
+                <RibbonButton
+                  onClick={() =>
+                    window.open(
+                      whatsappShareUrl(`SiteSurveyor survey results — ${window.location.href}`),
+                      "_blank",
+                      "noopener,noreferrer",
+                    )
+                  }
+                  disabled={!published}
+                  icon={Share2}
+                  label="Share"
+                  title={published ? "Share a link to these survey results on WhatsApp" : "Run or select a completed survey first"}
+                />
+                {onSharePublic ? (
+                  <RibbonButton
+                    onClick={onSharePublic}
+                    disabled={!published}
+                    icon={publicShared ? Link2 : Globe}
+                    label={publicShared ? "Copy public link" : "Make public link"}
+                    title={
+                      published
+                        ? publicShared
+                          ? "Copy the public, read-only /survey/:token link to these results"
+                          : "Create a public, read-only link (/survey/:token) anyone can verify"
+                        : "Run or select a completed survey first"
+                    }
+                  />
+                ) : null}
               </div>
             ) : null}
           </div>

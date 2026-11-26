@@ -17,6 +17,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./lib/supabase/client.ts", () => ({
   isOnline: () => mocks.online,
+  supabase: {
+    from: vi.fn(() => ({
+      select: vi.fn(() => ({ eq: vi.fn(() => ({ maybeSingle: vi.fn(() => Promise.resolve({ data: null, error: null })) })) })),
+    })),
+    functions: { invoke: vi.fn() },
+  },
 }));
 vi.mock("./lib/auth/session.ts", () => ({
   getCurrentSession: mocks.getCurrentSession,

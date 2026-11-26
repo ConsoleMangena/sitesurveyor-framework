@@ -20,6 +20,8 @@ import type { AccountType } from "./provisioning.ts";
 export interface EmailSignUpInput {
   email: string;
   password: string;
+  /** Referral code from ?ref= on the signup link, if any. */
+  referralCode?: string;
   fullName: string;
   accountType: AccountType;
   companyName?: string;
@@ -71,6 +73,9 @@ export async function signUpWithEmail(input: EmailSignUpInput): Promise<AuthResu
         ...(input.accountType === "business"
           ? { workspace_name: company }
           : {}),
+        ...(input.referralCode?.trim()
+          ? { referral_code: input.referralCode.trim().toUpperCase() }
+          : {}),
       },
       emailRedirectTo: buildEmailRedirect("/auth/callback"),
     },
@@ -109,10 +114,10 @@ export async function signInWithEmail(
 /**
  * Send the "forgot password" link.
  *
- * The link is requested through a client that sends no PKCE challenge, so the
- * emailed link carries the session in its URL fragment. That link opens in
- * any browser — a phone, a second device, a browser that never asked for it —
- * whereas a PKCE link can only be redeemed where the request was made.
+ * The recovery client requests a PKCE link, so the emailed URL carries a
+ * single-use code (`?code=…`) instead of session tokens in the fragment —
+ * tokens in a fragment can be redeemed by any browser that ever sees the URL,
+ * while the PKCE code can only be exchanged where the request was made.
  */
 export async function sendPasswordReset(email: string): Promise<void> {
   const { error } = await getRecoveryClient().auth.resetPasswordForEmail(

@@ -2,6 +2,10 @@ export type ThemeMode = "light" | "dark"
 
 export const THEME_STORAGE_KEY = "sitesurveyor-theme"
 
+/** Fired on `window` whenever the theme is applied, so same-tab listeners (the
+ * `storage` event does not fire in the tab that changed it) can react. */
+export const THEME_EVENT = "sitesurveyor:theme"
+
 export function getStoredTheme(): ThemeMode | null {
   const value =
     typeof localStorage === "undefined" ? null : localStorage.getItem(THEME_STORAGE_KEY)
@@ -26,6 +30,7 @@ export function applyTheme(theme: ThemeMode): void {
   if (meta) {
     meta.setAttribute("content", theme === "dark" ? "#0d0f0e" : "#d92d20")
   }
+  window.dispatchEvent(new CustomEvent<ThemeMode>(THEME_EVENT, { detail: theme }))
 }
 
 /** Persists the choice and applies it immediately. */

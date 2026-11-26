@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { RefreshCw, Loader2, ChevronDown, ScrollText } from "lucide-react";
+import { RefreshCw, Loader2, ChevronDown, ScrollText, Download } from "lucide-react";
 
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
 import { useAsyncAction } from "../../hooks/useAsyncAction.ts";
@@ -133,6 +133,56 @@ export default function AdminAuditPage({ isPlatformAdmin }: AdminAuditPageProps)
     return Array.from(set).sort();
   }, [entries]);
 
+  const [exporting, setExporting] = useState(false);
+
+  const exportCsv = useCallback(async () => {
+    setExporting(true);
+    try {
+      // Pull the filtered log in one large batch (cap 5000 rows) and download
+      // it as CSV for compliance/forensics.
+      const all = await listAuditLogs({
+        limit: 5000,
+        offset: 0,
+        workspaceId: filterWsId || null,
+        action: filterAction || null,
+      });
+      const escape = (value: unknown): string => {
+        if (value === null || value === undefined) return "";
+        const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const header = ["id", "created_at", "workspace_id", "actor_user_id", "entity_table", "entity_id", "action", "details"];
+      const lines = [
+        header.join(","),
+        ...all.map((e) =>
+          [
+            e.id,
+            e.created_at,
+            e.workspace_id ?? "",
+            e.actor_user_id ?? "",
+            e.entity_table ?? "",
+            e.entity_id ?? "",
+            e.action,
+            e.details,
+          ]
+            .map(escape)
+            .join(","),
+        ),
+      ];
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sitesurveyor-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to export audit log.");
+    } finally {
+      setExporting(false);
+    }
+  }, [filterWsId, filterAction]);
+
   if (!isPlatformAdmin) return null;
 
   return (
@@ -143,20 +193,36 @@ export default function AdminAuditPage({ isPlatformAdmin }: AdminAuditPageProps)
         subtitle="Cross-workspace activity trail — who did what, when"
         meta={`${entries.length} ${entries.length === 1 ? "entry" : "entries"}`}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadPage(0, false)}
-            disabled={loading}
-            className="gap-2"
-          >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-            Refresh
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void exportCsv()}
+              disabled={exporting || loading}
+              className="gap-2"
+            >
+              {exporting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              Export CSV
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadPage(0, false)}
+              disabled={loading}
+              className="gap-2"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Refresh
+            </Button>
+          </>
         }
       />
 

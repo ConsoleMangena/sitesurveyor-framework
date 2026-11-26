@@ -13,6 +13,7 @@ import {
 } from "../../lib/repositories/notifications.ts";
 import type { WorkspaceView } from "../../features/workspace/types.ts";
 import { Button } from "../../components/ui/button.tsx";
+import { SwipeableRow } from "../../components/ui/swipeable-row.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import {
   Card,
@@ -36,6 +37,7 @@ import {
   getNotificationCategory,
   getNotificationTargetView,
   NOTIFICATION_CATEGORIES,
+  type NotificationCategory,
 } from "../../components/workspace/notificationTypes.tsx";
 
 interface NotificationsPageProps {
@@ -74,14 +76,28 @@ export default function NotificationsPage({
   } = useNotifications(workspaceId, 60);
 
   const [filter, setFilter] = useState<NotificationFilter>("all");
+  const [category, setCategory] = useState<NotificationCategory | "all">("all");
   const [refreshing, setRefreshing] = useState(false);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
 
   const filteredNotifications = useMemo(() => {
-    if (filter === "all") return notifications;
-    return notifications.filter((notification) => notification.status === filter);
-  }, [filter, notifications]);
+    return notifications.filter((notification) => {
+      if (filter !== "all" && notification.status !== filter) return false;
+      if (category !== "all" && getNotificationCategory(notification) !== category) return false;
+      return true;
+    });
+  }, [filter, category, notifications]);
+
+  /** Categories actually present, with counts, for the type filter chips. */
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<NotificationCategory, number>();
+    for (const notification of notifications) {
+      const c = getNotificationCategory(notification);
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [notifications]);
 
   const readCount = notifications.filter((notification) => notification.status === "read").length;
 
@@ -214,6 +230,49 @@ export default function NotificationsPage({
         </TabsList>
       </Tabs>
 
+      {categoryCounts.length > 1 ? (
+        <div
+          role="navigation"
+          aria-label="Filter by type"
+          className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-border bg-muted p-1 sm:flex-wrap sm:overflow-visible"
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-current={category === "all" ? "true" : undefined}
+            onClick={() => setCategory("all")}
+            className={cn(
+              "shrink-0 rounded-full",
+              category === "all"
+                ? "bg-background text-foreground shadow-sm hover:bg-background"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            All types
+          </Button>
+          {categoryCounts.map(([cat, count]) => (
+            <Button
+              key={cat}
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-current={category === cat ? "true" : undefined}
+              onClick={() => setCategory(cat)}
+              className={cn(
+                "shrink-0 rounded-full",
+                category === cat
+                  ? "bg-background text-foreground shadow-sm hover:bg-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {NOTIFICATION_CATEGORIES[cat].badge}
+              <span className="ml-1 text-xs text-muted-foreground/80">{count}</span>
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
       <Card>
         <CardContent className="p-0">
           {loading && notifications.length === 0 ? (
@@ -230,9 +289,9 @@ export default function NotificationsPage({
                 </EmptyMedia>
                 <EmptyTitle>No notifications</EmptyTitle>
                 <EmptyDescription>
-                  {filter === "all"
+                  {filter === "all" && category === "all"
                     ? "You're all caught up. New alerts will show up here in real time."
-                    : `No ${filter} notifications found in this workspace.`}
+                    : `No ${category !== "all" ? NOTIFICATION_CATEGORIES[category].label.toLowerCase() : ""}${filter !== "all" ? ` ${filter}` : ""} notifications found in this workspace.`}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -247,21 +306,26 @@ export default function NotificationsPage({
                   const isUnread = notification.status === "unread";
 
                   return (
-                    <div
+                    <SwipeableRow
                       key={notification.id}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          openNotification(notification);
-                        }
-                      }}
+                      onTap={() => openNotification(notification)}
+                      actions={[
+                        isUnread
+                          ? { label: "Read", icon: Check, onClick: () => void markRead(notification.id) }
+                          : { label: "Unread", icon: Bell, onClick: () => void markUnread(notification.id) },
+                        {
+                          label: "Delete",
+                          icon: Trash2,
+                          destructive: true,
+                          onClick: () => void deleteNotification(notification.id),
+                        },
+                      ]}
+                    >
+                    <div
                       className={cn(
                         "group relative flex w-full flex-col gap-3 p-4 text-left transition-colors sm:flex-row sm:items-start sm:p-5 hover:bg-muted/50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
                         isUnread ? "bg-primary/[0.03]" : "opacity-90",
                       )}
-                      onClick={() => openNotification(notification)}
                     >
                       {/* Left: Category Icon with Unread Indicator */}
                       <div className="flex items-center gap-3 sm:block">
@@ -372,6 +436,7 @@ export default function NotificationsPage({
                         </Button>
                       </div>
                     </div>
+                    </SwipeableRow>
                   );
                 })}
               </div>

@@ -1149,3 +1149,615 @@
     height: 32px;
   }
 }
+
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   ArcGIS-Pro skin for the EO console, the export dialog and the new-survey form.
+   The workbench is a desktop GIS, so its chrome keeps the Pro recipe — squared
+   corners, 1px seams, ArcGIS blue accent — but it follows the app theme now:
+   the base block below is the light workstation palette, and the .dark /
+   [data-theme="dark"] block underneath is the dark one. Everything is scoped
+   to .sw-console / .sw-export / .sw-setup: the token overrides re-theme every
+   Tailwind/shadcn surface inside, and the rules after them restyle the ribbon,
+   panels, status bar, map furniture and Leaflet controls into the Pro look.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.sw-console,
+.sw-export,
+.sw-setup {
+  color-scheme: light;
+  --radius: 3px;
+
+  /* window + canvas */
+  --background: #f2f4f6;
+  --foreground: #21272e;
+  /* panels */
+  --card: #ffffff;
+  --card-foreground: #21272e;
+  /* raised surfaces: popovers */
+  --popover: #ffffff;
+  --popover-foreground: #21272e;
+  /* ArcGIS blue accent */
+  --primary: #007ac2;
+  --primary-foreground: #ffffff;
+  --ring: #0f8ad8;
+  --secondary: #e4e9ed;
+  --secondary-foreground: #21272e;
+  --muted: #e9edf0;
+  --muted-foreground: #5c6770;
+  --accent: #dde4e9;
+  --accent-foreground: #21272e;
+  --border: #d2d9de;
+  --input: #b9c2c9;
+  --destructive: #d64545;
+  --destructive-foreground: #ffffff;
+
+  /* Pro chrome pieces that have no shadcn token of their own */
+  --sw-chrome: #e7ebee;
+  --sw-ribbon: #f7f9fa;
+  --sw-panel-head: #eef1f4;
+  --sw-strong: #171b1f;
+  --sw-text-2: #414b54;
+  --sw-dim: #6b7680;
+  --sw-edge: #dfe4e8;
+  --sw-hover: #e2e7eb;
+  --sw-accent-fg: #005f9e;
+  --sw-map-canvas: #dfe3e7;
+  --sw-chip-bg: rgb(255 255 255 / 0.9);
+  --sw-chip-fg: #4b5560;
+  --sw-band-high-fg: #157347;
+  --sw-band-mid-fg: #8a6a1a;
+  --sw-band-low-fg: #c23a3a;
+  --sw-danger-fg: #c23a3a;
+
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.dark .sw-console,
+.dark .sw-export,
+.dark .sw-setup,
+[data-theme="dark"] .sw-console,
+[data-theme="dark"] .sw-export,
+[data-theme="dark"] .sw-setup {
+  color-scheme: dark;
+
+  --background: #1e1e1e;
+  --foreground: #e8e8e8;
+  --card: #2b2b2b;
+  --card-foreground: #e8e8e8;
+  --popover: #333333;
+  --popover-foreground: #e8e8e8;
+  --primary: #007ac2;
+  --primary-foreground: #ffffff;
+  --ring: #0f8ad8;
+  --secondary: #3c3c3c;
+  --secondary-foreground: #e8e8e8;
+  --muted: #333333;
+  --muted-foreground: #a3a3a3;
+  --accent: #3d3d3d;
+  --accent-foreground: #ffffff;
+  --border: #484848;
+  --input: #555555;
+  --destructive: #e05252;
+  --destructive-foreground: #ffffff;
+
+  --sw-chrome: #262626;
+  --sw-ribbon: #2f2f2f;
+  --sw-panel-head: #333333;
+  --sw-strong: #f0f0f0;
+  --sw-text-2: #d4d4d4;
+  --sw-dim: #a3a3a3;
+  --sw-edge: #454545;
+  --sw-hover: #383838;
+  --sw-accent-fg: #7cc4ee;
+  --sw-map-canvas: #161616;
+  --sw-chip-bg: rgb(24 24 24 / 0.88);
+  --sw-chip-fg: #b5b5b5;
+  --sw-band-high-fg: #7ee2a0;
+  --sw-band-mid-fg: #f0c268;
+  --sw-band-low-fg: #f09a9a;
+  --sw-danger-fg: #f09a9a;
+
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* ── Title bar: chrome strip, breadcrumb in muted grey ── */
+.sw-console .sw-console__titlebar {
+  background: var(--sw-chrome);
+  border-bottom-color: var(--border);
+}
+
+.sw-console .sw-console__crumbs {
+  color: var(--sw-dim);
+}
+
+.sw-console .sw-console__crumbs b {
+  color: var(--sw-strong);
+}
+
+/* ── Ribbon: tab strip over tool row, squared tabs, blue active underline ── */
+.sw-console .sw-ribbon {
+  background: var(--sw-ribbon);
+  border-bottom-color: var(--border);
+}
+
+.sw-console .sw-ribbon__tabs {
+  background: var(--sw-chrome);
+  border-bottom-color: var(--border);
+  padding: 0 8px;
+}
+
+.sw-console .sw-ribbon__tablist {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.sw-console .sw-ribbon__tablist [role="tab"] {
+  border-radius: 0;
+  height: 30px;
+  padding: 0 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sw-dim);
+  border-bottom: 2px solid transparent;
+}
+
+.sw-console .sw-ribbon__tablist [role="tab"]:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.sw-console .sw-ribbon__tablist [role="tab"][aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 600;
+  border-bottom-color: var(--primary);
+  box-shadow: none;
+}
+
+.sw-console .sw-ribbon__tablist [role="tab"][aria-selected="true"] > span:first-child {
+  color: var(--sw-accent-fg);
+}
+
+.sw-console .sw-ribbon__group {
+  border-right-color: var(--sw-edge);
+}
+
+/* Ribbon tool buttons: squared chips, blue when pressed */
+.sw-console .sw-ribbon [role="toolbar"] button {
+  border-radius: 3px;
+}
+
+.sw-console .sw-ribbon [role="group"] > button[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--primary) 22%, transparent);
+  border-color: var(--primary);
+  color: var(--sw-accent-fg);
+}
+
+/* ── Panels: docks with header strip and blue pane tabs ── */
+.sw-console .sw-panel,
+.sw-console .sw-dock {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+.sw-console .sw-panel__header {
+  background: var(--sw-panel-head);
+  border-bottom-color: var(--border);
+}
+
+.sw-console .sw-panel__title {
+  color: var(--sw-text-2);
+}
+
+.sw-console .sw-block + .sw-block {
+  border-top-color: var(--accent);
+}
+
+.sw-console .sw-pane-tabs {
+  border-radius: 3px;
+  background: var(--sw-chrome);
+  border-color: var(--border);
+  margin: 8px 8px 0;
+}
+
+.sw-console .sw-pane-tab {
+  border-radius: 2px;
+  color: var(--sw-dim);
+}
+
+.sw-console .sw-pane-tab:hover {
+  color: var(--foreground);
+}
+
+.sw-console .sw-pane-tab[data-active="true"] {
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+/* ── Contents rows, swatches, layer rows ── */
+.sw-console .sw-layer {
+  color: var(--sw-text-2);
+}
+
+.sw-console .sw-layer input {
+  accent-color: var(--primary);
+}
+
+.sw-console .sw-swatch {
+  border-color: var(--input);
+}
+
+/* ── Dense attribute table: grid + blue selection ── */
+.sw-console .sw-attr-table th {
+  background: var(--sw-panel-head);
+  color: var(--sw-dim);
+  border-bottom-color: var(--border);
+}
+
+.sw-console .sw-attr-table td {
+  border-bottom-color: var(--sw-edge);
+  color: var(--sw-text-2);
+}
+
+.sw-console .sw-attr-table tbody tr[role="button"]:hover,
+.sw-console .sw-attr-table tbody tr[role="button"]:focus-visible {
+  background: var(--sw-hover);
+}
+
+.sw-console .sw-attr-table tbody tr[data-selected="true"] {
+  background: color-mix(in oklab, var(--primary) 25%, transparent);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+/* ── Status bar: bottom seam of the window ── */
+.sw-console .sw-console__status {
+  background: var(--sw-chrome);
+  border-top-color: var(--border);
+  color: var(--sw-dim);
+}
+
+.sw-console .sw-status__sep {
+  background: var(--input);
+}
+
+/* ── Map: canvas backdrop while tiles load, Leaflet chrome in palette ── */
+.sw-console .sw-map-shell,
+.sw-console .sw-map-shell .leaflet-container {
+  background: var(--sw-map-canvas);
+}
+
+.sw-console .sw-map-shell .leaflet-control-zoom a {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.sw-console .sw-map-shell .leaflet-control-zoom a:hover {
+  background: var(--accent);
+}
+
+.sw-console .sw-map-shell .leaflet-control-attribution {
+  background: color-mix(in oklab, var(--sw-map-canvas) 82%, transparent);
+  color: var(--sw-dim);
+}
+
+.sw-console .sw-map-shell .leaflet-control-attribution a {
+  color: var(--sw-text-2);
+}
+
+.sw-console .sw-map-shell .leaflet-popup-content-wrapper,
+.sw-console .sw-map-shell .leaflet-popup-tip {
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+.sw-console .sw-popup__line {
+  color: var(--sw-dim);
+}
+
+.sw-console .sw-map-shell .leaflet-bar {
+  border-color: var(--border);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+}
+
+/* ── Map furniture: squared chips and edge tabs on the canvas ── */
+.sw-console .sw-chip,
+.sw-console .sw-measure {
+  border-radius: 3px;
+  background: var(--sw-chip-bg);
+  border-color: var(--border);
+  color: var(--sw-chip-fg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.sw-console .sw-chip b {
+  color: var(--sw-strong);
+}
+
+.sw-console .sw-chip--accent {
+  border-color: var(--primary);
+  color: var(--sw-accent-fg);
+}
+
+.sw-console .sw-measure__value {
+  color: var(--sw-strong);
+}
+
+.sw-console .sw-measure button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.sw-console .sw-tab {
+  border-radius: 3px;
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.sw-console .sw-tab:hover {
+  background: var(--accent);
+}
+
+/* ── Queue pill and score bands keep their signal colours in both themes ── */
+.sw-console .sw-pill {
+  background: var(--muted);
+  border-color: var(--border);
+  color: var(--sw-text-2);
+}
+
+.sw-console .sw-band--high { background: rgb(63 185 80 / 0.22); color: var(--sw-band-high-fg); }
+.sw-console .sw-band--mid  { background: rgb(210 153 34 / 0.22); color: var(--sw-band-mid-fg); }
+.sw-console .sw-band--low  { background: rgb(224 82 82 / 0.20); color: var(--sw-band-low-fg); }
+.sw-console .sw-band--none { background: var(--muted); color: var(--sw-dim); }
+
+/* ── Forms inside the skinned surfaces: inputs inherit the palette's
+      color-scheme (light or dark), focus ring is the Pro blue ── */
+.sw-console :focus-visible,
+.sw-export :focus-visible,
+.sw-setup :focus-visible {
+  outline-color: var(--ring);
+}
+
+/* The export dialog rides the same skin: the sheet preview itself stays white
+   paper (it is the print product), everything around it follows the theme. */
+.sw-export .sw-chip { border-radius: 3px; }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   New-survey setup form (sw-setup): same Pro workstation palette as the console,
+   in either app theme. Layout is a title bar (breadcrumb + back action) over a
+   two-column workspace (specification on the left, data feeds + credit cost on
+   the right) with an action bar pinned to the bottom edge of the panel.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+.sw-setup {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.sw-setup__titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--sw-chrome);
+  border-bottom: 1px solid var(--border);
+}
+
+.sw-setup__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 3px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.sw-setup__crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--sw-dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sw-setup__crumbs b {
+  color: var(--sw-strong);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-setup__heading {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--sw-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-setup__sep {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--sw-dim);
+}
+
+/* On narrow screens drop the leading "Projects" crumb so the project name and
+   the form title keep room instead of collapsing to initials. */
+@media (max-width: 640px) {
+  .sw-setup__crumbs > span:first-child,
+  .sw-setup__crumbs > .sw-setup__sep:first-of-type {
+    display: none;
+  }
+}
+
+.sw-setup__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  background: var(--background);
+}
+
+@media (min-width: 1024px) {
+  .sw-setup__body {
+    grid-template-columns: minmax(0, 1fr) 372px;
+    align-items: start;
+  }
+}
+
+.sw-setup__col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Panels: cards with a raised header strip, squared corners. */
+.sw-setup__panel {
+  gap: 0;
+  padding: 0;
+  border-radius: 3px;
+  border-color: var(--border);
+  background: var(--card);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.sw-setup__panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--sw-panel-head);
+  border-bottom: 1px solid var(--border);
+}
+
+.sw-setup__panel-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+
+.sw-setup__panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px;
+}
+
+/* Active feed chips. */
+.sw-setup__feeds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--muted);
+  padding: 10px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.sw-setup__feeds-label {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.sw-setup__chip {
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--background);
+  padding: 2px 8px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.sw-setup__sources {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.sw-setup details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.sw-setup details summary:hover {
+  color: var(--foreground);
+}
+
+.sw-setup__notice {
+  grid-column: 1 / -1;
+  border: 1px dashed var(--border);
+  border-radius: 3px;
+  background: var(--muted);
+  padding: 24px;
+  text-align: center;
+}
+
+/* Alerts above the action bar. */
+.sw-setup__alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 14px;
+  background: var(--background);
+}
+
+.sw-setup__alert {
+  border: 1px solid rgb(224 82 82 / 0.4);
+  border-radius: 3px;
+  background: rgb(224 82 82 / 0.1);
+  color: var(--sw-danger-fg);
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.sw-setup__alert--plain {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+/* Action bar along the bottom edge. */
+.sw-setup__footer {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--sw-chrome);
+  border-top: 1px solid var(--border);
+}
+
+@media (min-width: 640px) {
+  .sw-setup__footer {
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+}

@@ -13,6 +13,7 @@ import {
   IconArrowsMaximize,
   IconArrowsMove,
   IconArrowRight,
+  IconCash,
   IconClock,
   IconCurrentLocation,
   IconMapPin,
@@ -23,13 +24,14 @@ import {
   IconRoute,
 } from "@tabler/icons-react";
 import {
-  BASEMAP_ATTRIBUTION,
-  BASEMAP_BASE_URL,
-  BASEMAP_LABELS_URL,
-  BASEMAP_MAX_NATIVE_ZOOM,
+  defaultPublicBasemapId,
+  publicBasemapById,
 } from "../map/basemap.ts";
+import BasemapSwitcher from "../map/BasemapSwitcher.tsx";
+import { useThemeMode } from "../../hooks/use-theme.ts";
 import type { HireVehicle, LocationCoordinate, VehicleTierId } from "../../lib/transportHire.ts";
 import {
+  calculateHireFare,
   calculateRoadDistanceKm,
   estimateDriveDurationMinutes,
   formatCoordinates,
@@ -51,6 +53,9 @@ export interface TransportMapHandle {
 interface TransportMapProps {
   pickup: LocationCoordinate;
   dropoff: LocationCoordinate;
+  /** Radius (m) of the GPS fix the pickup came from; drawn as a dashed
+   *  accuracy circle so a coarse fix is visibly approximate. */
+  pickupAccuracy?: number | null;
   vehicles: HireVehicle[];
   selectedVehicleId: string | null;
   activePinMode: "pickup" | "dropoff" | null;
@@ -180,6 +185,7 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
     {
       pickup,
       dropoff,
+      pickupAccuracy,
       vehicles,
       selectedVehicleId,
       activePinMode,
@@ -196,6 +202,21 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
     // does not need to depend on the pickup coordinate.
     const initialCenterRef = useRef<L.LatLngTuple>([pickup.lat, pickup.lng]);
     const [zoomLevel, setZoomLevel] = useState(DEFAULT_ZOOM);
+    // The basemap follows the app theme until the visitor picks a style, the
+    // same convention as the public market globe.
+    const { theme } = useThemeMode();
+    const basemapChosen = useRef(false);
+    const [basemapId, setBasemapId] = useState(() => defaultPublicBasemapId(theme));
+
+    useEffect(() => {
+      if (!basemapChosen.current) setBasemapId(defaultPublicBasemapId(theme));
+    }, [theme]);
+
+    const chooseBasemap = useCallback((id: string) => {
+      basemapChosen.current = true;
+      setBasemapId(id);
+    }, []);
+
     const layersRef = useRef<{
       baseLayer?: L.TileLayer;
       labelsLayer?: L.TileLayer;
@@ -203,6 +224,7 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
       routeGlowLayer?: L.Polyline;
       routeLayer?: L.Polyline;
       pickupMarker?: L.Marker;
+      pickupAccuracyCircle?: L.Circle;
       dropoffMarker?: L.Marker;
       vehicleMarkersGroup?: L.LayerGroup;
     }>({});
@@ -214,6 +236,12 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
       dropoff.lng,
     );
     const routeDuration = estimateDriveDurationMinutes(routeDistance);
+    // Cheapest fare across every tier, so the route card can show "from $X".
+    const fromFare = Math.min(
+      ...Object.values(VEHICLE_TIERS).map(
+        (tier) => calculateHireFare(tier, routeDistance).totalFare,
+      ),
+    );
 
     const tierCounts = useMemo(() => {
       const counts = new Map<VehicleTierId, number>();
@@ -298,22 +326,13 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
         attributionControl: false,
       });
 
-      const base = L.tileLayer(BASEMAP_BASE_URL, {
-        maxNativeZoom: BASEMAP_MAX_NATIVE_ZOOM,
-        maxZoom: 19,
-        attribution: BASEMAP_ATTRIBUTION,
-      }).addTo(map);
-
-      const labels = L.tileLayer(BASEMAP_LABELS_URL, {
-        maxNativeZoom: BASEMAP_MAX_NATIVE_ZOOM,
-        maxZoom: 19,
-      }).addTo(map);
+      // Basemap tiles are added by the basemap effect below, so the style can
+      // be swapped without recreating the map.
+      L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
 
       const vehicleGroup = L.layerGroup().addTo(map);
 
       layersRef.current = {
-        baseLayer: base,
-        labelsLayer: labels,
         vehicleMarkersGroup: vehicleGroup,
       };
 
@@ -331,6 +350,29 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
         layersRef.current = {};
       };
     }, []);
+
+    // Swap the basemap style in place when the visitor picks one (or the app
+    // theme changes the default): remove the old tile layers, add the new pair.
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      const basemap = publicBasemapById(basemapId);
+      if (layersRef.current.baseLayer) map.removeLayer(layersRef.current.baseLayer);
+      if (layersRef.current.labelsLayer) map.removeLayer(layersRef.current.labelsLayer);
+      layersRef.current.baseLayer = L.tileLayer(basemap.url, {
+        attribution: basemap.attribution,
+        maxNativeZoom: basemap.maxNativeZoom,
+        maxZoom: 19,
+        noWrap: false,
+      }).addTo(map);
+      layersRef.current.labelsLayer = basemap.labelsUrl
+        ? L.tileLayer(basemap.labelsUrl, {
+            maxNativeZoom: basemap.maxNativeZoom,
+            maxZoom: 19,
+            noWrap: false,
+          }).addTo(map)
+        : undefined;
+    }, [basemapId]);
 
     // Track zoom so the fleet can collapse into one readable callout at
     // national scale, then fan out into individual vehicle pins up close.
@@ -369,6 +411,28 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
         map.off("click", handleMapClick);
       };
     }, [activePinMode, onCoordinatesChange]);
+
+    // Accuracy circle around a GPS-derived pickup: draws the radius the
+    // browser vouches for, so a coarse (Wi-Fi/IP) fix is visibly approximate
+    // instead of looking like an exact point.
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      if (layersRef.current.pickupAccuracyCircle) {
+        map.removeLayer(layersRef.current.pickupAccuracyCircle);
+        layersRef.current.pickupAccuracyCircle = undefined;
+      }
+      if (pickupAccuracy && pickupAccuracy > 0) {
+        layersRef.current.pickupAccuracyCircle = L.circle([pickup.lat, pickup.lng], {
+          radius: pickupAccuracy,
+          className: "transport-accuracy-circle",
+          weight: 1.5,
+          dashArray: "5 5",
+          fillOpacity: 0.06,
+          interactive: false,
+        }).addTo(map);
+      }
+    }, [pickup.lat, pickup.lng, pickupAccuracy]);
 
     // Update Draggable Waypoint Markers & Dual-Layer Route Polyline
     useEffect(() => {
@@ -606,6 +670,20 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
           },
         );
 
+        if (isSelected) {
+          // Soft pulsing halo under the selected vehicle, mirroring the
+          // market globe's emphasis on the active listing.
+          L.circleMarker([vehicle.currentLat, vehicle.currentLng], {
+            radius: 26,
+            color: theme.dot,
+            weight: 2,
+            fillColor: theme.dot,
+            fillOpacity: 0.15,
+            className: "transport-pin-pulse",
+            interactive: false,
+          }).addTo(group);
+        }
+
         group.addLayer(vMarker);
       });
     }, [vehicles, selectedVehicleId, onSelectVehicle, zoomLevel, pickup]);
@@ -625,7 +703,12 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
           highlights it in the fleet below.
         </p>
 
-        <div ref={containerRef} className="absolute inset-0 z-0 min-h-[360px]" />
+        <div
+          ref={containerRef}
+          className="absolute inset-0 z-0 min-h-[360px]"
+          tabIndex={0}
+          aria-label="Transport dispatch map. Use arrow keys to pan and plus and minus to zoom once focused."
+        />
 
         <div className="pointer-events-none absolute inset-0 z-10">
           <div className="pointer-events-auto absolute left-3 top-3 hidden w-[min(19rem,calc(100%-4.75rem))] sm:left-5 sm:top-5 sm:block">
@@ -658,7 +741,7 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
+                <div className="grid grid-cols-3 gap-2 border-t border-border/60 pt-2">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                       <IconRoad className="size-3.5" aria-hidden="true" />
@@ -685,6 +768,19 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
                       </span>
                     </span>
                   </span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/25">
+                      <IconCash className="size-3.5" aria-hidden="true" />
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        From
+                      </span>
+                      <span className="truncate font-mono text-xs font-bold tabular-nums text-primary">
+                        ${fromFare.toFixed(2)}
+                      </span>
+                    </span>
+                  </span>
                 </div>
 
                 {tierCounts.length === 0 ? (
@@ -693,6 +789,24 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
                   </p>
                 ) : null}
               </div>
+            </div>
+          </div>
+
+          {/* Compact route summary chip for small screens, where the preview
+              card above is hidden. */}
+          <div className="pointer-events-auto absolute left-3 top-3 sm:left-5 sm:top-5 sm:hidden">
+            <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-background/92 px-2.5 py-1.5 shadow-sm backdrop-blur-md">
+              <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-success/12 text-[10px] font-bold text-success ring-1 ring-success/25">
+                A
+              </span>
+              <IconArrowRight className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+              <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[10px] font-bold text-primary ring-1 ring-primary/25">
+                B
+              </span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-foreground">
+                {routeDistance.toLocaleString()} km · {formatDriveDuration(routeDuration)} ·{" "}
+                <span className="text-primary">~${fromFare.toFixed(2)}</span>
+              </span>
             </div>
           </div>
 
@@ -721,6 +835,7 @@ export const TransportMap = forwardRef<TransportMapHandle, TransportMapProps>(
                 <IconMinus className="size-4" aria-hidden="true" />
               </button>
             </div>
+            <BasemapSwitcher value={basemapId} onChange={chooseBasemap} />
           </div>
 
           <div

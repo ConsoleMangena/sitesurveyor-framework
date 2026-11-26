@@ -10,11 +10,29 @@ import type { SurveyCategory } from "../repositories/satelliteSurveys.ts";
 export const SURVEY_CATEGORY_OPTIONS: {
   id: SurveyCategory;
   dossier: DossierCategory;
+  /** One line on what the domain answers — shown in the type picker. */
+  blurb: string;
 }[] = [
-  { id: "water", dossier: "water" },
-  { id: "minerals", dossier: "minerals" },
-  { id: "soil", dossier: "soil_land" },
-  { id: "hazard", dossier: "hazard_safety" },
+  {
+    id: "water",
+    dossier: "water",
+    blurb: "Find groundwater: depth to water, springs and wet zones, ranked as borehole targets.",
+  },
+  {
+    id: "minerals",
+    dossier: "minerals",
+    blurb: "Screen for mineral prospectivity — which deposit systems are indicated and where to explore first.",
+  },
+  {
+    id: "soil",
+    dossier: "soil_land",
+    blurb: "Map soil and land capability — what the ground can carry, farm or irrigate.",
+  },
+  {
+    id: "hazard",
+    dossier: "hazard_safety",
+    blurb: "Flag hazards and safe build sites — slopes, flood exposure and unstable ground.",
+  },
 ];
 
 export type DossierCategory = "water" | "minerals" | "soil_land" | "hazard_safety";

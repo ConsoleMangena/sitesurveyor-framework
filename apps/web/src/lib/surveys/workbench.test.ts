@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   BASEMAPS,
@@ -165,8 +165,40 @@ describe("scale", () => {
   });
 
   it("offers the basemaps the canvas can actually tile", () => {
-    expect(BASEMAPS.map((base) => base.id)).toEqual(["satellite", "sentinel", "street"]);
+    expect(BASEMAPS.map((base) => base.id)).toEqual(["satellite", "sentinel", "street", "dark"]);
     expect(basemapById("nothing")).toBe(BASEMAPS[0]);
+  });
+
+  it("uses keyless Esri canvas basemaps by default (CARTO raster needs an entitled key)", () => {
+    // No VITE_CARTO_API_KEY in the test env: street + dark must load without any key.
+    for (const id of ["street", "dark"] as const) {
+      const base = basemapById(id);
+      expect(base.url).toContain("server.arcgisonline.com");
+      expect(base.url).not.toContain("key=");
+    }
+    // The dark canvas carries its label overlay.
+    expect(basemapById("dark").labelsUrl).toContain("World_Dark_Gray_Reference");
+  });
+
+  it("keys CARTO tile URLs only when VITE_CARTO_API_KEY is set", async () => {
+    vi.resetModules();
+    vi.stubEnv("VITE_CARTO_API_KEY", "test-key-123");
+    const keyed = await import("./workbench.ts");
+    expect(keyed.cartoTileUrl("dark_all")).toBe(
+      "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=test-key-123",
+    );
+    expect(keyed.BASEMAPS.find((b) => b.id === "street")?.url).toContain("basemaps.cartocdn.com");
+    expect(keyed.BASEMAPS.find((b) => b.id === "street")?.url).toContain("key=test-key-123");
+
+    vi.resetModules();
+    vi.stubEnv("VITE_CARTO_API_KEY", "");
+    const unkeyed = await import("./workbench.ts");
+    expect(unkeyed.cartoTileUrl("rastertiles/voyager")).toBe(
+      "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    );
+    // Keyless: basemaps point at Esri, not CARTO.
+    expect(unkeyed.BASEMAPS.find((b) => b.id === "dark")?.url).toContain("server.arcgisonline.com");
+    vi.unstubAllEnvs();
   });
 });
 

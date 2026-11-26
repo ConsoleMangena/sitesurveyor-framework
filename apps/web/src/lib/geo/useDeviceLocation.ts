@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   cacheDeviceLocation,
   clearDeviceLocationCache,
+  isStaleDeviceLocation,
   readCachedDeviceLocation,
   requestDeviceLocation,
   type DeviceLocation,
@@ -9,12 +10,16 @@ import {
 } from "./deviceLocation.ts";
 
 export interface UseDeviceLocation extends DeviceLocationState {
-  /** Ask for a fresh GPS fix. Returns the fix, or null when it failed. */
+  /** Ask for a fresh GPS fix (never a stale browser cache). Returns the fix,
+   *  or null when it failed. */
   locate: () => Promise<DeviceLocation | null>;
   /** Forget the fix (and its cache) so a user can re-centre deliberately. */
   clear: () => void;
   /** A cached fix from an earlier visit is already in hand. */
   fromCache: boolean;
+  /** The in-hand fix is older than DEVICE_LOCATION_STALE_MS — fine for rough
+   *  "near you" grouping, not trustworthy as an exact pickup point. */
+  isStale: boolean;
 }
 
 /**
@@ -46,12 +51,15 @@ export function useDeviceLocation(): UseDeviceLocation {
   );
   const [error, setError] = useState<string | null>(null);
   const [fromCache, setFromCache] = useState(() => readCachedDeviceLocation() !== null);
+  // Recomputed every render so a fix that was fresh at mount ages visibly.
+  const isStale = location !== null && isStaleDeviceLocation(location);
 
   const locate = useCallback(async () => {
     setStatus("locating");
     setError(null);
     try {
-      const fix = await requestDeviceLocation();
+      // User-initiated: demand a fresh fix, never a stale browser cache.
+      const fix = await requestDeviceLocation({ maximumAge: 0, timeout: 20_000 });
       setLocation(fix);
       setStatus("granted");
       setFromCache(false);
@@ -83,7 +91,9 @@ export function useDeviceLocation(): UseDeviceLocation {
     let cancelled = false;
     void permissionAlreadyGranted().then((granted) => {
       if (!granted || cancelled) return;
-      requestDeviceLocation()
+      // Background refresh: a position up to a minute old is fine here, it
+      // only warms the "near you" grouping before the user asks for a fix.
+      requestDeviceLocation({ maximumAge: 60_000, timeout: 15_000 })
         .then((fix) => {
           if (cancelled) return;
           setLocation(fix);
@@ -100,5 +110,5 @@ export function useDeviceLocation(): UseDeviceLocation {
     };
   }, []);
 
-  return { location, status, error, locate, clear, fromCache };
+  return { location, status, error, locate, clear, fromCache, isStale };
 }

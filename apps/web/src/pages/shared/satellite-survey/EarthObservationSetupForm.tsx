@@ -3,9 +3,13 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Loader,
+  Plus,
   Satellite,
+  Upload,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button.tsx";
@@ -17,7 +21,6 @@ import type { SurveyCategory } from "../../../lib/repositories/satelliteSurveys.
 import { createJob, type JobWithProject } from "../../../lib/repositories/jobs.ts";
 import {
   AOI_CHOICES,
-  CATEGORY_LABELS,
   PRIORITY_CHOICES,
   SURVEY_CATEGORY_OPTIONS,
   coverageNoteFor,
@@ -40,8 +43,18 @@ import {
   serializeJobSpec,
 } from "../../../lib/surveys/jobSpec.ts";
 import CreditCostPanel from "../../../components/surveys/CreditCostPanel.tsx";
+import SurveyTypePicker from "../../../components/surveys/SurveyTypePicker.tsx";
+import {
+  GEODETIC_OVERLAYS,
+  formatOverlaySelection,
+  parseOverlaySelection,
+} from "../../../lib/surveys/geodetic.ts";
+import {
+  aoiFromShapefile,
+  type ShapefileBounds,
+} from "../../../lib/surveys/shapefile.ts";
 import FieldError from "../../../components/errors/FieldError.tsx";
-import { DEFAULT_HALF_DEG, DEFAULT_TARGET, type SurveyFormValues } from "./model.ts";
+import { DEFAULT_HALF_DEG, DEFAULT_TARGET, type SurveyFormValues, type SurveyRecurrence } from "./model.ts";
 
 const fieldClass =
   "h-10 sm:h-9 rounded-md border border-input bg-background px-3 text-[16px] sm:text-sm shadow-xs outline-none focus-visible:ring-[2px] focus-visible:ring-ring/60";
@@ -90,6 +103,13 @@ export default function EarthObservationSetupForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  /** How the AOI is defined: typed coordinates, or an uploaded shapefile whose
+   *  bounding box becomes the area. The two methods are mutually exclusive. */
+  const [aoiMethod, setAoiMethod] = useState<"coords" | "shapefile">("coords");
+  const [shapefileName, setShapefileName] = useState<string | null>(null);
+  const [shapefileBounds, setShapefileBounds] = useState<ShapefileBounds | null>(null);
+  const [shapefileError, setShapefileError] = useState<string | null>(null);
+  const [shapefileBusy, setShapefileBusy] = useState(false);
 
   const parsedLatitude = parseCoordinate(latitude);
   const parsedLongitude = parseCoordinate(longitude);
@@ -112,13 +132,59 @@ export default function EarthObservationSetupForm({
   const years = yearOptions(optical);
   const year = years.includes(composite.year) ? composite.year : DEFAULT_COMPOSITE.year;
   const chosen = values.dataSources ?? {};
+  /** Geodetic overlays ticked for this survey, stored as dataSources.geodetic. */
+  const overlays = parseOverlaySelection(chosen.geodetic);
+
+  function setOverlays(next: string[]) {
+    setSource("geodetic", formatOverlaySelection(next));
+  }
 
   function setSource(id: string, value: string) {
     onChange({ dataSources: { ...chosen, [id]: value } });
   }
 
+  /** Reads the uploaded shapefile's bounding box and applies it as the survey
+   *  centre + extent, replacing whatever the coordinate fields held. */
+  async function handleShapefile(file: File | null) {
+    if (!file) return;
+    setShapefileBusy(true);
+    setShapefileError(null);
+    try {
+      const aoi = await aoiFromShapefile(file, file.name);
+      setShapefileBounds({ west: aoi.west, south: aoi.south, east: aoi.east, north: aoi.north });
+      setShapefileName(file.name);
+      setLatitude(aoi.latitude.toFixed(5));
+      setLongitude(aoi.longitude.toFixed(5));
+      setHalfDeg(aoi.halfDeg);
+    } catch (err) {
+      setShapefileError(err instanceof Error ? err.message : "The shapefile could not be read.");
+      setShapefileName(null);
+      setShapefileBounds(null);
+    } finally {
+      setShapefileBusy(false);
+    }
+  }
+
+  /** Switching back to coordinates snaps the extent to one of the offered values,
+   *  so the select never shows a value it does not offer. */
+  function chooseMethod(method: "coords" | "shapefile") {
+    setAoiMethod(method);
+    if (method === "coords") {
+      const snapped = AOI_CHOICES.reduce(
+        (best, choice) => (Math.abs(choice.value - halfDeg) < Math.abs(best - halfDeg) ? choice.value : best),
+        AOI_CHOICES[0].value,
+      );
+      setHalfDeg(snapped);
+    }
+  }
+
   async function handleCreateSurvey() {
     setAttempted(true);
+    if (aoiMethod === "shapefile" && !shapefileName) {
+      setProblems(["Upload a shapefile of the area, or switch back to coordinates & extent."]);
+      setError(null);
+      return;
+    }
     const nextProblems = jobSpecProblems({
       title: surveyName,
       category,
@@ -167,42 +233,52 @@ export default function EarthObservationSetupForm({
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-6">
-      <div className="flex flex-col gap-4 border-b border-border/60 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Satellite className="size-5" />
+    <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6">
+      <div className="sw-setup overflow-hidden rounded-[3px] border border-border">
+        <div className="sw-setup__titlebar">
+          <div className="sw-setup__icon" aria-hidden="true">
+            <Satellite className="size-4" />
           </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground">New Earth Observation survey</h1>
-            {projectName ? <p className="text-sm text-muted-foreground">{projectName}</p> : null}
+          <div className="sw-setup__crumbs">
+            <span>Projects</span>
+            <ChevronRight className="sw-setup__sep" aria-hidden="true" />
+            {projectName ? (
+              <>
+                <b>{projectName}</b>
+                <ChevronRight className="sw-setup__sep" aria-hidden="true" />
+              </>
+            ) : null}
+            <h1 className="sw-setup__heading">New Earth Observation survey</h1>
           </div>
+          {onNavigate ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="ml-auto h-8 shrink-0 gap-1.5 text-xs font-medium"
+              onClick={() => onNavigate("projects", projectContextId ? { projectId: projectContextId, tab: "earthObservation" } : undefined)}
+            >
+              <ArrowLeft className="size-3.5" /> Back to project
+            </Button>
+          ) : null}
         </div>
-        {onNavigate ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5 self-start text-xs font-medium sm:self-auto"
-            onClick={() => onNavigate("projects", projectContextId ? { projectId: projectContextId, tab: "earthObservation" } : undefined)}
-          >
-            <ArrowLeft className="size-3.5" /> Back to project
-          </Button>
-        ) : null}
-      </div>
 
       {!projectContextId ? (
-        <div className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-6 text-center">
-          <p className="text-sm font-medium text-foreground">Open Earth Observation from a project</p>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-            Surveys and their results stay with the project they belong to.
-          </p>
+        <div className="sw-setup__body">
+          <div className="sw-setup__notice">
+            <p className="text-sm font-semibold text-foreground">Open Earth Observation from a project</p>
+            <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+              Surveys and their results stay with the project they belong to.
+            </p>
+          </div>
         </div>
       ) : (
         <>
-          <Card className="border-border/70 shadow-xs">
-            <CardHeader className="pb-3"><CardTitle className="text-base">Survey details</CardTitle></CardHeader>
-            <CardContent className="space-y-4 pt-0">
+          <div className="sw-setup__body">
+            <div className="sw-setup__col">
+          <Card className="sw-setup__panel">
+            <CardHeader className="sw-setup__panel-header"><CardTitle className="sw-setup__panel-title">Survey details</CardTitle></CardHeader>
+            <CardContent className="sw-setup__panel-body">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="eo-create-title" className={labelClass}>Survey Name *</Label>
@@ -234,31 +310,50 @@ export default function EarthObservationSetupForm({
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label className={labelClass}>Primary Survey Domain</Label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {SURVEY_CATEGORY_OPTIONS.map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      aria-pressed={category === option.id}
-                      onClick={() => setCategory(option.id)}
-                      className={`rounded-md border p-2 text-left text-xs font-medium transition-colors ${
-                        category === option.id
-                          ? "border-primary bg-primary/15 text-primary shadow-xs ring-1 ring-primary/40"
-                          : "border-border/70 text-muted-foreground hover:bg-muted/50"
-                      }`}
-                    >
-                      {CATEGORY_LABELS[option.dossier].short}
-                    </button>
-                  ))}
-                </div>
+                <Label className={labelClass}>Survey type</Label>
+                <SurveyTypePicker
+                  value={category}
+                  onChange={(id) => setCategory(id)}
+                  triggerClassName={fieldClass}
+                  disabled={saving}
+                />
+                <p className="text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
+                  {SURVEY_CATEGORY_OPTIONS.find((option) => option.id === category)?.blurb}
+                </p>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-border/70 shadow-xs">
-            <CardHeader className="pb-3"><CardTitle className="text-base">Area to be analysed</CardTitle></CardHeader>
-            <CardContent className="space-y-4 pt-0">
+          <Card className="sw-setup__panel">
+            <CardHeader className="sw-setup__panel-header"><CardTitle className="sw-setup__panel-title">Area to be analysed</CardTitle></CardHeader>
+            <CardContent className="sw-setup__panel-body">
+              <div className="space-y-1.5">
+                <Label className={labelClass}>How is the area defined?</Label>
+                <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Area definition method">
+                  {(["coords", "shapefile"] as const).map((method) => (
+                    <button
+                      key={method}
+                      type="button"
+                      role="radio"
+                      aria-checked={aoiMethod === method}
+                      disabled={saving}
+                      onClick={() => chooseMethod(method)}
+                      className={`h-9 rounded-md border px-2 text-[13px] sm:text-xs font-medium transition-colors ${
+                        aoiMethod === method
+                          ? "border-primary/60 bg-primary/10 text-primary"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {method === "shapefile" ? (
+                        <Upload className="mr-1 inline size-3.5" aria-hidden="true" />
+                      ) : null}
+                      {method === "coords" ? "Coordinates & extent" : "Shapefile upload"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {aoiMethod === "coords" ? (
+                <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="eo-new-lat" className={labelClass}>Latitude *</Label>
@@ -281,6 +376,54 @@ export default function EarthObservationSetupForm({
                   </p>
                 ) : null}
               </div>
+                </>
+              ) : (
+                <div className="space-y-1.5">
+                  <Label htmlFor="eo-aoi-shapefile" className={labelClass}>
+                    Shapefile of the area (.zip or .shp)
+                  </Label>
+                  <Input
+                    id="eo-aoi-shapefile"
+                    type="file"
+                    accept=".zip,.shp"
+                    className="h-10 sm:h-9 text-[13px] sm:text-xs"
+                    disabled={saving || shapefileBusy}
+                    onChange={(event) => void handleShapefile(event.target.files?.[0] ?? null)}
+                  />
+                  {shapefileBusy ? (
+                    <p className="text-[12px] sm:text-[11px] text-muted-foreground">Reading shapefile…</p>
+                  ) : null}
+                  {shapefileError ? (
+                    <p role="alert" className="text-[12px] sm:text-[11px] text-destructive">{shapefileError}</p>
+                  ) : null}
+                  {shapefileName && shapefileBounds ? (
+                    <div className="rounded-md border border-border bg-muted/30 px-2.5 py-2">
+                      <p className="text-[12px] sm:text-[11px] font-medium text-foreground">{shapefileName}</p>
+                      <p className="mt-0.5 font-mono text-[11px] sm:text-[10px] tabular-nums text-muted-foreground">
+                        W {shapefileBounds.west.toFixed(5)} · S {shapefileBounds.south.toFixed(5)} · E{" "}
+                        {shapefileBounds.east.toFixed(5)} · N {shapefileBounds.north.toFixed(5)}
+                      </p>
+                      <p className="mt-0.5 text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
+                        The bounding box becomes the survey area — centre{" "}
+                        {parsedLatitude !== null && parsedLongitude !== null
+                          ? `${parsedLatitude.toFixed(5)}, ${parsedLongitude.toFixed(5)}`
+                          : "—"}
+                        , extent ±{halfDeg}°.
+                      </p>
+                    </div>
+                  ) : null}
+                  {draftQuote.quote ? (
+                    <p className="text-[12px] sm:text-[11px] text-muted-foreground">
+                      Ground covered: <span className="font-medium text-foreground">{areaText(draftQuote.quote)}</span>
+                    </p>
+                  ) : null}
+                  <p className="text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
+                    Upload a zipped shapefile (its .shp inside) or a bare .shp — the bounding box is
+                    read and becomes the area to be analysed. The coordinate fields are not used in
+                    this mode.
+                  </p>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="eo-new-priority" className={labelClass}>Queue priority</Label>
                 <select id="eo-new-priority" className={`w-full ${fieldClass}`} value={values.priority} disabled={saving} onChange={(event) => onChange({ priority: Number(event.target.value) })}>
@@ -288,26 +431,130 @@ export default function EarthObservationSetupForm({
                 </select>
                 <p className="text-[12px] sm:text-[11px] text-muted-foreground">Workers claim higher-priority surveys first; equal priority stays first-in-first-out.</p>
               </div>
-              {note ? <p role="status" className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs leading-snug text-amber-700 dark:text-amber-400">{note}</p> : null}
+              <div className="space-y-1.5">
+                <Label htmlFor="eo-new-recurrence" className={labelClass}>Repeat this survey</Label>
+                <select
+                  id="eo-new-recurrence"
+                  className={`w-full ${fieldClass}`}
+                  value={values.recurrence}
+                  disabled={saving}
+                  onChange={(event) => onChange({ recurrence: event.target.value as SurveyRecurrence })}
+                >
+                  <option value="none">One-off survey</option>
+                  <option value="weekly">Weekly — monitoring</option>
+                  <option value="monthly">Monthly — monitoring</option>
+                </select>
+                <p className="text-[12px] sm:text-[11px] text-muted-foreground">
+                  A recurring survey queues the next run automatically when this one completes — each occurrence is charged like a normal run, and the chain stops if credits run out.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label className={labelClass}>Additional areas (batch)</Label>
+                {values.extraTargets.map((extra, index) => (
+                  <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                    <Input
+                      aria-label={`Area ${index + 2} latitude`}
+                      className={monoClass}
+                      type="number"
+                      step="0.00001"
+                      min={-90}
+                      max={90}
+                      inputMode="decimal"
+                      placeholder="lat"
+                      value={extra.latitude}
+                      disabled={saving}
+                      onChange={(event) =>
+                        onChange({
+                          extraTargets: values.extraTargets.map((t, i) =>
+                            i === index ? { ...t, latitude: event.target.value } : t,
+                          ),
+                        })
+                      }
+                    />
+                    <Input
+                      aria-label={`Area ${index + 2} longitude`}
+                      className={monoClass}
+                      type="number"
+                      step="0.00001"
+                      min={-180}
+                      max={180}
+                      inputMode="decimal"
+                      placeholder="lon"
+                      value={extra.longitude}
+                      disabled={saving}
+                      onChange={(event) =>
+                        onChange({
+                          extraTargets: values.extraTargets.map((t, i) =>
+                            i === index ? { ...t, longitude: event.target.value } : t,
+                          ),
+                        })
+                      }
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      title={`Remove area ${index + 2}`}
+                      disabled={saving}
+                      onClick={() =>
+                        onChange({ extraTargets: values.extraTargets.filter((_, i) => i !== index) })
+                      }
+                    >
+                      <X className="size-3.5" aria-hidden="true" />
+                      <span className="sr-only">Remove area {index + 2}</span>
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={saving}
+                  onClick={() =>
+                    onChange({ extraTargets: [...values.extraTargets, { latitude: "", longitude: "" }] })
+                  }
+                >
+                  <Plus className="size-3.5" aria-hidden="true" /> Add another area
+                </Button>
+                {values.extraTargets.length > 0 ? (
+                  <p className="text-[12px] sm:text-[11px] text-muted-foreground">
+                    {values.extraTargets.length + 1} areas in one batch — each area gets its own run and its own quote
+                    {draftQuote.quote
+                      ? ` (about ${draftQuote.quote.credits} credits each, ${(values.extraTargets.length + 1) * draftQuote.quote.credits} total)`
+                      : ""}
+                    .
+                  </p>
+                ) : null}
+              </div>
+              {note ? <p role="status" className="rounded-[3px] border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs leading-snug text-amber-300">{note}</p> : null}
             </CardContent>
           </Card>
 
-          <Card className="border-border/70 shadow-xs">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-base">Earth Observation data inputs</CardTitle>
+            </div>
+            <div className="sw-setup__col">
+          <Card className="sw-setup__panel">
+            <CardHeader className="sw-setup__panel-header">
+              <CardTitle className="sw-setup__panel-title">Earth Observation data inputs</CardTitle>
               <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs text-primary" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((open) => !open)}>
                 {sourcesOpen ? <>Collapse <ChevronUp className="size-3.5" /></> : <>Customize feeds <ChevronDown className="size-3.5" /></>}
               </Button>
             </CardHeader>
-            <CardContent className="space-y-4 pt-0">
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 bg-muted/40 p-2.5 text-xs text-muted-foreground">
-                <span className="font-semibold text-foreground">Active feeds:</span>
-                <span className="rounded border bg-background px-2 py-0.5 font-medium text-foreground">{product.label} ({year}, {composite.window})</span>
-                <span className="rounded border bg-background px-2 py-0.5 font-medium text-foreground">NASADEM 30m Elevation</span>
-                <span className="rounded border bg-background px-2 py-0.5 font-medium text-foreground">Sentinel-1 SAR Radar</span>
+            <CardContent className="sw-setup__panel-body">
+              <div className="sw-setup__feeds">
+                <span className="sw-setup__feeds-label">Active feeds:</span>
+                <span className="sw-setup__chip">{product.label} ({year}, {composite.window})</span>
+                <span className="sw-setup__chip">NASADEM 30m Elevation</span>
+                <span className="sw-setup__chip">Sentinel-1 SAR Radar</span>
+                {overlays.map((id) => (
+                  <span key={id} className="sw-setup__chip" title="Geodetic overlay — free public data">
+                    {GEODETIC_OVERLAYS.find((overlay) => overlay.id === id)?.label ?? id}
+                  </span>
+                ))}
               </div>
               {sourcesOpen ? (
-                <div className="space-y-4 border-t border-border/60 pt-4">
+                <div className="sw-setup__sources">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label htmlFor="eo-optical-source" className={labelClass}>Optical Imagery Product</Label>
@@ -343,6 +590,48 @@ export default function EarthObservationSetupForm({
                       );
                     })}
                   </div>
+                  <div className="space-y-1.5">
+                    <Label className={labelClass}>Geodetic overlays — free public data, no extra credits</Label>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {GEODETIC_OVERLAYS.map((overlay) => {
+                        const ticked = overlays.includes(overlay.id);
+                        return (
+                          <label
+                            key={overlay.id}
+                            className="flex cursor-pointer items-start gap-2 rounded-md border border-border px-2 py-1.5 hover:bg-accent/50"
+                          >
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 size-3.5 shrink-0 accent-primary"
+                              checked={ticked}
+                              disabled={busy || saving}
+                              onChange={(event) =>
+                                setOverlays(
+                                  event.target.checked
+                                    ? [...overlays, overlay.id]
+                                    : overlays.filter((id) => id !== overlay.id),
+                                )
+                              }
+                            />
+                            <span className="min-w-0">
+                              <span className="block text-[12px] sm:text-[11px] font-medium text-foreground">
+                                {overlay.label}
+                              </span>
+                              <span className="block text-[11px] sm:text-[10px] leading-snug text-muted-foreground">
+                                {overlay.provider} · {overlay.resolution} · every {overlay.revisit} · cross-checks {overlay.crossChecks}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
+                      Geodetic satellites measure shape, gravity and water height instead of taking
+                      pictures. Selected overlays are recorded with the run, printed in the survey
+                      report, and cross-checked against the imagery-derived detections when the
+                      engine publishes readings for them.
+                    </p>
+                  </div>
                   <details className="text-xs">
                     <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">Fixed Pre-Calibrated Models</summary>
                     <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-muted-foreground">{FIXED_SOURCES.map((source) => <li key={source}>{source}</li>)}</ul>
@@ -352,18 +641,24 @@ export default function EarthObservationSetupForm({
             </CardContent>
           </Card>
 
-          <CreditCostPanel quote={draftQuote.quote} loading={draftQuote.loading} balance={balance} onNavigateBilling={onNavigateBilling} />
+            <CreditCostPanel quote={draftQuote.quote} loading={draftQuote.loading} balance={balance} workspaceId={workspaceId} onNavigateBilling={onNavigateBilling} />
+            </div>
+          </div>
 
-          {problems.length > 0 ? (
-            <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
-              <p className="mb-1 font-semibold">This survey cannot be priced yet:</p>
-              <ul className="list-disc space-y-0.5 pl-4">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
+          {problems.length > 0 || error ? (
+            <div className="sw-setup__alerts">
+              {problems.length > 0 ? (
+                <div role="alert" className="sw-setup__alert">
+                  <p className="mb-1 font-semibold">This survey cannot be priced yet:</p>
+                  <ul className="list-disc space-y-0.5 pl-4">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
+                </div>
+              ) : null}
+              {error ? <p role="alert" className="sw-setup__alert sw-setup__alert--plain">{error}</p> : null}
             </div>
           ) : null}
-          {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
 
-          <div className="flex flex-col-reverse gap-2 border-t border-border/60 pt-4 sm:flex-row sm:justify-end">
-            {onNavigate ? <Button type="button" variant="outline" onClick={() => onNavigate("projects", { projectId: projectContextId, tab: "earthObservation" })}>Cancel</Button> : null}
+          <div className="sw-setup__footer">
+            {onNavigate ? <Button type="button" variant="outline" className="h-9 text-xs" onClick={() => onNavigate("projects", { projectId: projectContextId, tab: "earthObservation" })}>Cancel</Button> : null}
             <Button type="button" className="h-9 gap-1.5 text-xs font-semibold" disabled={saving || queueing} onClick={() => void handleCreateSurvey()}>
               {saving ? <Loader className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
               {saving ? "Creating Survey…" : draftQuote.quote ? `Create & Open Survey · ${draftQuote.quote.credits} credit${draftQuote.quote.credits === 1 ? "" : "s"}` : "Create & Open Survey"}
@@ -371,6 +666,7 @@ export default function EarthObservationSetupForm({
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }

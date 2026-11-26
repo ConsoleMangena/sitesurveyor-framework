@@ -3,10 +3,12 @@ import { format, parseISO } from "date-fns";
 import {
   Briefcase,
   Clock,
+  Coins,
   DollarSign,
   FileCheck,
   Gauge,
   Plus,
+  Satellite,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +29,10 @@ import { RecentSales, type RecentSaleItem } from "@/components/dashboard/RecentS
 import { ProjectStatusChart } from "@/components/dashboard/ProjectStatusChart";
 import { ProjectTimelineChart } from "@/components/dashboard/ProjectTimelineChart";
 import { RecentProjectsTable } from "@/components/dashboard/RecentProjectsTable";
+import { SurveyRunsCard } from "@/components/dashboard/SurveyRunsCard";
+import GettingStartedCard from "@/components/dashboard/GettingStartedCard";
 import MarketGlobeCard from "../../components/market/MarketGlobeCard";
+import AcademyCard from "@/components/dashboard/AcademyCard.tsx";
 import { DatabaseStorageCard } from "@/components/dashboard/DatabaseStorageCard";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +41,12 @@ import { listInvoices, type InvoiceWithDetails } from "../../lib/repositories/in
 import { listCalibrations, listAssets } from "../../lib/repositories/assets";
 import { listJobEvents, type JobEventRow } from "../../lib/repositories/jobEvents";
 import { listQuotes } from "../../lib/repositories/quotes";
+import { getAiCreditBalance } from "../../lib/repositories/pesepay";
+import {
+  isActiveStatus,
+  listSurveyRuns,
+  type SurveyRun,
+} from "../../lib/repositories/satelliteSurveys";
 import { requestQuoteCreate } from "../../lib/navigationIntents";
 
 interface PersonalDashboardPageProps {
@@ -57,7 +68,15 @@ function getFirstName(name?: string): string {
   return firstName || "there";
 }
 
-type Domain = "projects" | "invoices" | "quotes" | "calibrations" | "schedule" | "assets";
+type Domain =
+  | "projects"
+  | "invoices"
+  | "quotes"
+  | "calibrations"
+  | "schedule"
+  | "assets"
+  | "credits"
+  | "surveys";
 type DomainStatus = "loading" | "loaded" | "error";
 
 const DOMAIN_LABELS: Record<Domain, string> = {
@@ -67,6 +86,8 @@ const DOMAIN_LABELS: Record<Domain, string> = {
   calibrations: "calibrations",
   schedule: "today's schedule",
   assets: "equipment",
+  credits: "AI credits",
+  surveys: "Earth Observation runs",
 };
 
 function DomainError({ domain, message, onRetry }: { domain: Domain; message: string; onRetry: () => void }) {
@@ -124,18 +145,23 @@ export default function PersonalDashboardPage({
     calibrations: "loading",
     schedule: "loading",
     assets: "loading",
+    credits: "loading",
+    surveys: "loading",
   });
   const [domainErrors, setDomainErrors] = useState<Partial<Record<Domain, string>>>({});
   const requestRef = useRef(0);
   const [projects, setProjects] = useState<ProjectWithOrg[]>([]);
   const [invoices, setInvoices] = useState<InvoiceWithDetails[]>([]);
   const [quotes, setQuotes] = useState<{ status: string }[]>([]);
+  const [assetTotal, setAssetTotal] = useState(0);
   const [nextCalibrationDays, setNextCalibrationDays] = useState<number | null>(null);
   const [nextCalibrationDate, setNextCalibrationDate] = useState<string | null>(null);
   const [jobEvents, setJobEvents] = useState<JobEventRow[]>([]);
   const [assetSnapshot, setAssetSnapshot] = useState<
     { name: string; status: string; tone: AssetTone }[]
   >([]);
+  const [creditBalance, setCreditBalance] = useState<number | null>(null);
+  const [surveyRuns, setSurveyRuns] = useState<SurveyRun[]>([]);
 
   const loadDomain = useCallback(async (domain: Domain, loader: () => Promise<void>) => {
     const request = requestRef.current;
@@ -170,10 +196,16 @@ export default function PersonalDashboardPage({
         setNextCalibrationDate(nextDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }));
       },
       schedule: async () => setJobEvents(await listJobEvents(workspaceId)),
-      assets: async () => setAssetSnapshot((await listAssets(workspaceId)).slice(0, 5).map((asset) => {
-        const { label, tone } = assetStatus(asset.status);
-        return { name: asset.name, status: label, tone };
-      })),
+      assets: async () => {
+        const assets = await listAssets(workspaceId);
+        setAssetTotal(assets.length);
+        setAssetSnapshot(assets.slice(0, 5).map((asset) => {
+          const { label, tone } = assetStatus(asset.status);
+          return { name: asset.name, status: label, tone };
+        }));
+      },
+      credits: async () => setCreditBalance(await getAiCreditBalance(workspaceId)),
+      surveys: async () => setSurveyRuns(await listSurveyRuns(workspaceId, 6)),
     };
     void loadDomain(domain, loaders[domain]);
   }, [loadDomain, workspaceId]);
@@ -188,7 +220,10 @@ export default function PersonalDashboardPage({
     setNextCalibrationDate(null);
     setJobEvents([]);
     setAssetSnapshot([]);
-    const domains: Domain[] = ["projects", "invoices", "quotes", "calibrations", "schedule", "assets"];
+    setAssetTotal(0);
+    setCreditBalance(null);
+    setSurveyRuns([]);
+    const domains: Domain[] = ["projects", "invoices", "quotes", "calibrations", "schedule", "assets", "credits", "surveys"];
     void Promise.all(domains.map((domain) => retryDomain(domain)))
       .finally(() => {
         if (request === requestRef.current) setInitialLoading(false);
@@ -282,9 +317,22 @@ export default function PersonalDashboardPage({
       />
 
       {initialLoading ? (
-        <DashboardSkeleton kpis={4} />
+        <DashboardSkeleton kpis={6} />
       ) : (
         <div className="flex flex-col gap-4 sm:gap-5">
+            <GettingStartedCard
+              workspaceId={workspaceId}
+              isBusiness={false}
+              stats={{
+                projects: projects.length,
+                assets: assetTotal,
+                quotes: quotes.length,
+                surveys: surveyRuns.length,
+                credits: creditBalance,
+                members: 1,
+              }}
+              onNavigate={onNavigate}
+            />
             <KpiGrid>
               <KpiCard
                 title="Active projects"
@@ -317,6 +365,22 @@ export default function PersonalDashboardPage({
                 tone={domains.calibrations === "error" ? "danger" : nextCalibrationDays != null && nextCalibrationDays <= 14 ? "danger" : "neutral"}
                 icon={<Clock />}
                 onClick={domains.calibrations === "loaded" ? () => onNavigate?.("assets") : undefined}
+              />
+              <KpiCard
+                title="AI credits"
+                value={domains.credits === "error" ? "—" : domains.credits === "loading" ? "…" : creditBalance === null ? "—" : creditBalance.toLocaleString()}
+                subtext={domains.credits === "error" ? <KpiError domain="credits" onRetry={() => retryDomain("credits")} /> : domains.credits === "loading" ? "Loading balance…" : creditBalance !== null && creditBalance <= 0 ? "Top up to run surveys and AI" : "available for surveys & AI"}
+                tone={domains.credits === "error" ? "danger" : creditBalance !== null && creditBalance <= 0 ? "danger" : creditBalance !== null && creditBalance < 50 ? "warning" : "primary"}
+                icon={<Coins />}
+                onClick={domains.credits === "loaded" ? () => onNavigate?.("billing") : undefined}
+              />
+              <KpiCard
+                title="EO surveys"
+                value={domains.surveys === "error" ? "—" : domains.surveys === "loading" ? "…" : surveyRuns.filter((run) => isActiveStatus(run.status)).length}
+                subtext={domains.surveys === "error" ? <KpiError domain="surveys" onRetry={() => retryDomain("surveys")} /> : domains.surveys === "loading" ? "Loading surveys…" : `${surveyRuns.length} runs total`}
+                tone={domains.surveys === "error" ? "danger" : "info"}
+                icon={<Satellite />}
+                onClick={domains.surveys === "loaded" ? () => onNavigate?.("satellite") : undefined}
               />
             </KpiGrid>
 
@@ -397,13 +461,23 @@ export default function PersonalDashboardPage({
                   <RecentProjectsTable projects={projects} />
                 )}
               </div>
-              <div className="col-span-1 xl:col-span-2">
+              <div className="col-span-1 flex flex-col gap-4 xl:col-span-2">
                 <DatabaseStorageCard
                   workspaceId={workspaceId}
                   onNavigate={onNavigate}
                 />
+                <AcademyCard />
               </div>
             </div>
+
+            {/* Earth Observation runs */}
+            <SurveyRunsCard
+              runs={surveyRuns}
+              loading={domains.surveys === "loading"}
+              error={domains.surveys === "error" ? domainErrors.surveys ?? "" : null}
+              onRetry={() => retryDomain("surveys")}
+              onNavigate={onNavigate}
+            />
 
             {/* Financial overview */}
             {domains.invoices === "error" ? (

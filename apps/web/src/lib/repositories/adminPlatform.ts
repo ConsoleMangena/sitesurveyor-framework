@@ -70,6 +70,9 @@ export interface AdminProfileRow {
   full_name: string | null;
   professional_title: string | null;
   is_platform_admin: boolean;
+  status: "active" | "suspended" | null;
+  suspended_at: string | null;
+  suspension_reason: string | null;
   auth_signup_account_type: string | null;
   created_at: string;
   updated_at: string;
@@ -79,7 +82,7 @@ export async function listAllProfiles(): Promise<AdminProfileRow[]> {
   const { data, error } = await adminDb
     .from("profiles")
     .select(
-      "id, email, full_name, professional_title, is_platform_admin, auth_signup_account_type, created_at, updated_at",
+      "id, email, full_name, professional_title, is_platform_admin, status, suspended_at, suspension_reason, auth_signup_account_type, created_at, updated_at",
     )
     .order("created_at", { ascending: false });
 
@@ -109,7 +112,7 @@ export async function getProfileWithWorkspaces(
   const { data: profile, error: pErr } = await adminDb
     .from("profiles")
     .select(
-      "id, email, full_name, professional_title, is_platform_admin, auth_signup_account_type, created_at, updated_at",
+      "id, email, full_name, professional_title, is_platform_admin, status, suspended_at, suspension_reason, auth_signup_account_type, created_at, updated_at",
     )
     .eq("id", userId)
     .maybeSingle();

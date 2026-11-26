@@ -151,3 +151,41 @@ export async function removeMyAvatar(): Promise<void> {
   await updateMyProfile({ avatar_path: null });
 }
 
+
+/* ── Referrals ───────────────────────────────────────────────────────────── */
+
+export interface ReferralRow {
+  id: string;
+  referrer_user_id: string;
+  referred_user_id: string;
+  bonus_credits: number;
+  status: string;
+  created_at: string;
+  credited_at: string | null;
+}
+
+/** The caller's own referral code (every profile has one). */
+export async function getMyReferralCode(): Promise<string | null> {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("referral_code")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (error) throw error;
+  return (data?.referral_code as string | null) ?? null;
+}
+
+/** Referrals the caller made, newest first. */
+export async function listMyReferrals(): Promise<ReferralRow[]> {
+  const user = await getCurrentUser();
+  if (!user) return [];
+  const { data, error } = await supabase
+    .from("referrals")
+    .select("id, referrer_user_id, referred_user_id, bonus_credits, status, created_at, credited_at")
+    .eq("referrer_user_id", user.id)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as ReferralRow[];
+}

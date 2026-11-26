@@ -27,6 +27,7 @@ function props(overrides: Partial<Parameters<typeof WorkbenchBar>[0]> = {}) {
     onToggleRight: vi.fn(),
     published: false,
     onExportPdf: vi.fn(),
+    onExportReport: vi.fn(),
     downloads: [{ kind: "boreholes_kmz", label: "KMZ", available: false }],
     onDownload: vi.fn(),
     ...overrides,
@@ -82,18 +83,21 @@ describe("WorkbenchBar Analyze", () => {
     const bar = props({ tab: "analyze" });
     const { rerender } = render(<WorkbenchBar {...bar} />);
 
-    expect(screen.getByRole("button", { name: "Water" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("combobox", { name: "Choose the survey type" })).toHaveTextContent(
+      "Process: Water",
+    );
     expect(screen.getByRole("button", { name: "Run Water" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Mineral Prospectivity" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Choose the survey type" }));
+    fireEvent.click(
+      screen.getByRole("option", { name: /Mineral exploration & prospectivity/ }),
+    );
     expect(bar.onProcess).toHaveBeenCalledWith("minerals");
 
     rerender(<WorkbenchBar {...props({ tab: "analyze", process: "minerals" })} />);
-    expect(screen.getByRole("button", { name: "Mineral Prospectivity" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    expect(screen.getByRole("combobox", { name: "Choose the survey type" })).toHaveTextContent(
+      "Process: Mineral Prospectivity",
     );
-    expect(screen.getByRole("button", { name: "Water" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "Run Mineral Prospectivity" })).toBeInTheDocument();
   });
 

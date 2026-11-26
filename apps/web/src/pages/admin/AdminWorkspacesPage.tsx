@@ -18,6 +18,8 @@ import {
   ArchiveRestore,
   Loader2,
   RefreshCw,
+  Trash2,
+  UserMinus,
 } from "lucide-react";
 
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
@@ -38,6 +40,18 @@ import {
 } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/templates/ConfirmDialog.tsx";
 import { DialogTemplate } from "@/components/templates/DialogTemplate.tsx";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select.tsx";
+import {
+  adminDeleteWorkspace,
+  adminRemoveMember,
+  adminSetMemberRole,
+} from "../../lib/repositories/adminControls.ts";
 import { SuccessDialog } from "@/components/SuccessDialog.tsx";
 import { useAsyncAction } from "../../hooks/useAsyncAction.ts";
 import { useDialogState } from "@/lib/hooks/useDialogState.ts";
@@ -56,6 +70,16 @@ import {
 interface AdminWorkspacesPageProps {
   isPlatformAdmin: boolean;
 }
+
+const MEMBER_ROLES = [
+  "owner",
+  "admin",
+  "ops_manager",
+  "finance",
+  "sales",
+  "technician",
+  "viewer",
+] as const;
 
 function formatDate(iso: string): string {
   try {
@@ -99,6 +123,11 @@ export default function AdminWorkspacesPage({
   const [detailLoading, setDetailLoading] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const archiveState = useDialogState();
+  const [deleting, setDeleting] = useState(false);
+  const deleteState = useDialogState();
+  const [memberBusy, setMemberBusy] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<WorkspaceMemberAdmin | null>(null);
+  const removeMemberState = useDialogState();
 
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -169,6 +198,53 @@ export default function AdminWorkspacesPage({
     } finally {
       setArchiving(false);
       archiveState.setOpen(false);
+    }
+  };
+
+  const handleRoleChange = async (member: WorkspaceMemberAdmin, role: string) => {
+    setMemberBusy(true);
+    try {
+      await adminSetMemberRole(member.id, role);
+      setMembers((current) =>
+        current.map((m) => (m.id === member.id ? { ...m, role } : m)),
+      );
+      setSuccessMessage(`Role updated to ${role}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update role.");
+    } finally {
+      setMemberBusy(false);
+    }
+  };
+
+  const handleRemoveMember = async () => {
+    if (!pendingRemove) return;
+    setMemberBusy(true);
+    try {
+      await adminRemoveMember(pendingRemove.id);
+      setMembers((current) => current.filter((m) => m.id !== pendingRemove.id));
+      setSuccessMessage(`${pendingRemove.full_name ?? pendingRemove.email ?? "Member"} removed.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to remove member.");
+    } finally {
+      setMemberBusy(false);
+      setPendingRemove(null);
+      removeMemberState.setOpen(false);
+    }
+  };
+
+  const handleDeleteWorkspace = async () => {
+    if (!selectedRow) return;
+    setDeleting(true);
+    try {
+      await adminDeleteWorkspace(selectedRow.id);
+      setSuccessMessage(`Workspace "${selectedRow.name}" deleted.`);
+      setSelectedWsId(null);
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to delete workspace.");
+    } finally {
+      setDeleting(false);
+      deleteState.setOpen(false);
     }
   };
 
@@ -410,6 +486,21 @@ export default function AdminWorkspacesPage({
             </Button>
             {selectedRow && (
               <Button
+                variant="destructive"
+                onClick={() => deleteState.setOpen(true)}
+                disabled={deleting || archiving}
+                className="gap-2"
+              >
+                {deleting ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Trash2 size={16} />
+                )}
+                Delete
+              </Button>
+            )}
+            {selectedRow && (
+              <Button
                 variant={selectedRow.archived_at ? "default" : "outline"}
                 onClick={() => archiveState.setOpen(true)}
                 disabled={archiving}
@@ -498,49 +589,91 @@ export default function AdminWorkspacesPage({
               {members.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No members.</p>
               ) : (
-                <div className="max-h-[220px] overflow-auto rounded-lg border">
-                  <Table className="min-w-[420px]">
+                <div className="max-h-[260px] overflow-auto rounded-lg border">
+                  <Table className="min-w-[560px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="min-w-[120px] text-xs">Name</TableHead>
                         <TableHead className="min-w-[160px] text-xs">Email</TableHead>
-                        <TableHead className="w-[100px] text-xs">Role</TableHead>
+                        <TableHead className="w-[140px] text-xs">Role</TableHead>
                         <TableHead className="w-[80px] text-xs">Status</TableHead>
+                        <TableHead className="w-[70px] text-xs text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {members.map((m) => (
-                        <TableRow key={m.id}>
-                          <TableCell className="align-middle text-sm">
-                            <span
-                              className="block max-w-[150px] truncate"
-                              title={m.full_name ?? undefined}
-                            >
-                              {m.full_name ?? "—"}
-                            </span>
-                          </TableCell>
-                          <TableCell className="align-middle text-sm">
-                            <span
-                              className="block max-w-[180px] truncate"
-                              title={m.email ?? undefined}
-                            >
-                              {m.email ?? "—"}
-                            </span>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap align-middle">
-                            <Badge variant="outline" className="text-xs">
-                              {m.role}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="align-middle text-xs">
-                            <Badge
-                              variant={m.status === "active" ? "default" : "secondary"}
-                            >
-                              {m.status}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {members.map((m) => {
+                        const isOwner =
+                          selectedRow?.owner_user_id === m.user_id;
+                        return (
+                          <TableRow key={m.id}>
+                            <TableCell className="align-middle text-sm">
+                              <span
+                                className="block max-w-[150px] truncate"
+                                title={m.full_name ?? undefined}
+                              >
+                                {m.full_name ?? "—"}
+                              </span>
+                            </TableCell>
+                            <TableCell className="align-middle text-sm">
+                              <span
+                                className="block max-w-[180px] truncate"
+                                title={m.email ?? undefined}
+                              >
+                                {m.email ?? "—"}
+                              </span>
+                            </TableCell>
+                            <TableCell className="align-middle">
+                              {isOwner ? (
+                                <Badge variant="outline" className="text-xs">
+                                  owner
+                                </Badge>
+                              ) : (
+                                <Select
+                                  value={m.role}
+                                  onValueChange={(value) => void handleRoleChange(m, value)}
+                                  disabled={memberBusy}
+                                >
+                                  <SelectTrigger className="h-8 w-[128px] text-xs" aria-label="Member role">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {MEMBER_ROLES.map((role) => (
+                                      <SelectItem key={role} value={role} className="text-xs">
+                                        {role}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            </TableCell>
+                            <TableCell className="align-middle text-xs">
+                              <Badge
+                                variant={m.status === "active" ? "default" : "secondary"}
+                              >
+                                {m.status}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="align-middle text-right">
+                              {!isOwner && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 gap-1 px-2 text-xs text-destructive hover:text-destructive"
+                                  disabled={memberBusy}
+                                  onClick={() => {
+                                    setPendingRemove(m);
+                                    removeMemberState.setOpen(true);
+                                  }}
+                                  aria-label={`Remove ${m.full_name ?? m.email ?? "member"}`}
+                                >
+                                  <UserMinus className="size-3.5" />
+                                  Remove
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </div>
@@ -549,6 +682,39 @@ export default function AdminWorkspacesPage({
           </div>
         ) : null}
       </DialogTemplate>
+
+      <ConfirmDialog
+        open={deleteState.open}
+        onOpenChange={deleteState.setOpen}
+        title="Delete workspace"
+        description={
+          selectedRow
+            ? `Permanently delete "${selectedRow.name}" and all of its projects, invoices, files and memberships? This cannot be undone.`
+            : undefined
+        }
+        confirmText="Delete"
+        destructive
+        loading={deleting}
+        onConfirm={() => void handleDeleteWorkspace()}
+      />
+
+      <ConfirmDialog
+        open={removeMemberState.open}
+        onOpenChange={(open) => {
+          removeMemberState.setOpen(open);
+          if (!open) setPendingRemove(null);
+        }}
+        title="Remove member"
+        description={
+          pendingRemove
+            ? `Remove ${pendingRemove.full_name ?? pendingRemove.email ?? "this member"} from "${selectedRow?.name ?? "the workspace"}"?`
+            : undefined
+        }
+        confirmText="Remove"
+        destructive
+        loading={memberBusy}
+        onConfirm={() => void handleRemoveMember()}
+      />
 
       <ConfirmDialog
         open={archiveState.open}

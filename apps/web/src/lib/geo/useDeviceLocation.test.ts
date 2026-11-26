@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearDeviceLocationCache } from "./deviceLocation.ts";
+import { cacheDeviceLocation, clearDeviceLocationCache, DEVICE_LOCATION_STALE_MS } from "./deviceLocation.ts";
 import { useDeviceLocation } from "./useDeviceLocation.ts";
 
 function mockGeolocation(impl: (success: PositionCallback, failure: PositionErrorCallback) => void) {
@@ -45,10 +45,28 @@ describe("useDeviceLocation", () => {
     await act(async () => {
       const fix = await result.current.locate();
       expect(fix?.lat).toBe(-17.82921);
+      expect(fix?.accuracy).toBe(5);
     });
     expect(result.current.status).toBe("granted");
     expect(result.current.location?.lat).toBe(-17.82921);
+    expect(result.current.location?.accuracy).toBe(5);
     expect(result.current.fromCache).toBe(false);
+    expect(result.current.isStale).toBe(false);
+  });
+
+  it("flags a cached fix older than the stale window as stale", async () => {
+    mockPermission("prompt");
+    cacheDeviceLocation({
+      lat: -17.82,
+      lng: 31.05,
+      accuracy: 40,
+      takenAt: Date.now() - DEVICE_LOCATION_STALE_MS - 1000,
+    });
+
+    const { result } = renderHook(() => useDeviceLocation());
+    expect(result.current.fromCache).toBe(true);
+    expect(result.current.isStale).toBe(true);
+    expect(result.current.location?.accuracy).toBe(40);
   });
 
   it("takes a silent fix on mount when permission was already granted", async () => {

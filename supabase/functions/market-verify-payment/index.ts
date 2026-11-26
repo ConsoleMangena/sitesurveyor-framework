@@ -195,7 +195,10 @@ Deno.serve(async (request) => {
     .select("id, listing_id, listing_workspace_id, buyer_workspace_id, amount, currency, provider, external_payment_ref, payment_status, metadata")
     .eq("id", body.order_id)
     .maybeSingle();
-  if (orderError) return json({ verified: false, reason: orderError.message }, 500);
+  if (orderError) {
+    console.error("market-verify-payment order lookup error", orderError);
+    return json({ verified: false, reason: "Could not verify the payment right now — try again." }, 500);
+  }
   if (!order) return json({ verified: false, reason: "That order was not found." }, 404);
 
   if (!await hasActiveBuyerMembership(admin, caller.id, order.buyer_workspace_id)) {

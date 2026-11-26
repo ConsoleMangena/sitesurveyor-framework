@@ -60,6 +60,29 @@ export async function updateWorkspaceSettings(
   return data;
 }
 
+/** Reads one arbitrary value from the settings jsonb blob (undefined when unset). */
+export function readSettingsValue(
+  row: Pick<WorkspaceSettingsRow, "settings"> | null | undefined,
+  key: string,
+): unknown {
+  return row && typeof row.settings === "object" && row.settings !== null
+    ? (row.settings as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/** Sets one arbitrary value inside the settings jsonb blob (null removes it). */
+export async function setWorkspaceSettingsValue(
+  workspaceId: string,
+  key: string,
+  value: unknown,
+): Promise<WorkspaceSettingsRow> {
+  const current = await getWorkspaceSettings(workspaceId);
+  const settings: Record<string, unknown> = { ...settingsRecord(current) };
+  if (value === null || value === undefined || value === "") delete settings[key];
+  else settings[key] = value;
+  return updateWorkspaceSettings(workspaceId, { settings: settings as Json });
+}
+
 /** Sets one boolean preference inside the settings jsonb blob. */
 export async function setWorkspacePreference(
   workspaceId: string,

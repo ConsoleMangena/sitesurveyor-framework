@@ -5,6 +5,10 @@ import { startWorkspaceSync } from "../localDb/sync.ts";
 import { generateLocalId, nowIso, omitNullish } from "../localDb/utils.ts";
 import type { ContactDocType } from "../localDb/schemas.ts";
 
+import { allowlistPatch } from "./patchAllowlist.ts";
+
+/** Columns a client patch may set on contact (id/workspace/created_* are never patchable). */
+const CONTACT_EDITABLE_COLUMNS: readonly string[] = ["contact_type", "email", "full_name", "last_contact_at", "notes", "organization_id", "phone", "title"];
 export type ContactRow = Tables<"contacts">;
 export type ContactInsert = TablesInsert<"contacts">;
 export type ContactUpdate = TablesUpdate<"contacts">;
@@ -117,11 +121,8 @@ export async function updateContact(
   const doc = await db.contacts.findOne(id).exec();
   if (!doc) throw new Error(`Contact not found: ${id}`);
 
-  const { id: _id, ...safePatch } = patch;
-  void _id;
-
   await doc.incrementalPatch({
-    ...omitNullish(safePatch as unknown as Record<string, unknown>),
+    ...omitNullish(allowlistPatch(patch, CONTACT_EDITABLE_COLUMNS)),
     updated_at: nowIso(),
   });
 

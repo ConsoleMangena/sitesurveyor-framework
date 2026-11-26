@@ -3,13 +3,21 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 import EarthObservationSetupForm from "./EarthObservationSetupForm.tsx";
 import { initialForm } from "./model.ts";
+import { buildZip, syntheticShp } from "../../../test-support/shapefileZip.ts";
 
 const quoteSurvey = vi.fn();
 const createJob = vi.fn();
 
 vi.mock("../../../lib/repositories/satelliteSurveys.ts", () => ({
   quoteSurvey: (...args: unknown[]) => quoteSurvey(...args),
+  monthlyCreditSpend: vi.fn().mockResolvedValue(0),
 }));
+
+vi.mock("../../../lib/repositories/workspaceSettings.ts", () => ({
+  getWorkspaceSettings: vi.fn().mockResolvedValue(null),
+  readSettingsValue: () => undefined,
+}));
+
 
 vi.mock("../../../lib/repositories/jobs.ts", () => ({
   createJob: (...args: unknown[]) => createJob(...args),
@@ -128,6 +136,44 @@ describe("Earth Observation survey creation", () => {
     fireEvent.change(screen.getByLabelText(/longitude/i), { target: { value: "120" } });
     fireEvent.click(screen.getByRole("button", { name: /create & open survey/i }));
     expect(await screen.findByText(/outside the coverage the engine can read/i)).toBeInTheDocument();
+    expect(createJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("AOI definition method", () => {
+  it("hides the coordinate fields when shapefile upload is selected and applies the parsed bbox", async () => {
+    renderForm();
+    expect(screen.getByLabelText(/latitude/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /shapefile upload/i }));
+    expect(screen.queryByLabelText(/latitude/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/longitude/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/observation extent/i)).not.toBeInTheDocument();
+
+    const zip = await buildZip(
+      "aoi.shp",
+      syntheticShp({ west: 29.5, south: -19.8, east: 30.2, north: -19.2 }),
+      8,
+    );
+    const file = new File([zip.slice().buffer as ArrayBuffer], "my-aoi.zip", {
+      type: "application/zip",
+    });
+    fireEvent.change(screen.getByLabelText(/shapefile of the area/i), {
+      target: { files: [file] },
+    });
+
+    expect(await screen.findByText("my-aoi.zip")).toBeInTheDocument();
+    expect(screen.getByText(/W 29\.50000/)).toBeInTheDocument();
+    // The coordinate fields stay hidden — the methods are mutually exclusive.
+    expect(screen.queryByLabelText(/latitude/i)).not.toBeInTheDocument();
+  });
+
+  it("blocks creation in shapefile mode until a shapefile is uploaded", async () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText(/survey name/i), { target: { value: "Shp survey" } });
+    fireEvent.click(screen.getByRole("radio", { name: /shapefile upload/i }));
+    fireEvent.click(screen.getByRole("button", { name: /create & open survey/i }));
+    expect(await screen.findByText(/upload a shapefile of the area/i)).toBeInTheDocument();
     expect(createJob).not.toHaveBeenCalled();
   });
 });
