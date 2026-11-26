@@ -768,6 +768,15 @@ Deno.serve(async (req) => {
     // Log the detail server-side; the client only gets a generic message so
     // internal error text (provider payloads, SQL hints) is not disclosed.
     console.error("pesepay error", error);
+    const detail = error instanceof Error ? error.message : "";
+    // Provider credential/config problems are not a failed payment — say so
+    // explicitly so users don't retry a deposit that can never succeed.
+    if (/integration key|not configured|unauthorized|forbidden|invalid key/i.test(detail)) {
+      return json(
+        { error: "Payments are temporarily unavailable: our payment provider rejected the request. Please contact support." },
+        502,
+      );
+    }
     return json({ error: "Pesepay payment failed. Please try again." }, 500);
   }
 });
