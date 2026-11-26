@@ -12,11 +12,11 @@ import "leaflet/dist/leaflet.css";
 import { Minus, Move, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "../ui/button.tsx";
 import {
-  BASEMAP_ATTRIBUTION,
-  BASEMAP_BASE_URL,
-  BASEMAP_LABELS_URL,
-  BASEMAP_MAX_NATIVE_ZOOM,
+  defaultPublicBasemapId,
+  publicBasemapById,
 } from "../map/basemap.ts";
+import BasemapSwitcher from "../map/BasemapSwitcher.tsx";
+import { useThemeMode } from "../../hooks/use-theme.ts";
 import {
   MARKET_DOT_COLORS,
   type MarketDot,
@@ -40,8 +40,11 @@ interface LeafletGlobeProps {
   matchKeys?: Set<string> | null;
   /** Refit the map to the pins whenever this token changes (e.g. scope tabs). */
   fitKey?: string;
-  /** The visitor's own GPS fix; drawn as a "you are here" puck when present. */
-  userLocation?: { lat: number; lng: number } | null;
+  /** The visitor's own GPS fix; drawn as a "you are here" puck with its
+   *  accuracy radius when present. */
+  userLocation?: { lat: number; lng: number; accuracy?: number | null } | null;
+  /** Clears search + filters, offered from the map's empty-scope state. */
+  onClearFilters?: () => void;
   children?: React.ReactNode;
   heightClassName?: string;
 }
@@ -52,7 +55,7 @@ export interface MarketGlobeHandle {
   /** Brief highlight ring at a coordinate; auto-removes after 1.5s. */
   flashAt: (lat: number, lng: number, color: string) => void;
   /** Recenter on a coordinate at street scale (the "Find my location" button). */
-  showMe: (lat: number, lng: number) => void;
+  showMe: (lat: number, lng: number, accuracy?: number | null) => void;
 }
 
 interface DotCluster {
@@ -119,6 +122,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
       matchKeys = null,
       fitKey,
       userLocation = null,
+      onClearFilters,
       children,
       heightClassName = "h-[500px] sm:h-[600px] lg:h-[660px]",
     },
@@ -137,6 +141,23 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
       () => new Set(),
     );
     const [openCluster, setOpenCluster] = useState<DotCluster | null>(null);
+
+    // The basemap follows the app theme until the visitor picks a style, the
+    // same convention as the EO workbench map.
+    const { theme } = useThemeMode();
+    const basemapChosen = useRef(false);
+    const [basemapId, setBasemapId] = useState(() => defaultPublicBasemapId(theme));
+    const baseLayerRef = useRef<L.TileLayer | null>(null);
+    const labelsLayerRef = useRef<L.TileLayer | null>(null);
+
+    useEffect(() => {
+      if (!basemapChosen.current) setBasemapId(defaultPublicBasemapId(theme));
+    }, [theme]);
+
+    const chooseBasemap = useCallback((id: string) => {
+      basemapChosen.current = true;
+      setBasemapId(id);
+    }, []);
 
     // Latest render inputs, readable from Leaflet event handlers.
     const stateRef = useRef<{
@@ -188,6 +209,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
               <div style="font-size: var(--web3-text-micro, 0.6875rem); color: var(--muted-foreground); text-transform: capitalize; margin-top: 2px;">
                 ${dot.kind}${location ? ` · ${location}` : ""}
               </div>
+              <div style="font-size: 11px; font-weight: 650; color: var(--primary); margin-top: 2px;">Click to view →</div>
             </div>`,
             {
               direction: "top",
@@ -296,19 +318,9 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
         zoomControl: false,
       });
 
-      // Keyless light basemap so the kind-coded pins stay the loudest thing.
-      L.tileLayer(BASEMAP_BASE_URL, {
-        attribution: BASEMAP_ATTRIBUTION,
-        maxNativeZoom: BASEMAP_MAX_NATIVE_ZOOM,
-        maxZoom: 19,
-        noWrap: false,
-      }).addTo(map);
-
-      L.tileLayer(BASEMAP_LABELS_URL, {
-        maxNativeZoom: BASEMAP_MAX_NATIVE_ZOOM,
-        maxZoom: 19,
-        noWrap: false,
-      }).addTo(map);
+      // Basemap tiles are added by the basemap effect below, so the style can
+      // be swapped without recreating the map.
+      L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
 
       markerLayerRef.current = L.layerGroup().addTo(map);
       userLayerRef.current = L.layerGroup().addTo(map);
@@ -336,8 +348,33 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
         markerLayerRef.current = null;
         flashLayerRef.current = null;
         userLayerRef.current = null;
+        baseLayerRef.current = null;
+        labelsLayerRef.current = null;
       };
     }, [drawMarkers]);
+
+    // Swap the basemap style in place when the visitor picks one (or the app
+    // theme changes the default): remove the old tile layers, add the new pair.
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      const basemap = publicBasemapById(basemapId);
+      if (baseLayerRef.current) map.removeLayer(baseLayerRef.current);
+      if (labelsLayerRef.current) map.removeLayer(labelsLayerRef.current);
+      baseLayerRef.current = L.tileLayer(basemap.url, {
+        attribution: basemap.attribution,
+        maxNativeZoom: basemap.maxNativeZoom,
+        maxZoom: 19,
+        noWrap: false,
+      }).addTo(map);
+      labelsLayerRef.current = basemap.labelsUrl
+        ? L.tileLayer(basemap.labelsUrl, {
+            maxNativeZoom: basemap.maxNativeZoom,
+            maxZoom: 19,
+            noWrap: false,
+          }).addTo(map)
+        : null;
+    }, [basemapId]);
 
     // Keep the redraw handler's inputs current, then repaint the pins.
     useEffect(() => {
@@ -346,14 +383,25 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
       setOpenCluster(null);
     }, [dots, matchKeys, hiddenKinds, drawMarkers]);
 
-    // "You are here" puck: a soft blue halo with a solid core so the visitor
-    // can always spot themselves among the kind-coded market pins.
+    // "You are here" puck: a dashed accuracy circle (the radius the browser
+    // vouches for), a soft blue halo and a solid core, so the visitor can see
+    // both where they are and how exact that fix is among the market pins.
     useEffect(() => {
       const layer = userLayerRef.current;
       if (!layer) return;
       layer.clearLayers();
       if (!userLocation) return;
       const point: L.LatLngTuple = [userLocation.lat, userLocation.lng];
+      if (userLocation.accuracy && userLocation.accuracy > 0) {
+        L.circle(point, {
+          radius: userLocation.accuracy,
+          className: "market-accuracy-circle",
+          weight: 1.5,
+          dashArray: "5 5",
+          fillOpacity: 0.06,
+          interactive: false,
+        }).addTo(layer);
+      }
       L.circleMarker(point, {
         radius: 18,
         color: "#3b82f6",
@@ -395,8 +443,16 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
         panTo(lat: number, lng: number, zoom = 10) {
           mapRef.current?.setView([lat, lng], zoom, { animate: true });
         },
-        showMe(lat: number, lng: number) {
-          mapRef.current?.setView([lat, lng], 13, { animate: true });
+        showMe(lat: number, lng: number, accuracy?: number | null) {
+          const map = mapRef.current;
+          if (!map) return;
+          map.setView([lat, lng], 13, { animate: true });
+          // A street-scale zoom fits a precise fix; a low-precision (often
+          // km-wide) fix needs to stay zoomed out so the accuracy circle and
+          // the area it covers stay visible.
+          if (accuracy && accuracy > 500) {
+            map.setView([lat, lng], 11, { animate: true });
+          }
         },
         flashAt(lat: number, lng: number, color: string) {
           const map = mapRef.current;
@@ -468,7 +524,12 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
             listed below the map.
           </p>
 
-          <div ref={mapContainerRef} className="absolute inset-0 z-0" />
+          <div
+            ref={mapContainerRef}
+            className="absolute inset-0 z-0"
+            tabIndex={0}
+            aria-label="Market map. Use arrow keys to pan, plus and minus to zoom."
+          />
 
           {/* Overlay UI */}
           <div className="pointer-events-none absolute inset-0 z-10">
@@ -549,6 +610,7 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
                   <Minus className="size-4" aria-hidden="true" />
                 </button>
               </div>
+              <BasemapSwitcher value={basemapId} onChange={chooseBasemap} />
             </div>
 
             {/* Map Controls (bottom-right) */}
@@ -639,6 +701,23 @@ const LeafletGlobe = forwardRef<MarketGlobeHandle, LeafletGlobeProps>(
             {/* Optional custom children overlay */}
             {children}
           </div>
+
+          {/* Empty scope state: nothing to plot, offer the way out */}
+          {!failed && dots !== null && dots.length === 0 ? (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/70 backdrop-blur-sm">
+              <div className="rounded-xl border border-border bg-card p-6 text-center shadow-lg">
+                <p className="text-sm font-medium text-foreground">No listings in this scope</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Try another category, a different search, or widen the area.
+                </p>
+                {onClearFilters ? (
+                  <Button onClick={onClearFilters} variant="outline" size="sm" className="mt-4">
+                    Clear search and filters
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {/* Error state */}
           {failed && (

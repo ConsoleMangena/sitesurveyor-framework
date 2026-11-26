@@ -37,7 +37,7 @@ describe("supabase client", () => {
     expect(options.auth.flowType).toBe("implicit");
   });
 
-  it("requests recovery links without a PKCE challenge", async () => {
+  it("requests recovery links as PKCE codes, not session fragments", async () => {
     const { getRecoveryClient } = await loadClient();
     mockCreateClient.mockClear();
 
@@ -52,7 +52,7 @@ describe("supabase client", () => {
         detectSessionInUrl: boolean;
       };
     };
-    expect(options.auth.flowType).toBe("implicit");
+    expect(options.auth.flowType).toBe("pkce");
     expect(options.auth.persistSession).toBe(false);
     expect(options.auth.detectSessionInUrl).toBe(false);
   });

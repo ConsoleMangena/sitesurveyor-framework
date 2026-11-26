@@ -12,6 +12,8 @@ import {
   Save,
   X,
   Send,
+  BellRing,
+  Mail,
   ClipboardList,
   ListChecks,
   ScrollText,
@@ -70,7 +72,15 @@ import {
   updateInvoice,
   saveInvoiceItems,
   deleteInvoice,
+  markInvoiceSent,
+  recordInvoiceReminder,
 } from "../../lib/repositories/invoices.ts";
+import {
+  isOverdueStatus,
+  overdueDays,
+  reminderMailto,
+} from "../../lib/invoices/lifecycle.ts";
+import { mailtoLink } from "../../lib/share/shareLinks.ts";
 import { listOrganizations } from "../../lib/repositories/organizations.ts";
 import { listProjects } from "../../lib/repositories/projects.ts";
 import { mapInvoiceRowToUi, reverseStatus, type UiInvoice } from "../../lib/mappers.ts";
@@ -120,6 +130,10 @@ interface InvoiceDetailProps {
   onEditDraftChange: (patch: Partial<InvoiceDetailProps["editDraft"]>) => void;
   onSaveDetails: () => void;
   onSend: () => void;
+  /** Records a reminder and opens the mail client — offered on sent/overdue invoices. */
+  onRemind: () => void;
+  /** Opens the mail client with this invoice addressed to the client. */
+  onEmail: () => void;
 }
 
 function InvoiceDetail({
@@ -150,6 +164,8 @@ function InvoiceDetail({
   onEditDraftChange,
   onSaveDetails,
   onSend,
+  onRemind,
+  onEmail,
 }: InvoiceDetailProps) {
   const [draftNotes, setDraftNotes] = useState(invoice.notes);
   const [savingNotes, setSavingNotes] = useState(false);
@@ -259,6 +275,16 @@ function InvoiceDetail({
               <Printer size={13} />
               Print
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onEmail}
+              className="h-8 gap-1.5"
+              title="Email this invoice to the client"
+            >
+              <Mail size={13} />
+              Email
+            </Button>
             {isDraft && !isPaid && (
               <Button
                 size="sm"
@@ -267,6 +293,18 @@ function InvoiceDetail({
               >
                 <Send size={13} />
                 Send
+              </Button>
+            )}
+            {!isDraft && !isPaid && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onRemind}
+                className="h-8 gap-1.5"
+                title="Record a payment reminder and open your mail client addressed to the client"
+              >
+                <BellRing size={13} />
+                Remind
               </Button>
             )}
             {!isPaid && (
@@ -887,11 +925,70 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
     if (!activeInvoice) return;
     if (activeInvoice.status !== "Draft") return;
     try {
-      await updateInvoice(activeInvoice.dbId, { status: "sent" });
+      await markInvoiceSent(activeInvoice.dbId);
       await fetchInvoices();
       setSuccessMessage("Invoice marked as sent.");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to update status");
+    }
+  };
+
+  /** Record a reminder on the invoice and open the mail client addressed to the client. */
+  const remindInvoice = async (inv: UiInvoice) => {
+    try {
+      await recordInvoiceReminder(inv.dbId);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to record the reminder");
+      return;
+    }
+    const total = calcTotal(inv.items);
+    const contact = organizations.find((o) => o.id === inv.clientId);
+    const contactEmail = (contact as { email?: string | null } | undefined)?.email ?? null;
+    const href = reminderMailto(
+      {
+        invoiceNumber: inv.id,
+        client: inv.client,
+        total,
+        currency: profile.currency || "USD",
+        dueDate: inv.dueDate,
+        daysOverdue: overdueDays(inv.dueDate),
+      },
+      contactEmail,
+    );
+    window.location.href = href;
+    await fetchInvoices();
+    setSuccessMessage(`Reminder recorded for ${inv.id}.`);
+  };
+
+  /** Opens the mail client with the invoice addressed to the client. */
+  const emailInvoice = () => {
+    if (!activeInvoice) return;
+    const total = calcTotal(activeInvoice.items);
+    const contact = organizations.find((o) => o.id === activeInvoice.clientId);
+    const contactEmail = (contact as { email?: string | null } | undefined)?.email ?? null;
+    const href = mailtoLink(
+      contactEmail,
+      `Invoice ${activeInvoice.id} from ${profile.name || "your SiteSurveyor workspace"}`,
+      [
+        `Hello ${activeInvoice.client},`,
+        ``,
+        `Please find invoice ${activeInvoice.id} for ${profile.currency || "USD"} ${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} attached/below.`,
+        activeInvoice.dueDate ? `Due date: ${formatDate(activeInvoice.dueDate)}.` : "",
+        ``,
+        `Sign in to your SiteSurveyor workspace to view and pay it.`,
+        ``,
+        `Kind regards,`,
+        profile.name || "SiteSurveyor workspace",
+      ].filter((l) => l !== "").join("\n"),
+    );
+    window.location.href = href;
+  };
+
+  const remindAllOverdue = async () => {
+    const overdue = invoices.filter((i) => isOverdueStatus(i.status));
+    for (const inv of overdue) {
+      // Record each reminder; the mail client opens one message per invoice.
+      await remindInvoice(inv);
     }
   };
 
@@ -1554,6 +1651,30 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
         ]}
       />
 
+      {totals.overdueCount > 0 ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm print:hidden"
+        >
+          <span className="text-foreground">
+            <strong className="tabular-nums">{totals.overdueCount}</strong> overdue invoice
+            {totals.overdueCount === 1 ? "" : "s"} worth{" "}
+            <strong className="tabular-nums">{formatCurrency(totals.overdue)}</strong> — send payment
+            reminders.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1.5"
+            onClick={() => void remindAllOverdue()}
+          >
+            <BellRing size={13} aria-hidden="true" />
+            Remind all overdue
+          </Button>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
         <div
           role="navigation"
@@ -1722,6 +1843,8 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
             onRemove={handleRemoveLineItem}
             onSaveItems={handleSaveItems}
             onMarkPaid={markInvoicePaid}
+            onRemind={() => void remindInvoice(activeInvoice)}
+            onEmail={emailInvoice}
             onDelete={() => confirmDeleteInvoice(activeInvoice)}
             onNotesChange={() => {
               /* Notes are owned by InvoiceDetail's local state. */

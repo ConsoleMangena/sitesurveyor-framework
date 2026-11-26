@@ -95,6 +95,7 @@ vi.mock("../../lib/geo/useDeviceLocation.ts", () => ({
     status: "idle",
     error: null,
     fromCache: false,
+    isStale: false,
     locate: vi.fn(),
     clear: vi.fn(),
   }),

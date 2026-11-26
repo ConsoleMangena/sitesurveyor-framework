@@ -7,6 +7,7 @@ import {
   Clock,
   MapPin,
   Calendar as CalendarIcon,
+  CalendarPlus,
   Search,
   X,
   FileText,
@@ -15,6 +16,12 @@ import {
 import PageLoader from "@/components/PageLoader.tsx";
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
 import { useAsyncAction } from "../../hooks/useAsyncAction.ts";
+import {
+  downloadTextFile,
+  durationMinutesOf,
+  icsDateFromParts,
+  toIcsEvent,
+} from "../../lib/share/shareLinks.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -134,10 +141,12 @@ function EventDetail({
   event,
   onEdit,
   onDelete,
+  onExportIcs,
 }: {
   event: JobEventRow;
   onEdit: (event: JobEventRow) => void;
   onDelete: () => void;
+  onExportIcs: (event: JobEventRow) => void;
 }) {
   return (
     <div className="space-y-4 p-6">
@@ -176,12 +185,16 @@ function EventDetail({
         </span>
         <p className="text-sm text-muted-foreground mt-1">{event.notes ?? "No notes."}</p>
       </div>
-      <div className="flex gap-2 pt-2">
+      <div className="flex flex-wrap gap-2 pt-2">
         <Button variant="outline" size="sm" onClick={() => onEdit(event)}>
           Edit
         </Button>
         <Button variant="outline" size="sm" onClick={onDelete}>
           Delete
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => onExportIcs(event)}>
+          <CalendarPlus size={14} aria-hidden="true" />
+          Add to calendar
         </Button>
       </div>
     </div>
@@ -282,6 +295,24 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
       notes: "",
     });
     setIsModalOpen(true);
+  };
+
+  /** Downloads one schedule event as an .ics the crew can add to any calendar app. */
+  const exportEventIcs = (event: JobEventRow) => {
+    const start = icsDateFromParts(event.event_date, event.start_time) ?? new Date();
+    const slug = event.title.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "event";
+    downloadTextFile(
+      `${slug}-${event.event_date}.ics`,
+      toIcsEvent({
+        uid: `${event.id}@sitesurveyor`,
+        title: event.title,
+        description: event.notes ?? undefined,
+        location: event.location ?? undefined,
+        start,
+        durationMinutes: durationMinutesOf(event.start_time, event.end_time),
+      }),
+      "text/calendar;charset=utf-8;",
+    );
   };
 
   const openEdit = (ev: JobEventRow) => {
@@ -797,6 +828,7 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
                   event={selectedEvent}
                   onEdit={openEdit}
                   onDelete={handleDelete}
+                  onExportIcs={exportEventIcs}
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center text-muted-foreground gap-3 text-center p-6 min-h-[200px]">
@@ -882,6 +914,7 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
               {selectedEvent ? (
                 <EventDetail
                   event={selectedEvent}
+                  onExportIcs={exportEventIcs}
                   onEdit={(ev) => {
                     setMobileDetailOpen(false);
                     openEdit(ev);

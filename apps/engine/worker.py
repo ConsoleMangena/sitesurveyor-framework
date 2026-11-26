@@ -43,6 +43,7 @@ from pathlib import Path
 import requests
 
 from src import config as cfg
+from src import geodetic
 from src.mcp.server import _single_site, set_progress_callback, survey_site
 from src.utils import webtiles
 
@@ -391,6 +392,9 @@ def execute(payload: dict) -> dict:
     result["target"] = cfg.target_block(
         payload["latitude"], payload["longitude"], payload["half_deg"]
     )
+    # Geodetic overlays (SWOT, GRACE-FO, ICESat-2, Copernicus DEM) cross-check the
+    # imagery-derived results; they fetch soft-fail and publish as result["geodetic"].
+    geodetic.attach(result, payload.get("data_sources") or {})
     return result
 
 

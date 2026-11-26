@@ -171,6 +171,20 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <section className="public-home-section" aria-labelledby="academy-heading">
+        <div className="public-home-container">
+          <h2 id="academy-heading" className="public-home-section-heading">
+            Learn the tools. Earn the certificate.
+          </h2>
+          <p className="public-home-section-copy">
+            The SiteSurveyor Academy walks you through projects, Earth Observation, the marketplace, transport, assets and billing — a quiz per lesson, and a printable certificate when you finish them all.
+          </p>
+          <Link to="/academy" className="public-home-secondary mt-4 inline-flex items-center gap-1">
+            Open the Academy <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
       <section className="public-home-container public-photo-feature public-photo-feature-grid" aria-labelledby="field-heading">
         <SurveyPhoto image="field-surveyor" />
         <div className="public-photo-feature-copy">

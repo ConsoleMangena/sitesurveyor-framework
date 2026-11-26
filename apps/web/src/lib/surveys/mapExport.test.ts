@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   chooseTileZoom,
+  parseCrsLabel,
+  resolveSheetCrs,
   expandBoundsToAspect,
   formatDeg,
   formatMeters,
@@ -414,5 +416,60 @@ describe("gridLabelPlacement", () => {
       ptPerPx,
     });
     expect(atRight.chip.x + atRight.chip.w).toBeLessThanOrEqual(mapRect.x + mapRect.w);
+  });
+});
+
+describe("parseCrsLabel", () => {
+  it("reads EPSG codes for UTM north/south and geographic", () => {
+    expect(parseCrsLabel("EPSG:32736")).toMatchObject({ kind: "utm", zone: 36, south: true });
+    expect(parseCrsLabel("EPSG:32631")).toMatchObject({ kind: "utm", zone: 31, south: false });
+    expect(parseCrsLabel("EPSG:4326")).toMatchObject({ kind: "degrees" });
+    expect(parseCrsLabel("EPSG:20936")?.kind).toBe("unsupported");
+  });
+
+  it("reads datum labels like WGS84 / UTM 36S and Arc 1950", () => {
+    expect(parseCrsLabel("WGS84 / UTM 36S")).toMatchObject({ kind: "utm", zone: 36, south: true });
+    expect(parseCrsLabel("WGS84 / UTM 35S")?.zone).toBe(35);
+    expect(parseCrsLabel("Arc 1950")?.kind).toBe("degrees");
+    expect(parseCrsLabel("")).toBeNull();
+    expect(parseCrsLabel(null)).toBeNull();
+  });
+});
+
+describe("resolveSheetCrs", () => {
+  const lat = -19.5;
+  const lng = 31.5; // auto zone 36 for this centre (zone 36 spans 30E-36E)
+
+  it("survey mode follows the entered CRS, even off the auto zone", () => {
+    // Centre sits in zone 36, but the user entered UTM 35S: the sheet must use 35.
+    const crs = resolveSheetCrs("survey", "WGS84 / UTM 35S", lat, lng);
+    expect(crs).toMatchObject({ kind: "utm", zone: 35 });
+    expect(crs.label).toContain("35S");
+    const epsg = resolveSheetCrs("survey", "EPSG:32736", lat, lng);
+    expect(epsg).toMatchObject({ kind: "utm", zone: 36 });
+    expect(resolveSheetCrs("survey", "EPSG:4326", lat, lng).kind).toBe("degrees");
+  });
+
+  it("unsupported entered CRS falls back to the auto UTM zone", () => {
+    const crs = resolveSheetCrs("survey", "EPSG:20936", lat, lng);
+    expect(crs).toMatchObject({ kind: "utm", zone: 36 });
+  });
+
+  it("utm auto and degrees modes ignore the entered CRS", () => {
+    expect(resolveSheetCrs("utm", "EPSG:4326", lat, lng).zone).toBe(36);
+    expect(resolveSheetCrs("degrees", "EPSG:32736", lat, lng).kind).toBe("degrees");
+  });
+});
+
+describe("utmGridLines zone override", () => {
+  const extent = { south: -19.6, west: 31.4, north: -19.4, east: 31.6 };
+
+  it("draws the grid in the requested zone, not the auto zone", () => {
+    const auto = utmGridLines(extent, 6);
+    const forced = utmGridLines(extent, 6, 35);
+    expect(auto.zone).toBe(36);
+    expect(forced.zone).toBe(35);
+    // Zone 35's central meridian is 21E, so eastings near 31.5E are >1000 km east of it.
+    expect(forced.lines[0].value).toBeGreaterThan(900000); // zone 35 CM is 21E; 31.5E is ~965 km east of it
   });
 });

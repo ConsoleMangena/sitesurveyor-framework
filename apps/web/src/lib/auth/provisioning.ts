@@ -91,6 +91,25 @@ export function provisioningDefaultsFromUser(user: User): ProvisioningInput {
 }
 
 /**
+ * The session email, but only when Auth has actually confirmed ownership of it
+ * (`email_confirmed_at`, or a verified provider identity). An unverified
+ * address must never be written to `profiles.email` as an identity claim.
+ */
+export function verifiedEmailOf(user: User): string | null {
+  const email = readText(user.email);
+  if (!email) return null;
+  if (readText(user.email_confirmed_at)) return email;
+  const identity = user.identities?.find(
+    (entry) =>
+      readText(entry.identity_data?.email)?.toLowerCase() === email.toLowerCase(),
+  );
+  const identityVerified =
+    identity?.identity_data?.email_verified === true ||
+    identity?.identity_data?.verified === true;
+  return identity && identityVerified ? email : null;
+}
+
+/**
  * Ensure the signed-in user has a complete profile and workspace.
  *
  * Returns a blocker instead of throwing for the two states the UI has a
@@ -105,6 +124,10 @@ export async function provisionAccount(
   const accountType: AccountType = input?.accountType ?? defaults.accountType;
   const companyName = (input?.companyName ?? defaults.companyName)?.trim();
   const email = readText(input?.email) ?? readText(defaults.email);
+  // Only a confirmed address may be persisted as the profile's identity;
+  // the session email still drives the EMAIL_REQUIRED blocker and account
+  // mapping, but an unverified one is never written to profiles.email.
+  const verifiedEmail = verifiedEmailOf(user);
 
   if (!email) {
     // GitHub accounts with a private email have no address on the session;
@@ -140,7 +163,7 @@ export async function provisionAccount(
     // workspace off.
     const patch: Record<string, string | null> = {
       full_name: fullName,
-      email,
+      email: verifiedEmail,
       auth_signup_account_type: accountType,
     };
     if (accountType === "business" && companyName) {
@@ -179,7 +202,7 @@ export async function provisionAccount(
       auth_signup_account_type?: string;
     } = {};
     if (!readText(existing.full_name) && fullName) patch.full_name = fullName;
-    if (!readText(existing.email) && email) patch.email = email;
+    if (!readText(existing.email) && verifiedEmail) patch.email = verifiedEmail;
     if (
       !readText(existing.auth_signup_account_type) &&
       accountType

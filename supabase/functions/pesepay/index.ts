@@ -3,6 +3,33 @@ import { adminClient, corsHeaders, getCaller, json } from "../_shared/supabase.t
 const PESEPAY_PRODUCTION_URL = "https://api.pesepay.com/api/payments-engine/v1";
 const PESEPAY_SANDBOX_URL = "https://api.test.sandbox.pesepay.com/payments-engine/v1";
 
+/**
+ * The Origin header is client-controlled, so it must never be trusted as a
+ * redirect target (open redirect). Only origins on the allowlist — APP_URL plus
+ * any extra ALLOWED_ORIGINS (comma-separated) — are used; anything else falls
+ * back to APP_URL.
+ */
+function allowedOrigin(req: Request): string {
+  const fallback = Deno.env.get("APP_URL") || "https://localhost";
+  const allowlist = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const candidates = [fallback, ...allowlist];
+  const origin = req.headers.get("origin")?.trim();
+  if (origin) {
+    try {
+      const parsed = new URL(origin).origin;
+      if (candidates.some((candidate) => new URL(candidate).origin === parsed)) {
+        return parsed;
+      }
+    } catch {
+      // fall through to the fallback
+    }
+  }
+  return fallback;
+}
+
 type Transaction = {
   referenceNumber?: string;
   redirectUrl?: string;
@@ -392,7 +419,7 @@ async function openCheckoutOrder(
   const orderId = (order as { id: string }).id;
 
   try {
-    const origin = req.headers.get("origin") || Deno.env.get("APP_URL") || "https://localhost";
+    const origin = allowedOrigin(req);
     const transaction = await createCheckout({
       amount: input.amount,
       currencyCode: input.currencyCode,
@@ -439,7 +466,7 @@ async function initiateWalletDeposit(
   const member = await getMembership(admin, body.workspaceId, callerId);
   if (!member) return json({ error: "not authorized for this workspace" }, 403);
 
-  const origin = req.headers.get("origin") || Deno.env.get("APP_URL") || "https://localhost";
+  const origin = allowedOrigin(req);
   const opened = await openCheckoutOrder(req, admin, {
     workspaceId: body.workspaceId,
     callerId,
@@ -558,7 +585,7 @@ async function initiatePackageCheckout(
 
   const pkg = await loadActivePackage(admin, body.packageId, ["ai_credits", "storage"]);
   if (isResponse(pkg)) return pkg;
-  const origin = req.headers.get("origin") || Deno.env.get("APP_URL") || "https://localhost";
+  const origin = allowedOrigin(req);
   const opened = await openCheckoutOrder(req, admin, {
     workspaceId: body.workspaceId,
     callerId,
@@ -584,6 +611,9 @@ async function initiateInvoiceCheckout(
   }
   const member = await getMembership(admin, body.workspaceId, callerId);
   if (!member) return json({ error: "not authorized for this workspace" }, 403);
+  if (!["owner", "admin", "finance"].includes(member.role)) {
+    return json({ error: "only workspace owners, admins, and finance managers can pay invoices" }, 403);
+  }
 
   const { data: invoice, error } = await admin
     .from("invoices")
@@ -601,7 +631,7 @@ async function initiateInvoiceCheckout(
     return json({ error: "Pesepay supports USD and ZWL invoices only" }, 400);
   }
 
-  const origin = req.headers.get("origin") || Deno.env.get("APP_URL") || "https://localhost";
+  const origin = allowedOrigin(req);
   const opened = await openCheckoutOrder(req, admin, {
     workspaceId: body.workspaceId,
     callerId,
@@ -735,7 +765,9 @@ Deno.serve(async (req) => {
     }
     return json({ error: "unknown action" }, 400);
   } catch (error) {
+    // Log the detail server-side; the client only gets a generic message so
+    // internal error text (provider payloads, SQL hints) is not disclosed.
     console.error("pesepay error", error);
-    return json({ error: error instanceof Error ? error.message : "Pesepay payment failed" }, 500);
+    return json({ error: "Pesepay payment failed. Please try again." }, 500);
   }
 });

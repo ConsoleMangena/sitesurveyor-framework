@@ -16,7 +16,17 @@ vi.mock("../../../lib/repositories/jobs.ts", () => ({
 vi.mock("../../../lib/repositories/satelliteSurveys.ts", () => ({
   startSurvey: mocks.startSurvey, getSurveyRunDetail: mocks.getSurveyRunDetail,
   cancelSurveyRun: vi.fn(), deliverableUrl: vi.fn(), surveyTilesSource: vi.fn(() => null),
+  retrySurveyRun: vi.fn().mockResolvedValue(undefined),
+  setSurveyRunShareToken: vi.fn().mockResolvedValue(undefined),
+  setSurveyRunGroundTruth: vi.fn().mockResolvedValue(undefined),
+  monthlyCreditSpend: vi.fn().mockResolvedValue(0),
+  getSharedSurveyRun: vi.fn(), getSharedSurveyRunDetail: vi.fn(),
   InsufficientCreditsError: class extends Error {},
+}));
+vi.mock("../../../lib/repositories/workspaceSettings.ts", () => ({
+  getWorkspaceSettings: vi.fn().mockResolvedValue(null),
+  readSettingsValue: () => undefined,
+  setWorkspaceSettingsValue: vi.fn(),
 }));
 vi.mock("../../../lib/hooks/useSatelliteSurveys.ts", () => ({
   useSurveyRuns: () => ({ runs: mocks.runs, loaded: true, error: null, refresh: mocks.refresh, adopt: mocks.adopt }),
@@ -53,7 +63,9 @@ function run(id: string, jobId: string, projectId: string | null, active = false
   return { id, workspaceId: "workspace", jobId, projectId, active, status: active ? "queued" : "succeeded",
     stage: null, progress: 0, latitude: -17.8, longitude: 31, halfDeg: 0.06, categories: ["water"],
     clientName: jobId, address: null, estimatedMinutes: 4, quotedCredits: null, surfaceAreaKm2: null,
-    errorMessage: null, createdAt: "2026-11-10T00:00:00Z", completedAt: null, result: null };
+    errorMessage: null, logs: [], shareToken: null, groundTruth: [], dataSources: {},
+    createdAt: "2026-11-10T00:00:00Z", completedAt: null, result: null,
+    batchId: null, recurrence: "none", creditQuote: null };
 }
 function RouteProbe() {
   const [params] = useSearchParams();

@@ -19,6 +19,8 @@ function form(overrides: Partial<SurveyFormValues> = {}): SurveyFormValues {
     halfDeg: DEFAULT_HALF_DEG,
     categories: [DEFAULT_CATEGORY],
     priority: 0,
+    extraTargets: [],
+    recurrence: "none",
     ...overrides,
   };
 }
@@ -41,7 +43,47 @@ describe("validateForm", () => {
       // says so with empty objects rather than by leaving the keys out.
       dataSources: {},
       composite: {},
+      extraTargets: [],
+      recurrence: "none",
     });
+  });
+
+  it("validates and carries batch extra areas", () => {
+    const { draft, problems } = validateForm(
+      form({
+        extraTargets: [
+          { latitude: "-17.8", longitude: "31.0" },
+          { latitude: "-20.1", longitude: "28.6" },
+        ],
+        recurrence: "weekly",
+      }),
+    );
+
+    expect(problems).toEqual([]);
+    expect(draft).toMatchObject({
+      extraTargets: [
+        { latitude: -17.8, longitude: 31 },
+        { latitude: -20.1, longitude: 28.6 },
+      ],
+      recurrence: "weekly",
+    });
+  });
+
+  it("rejects an extra area with a bad or out-of-coverage coordinate", () => {
+    const { draft, problems } = validateForm(
+      form({
+        extraTargets: [
+          { latitude: "abc", longitude: "31.0" },
+          { latitude: "51.5", longitude: "-0.1" },
+        ],
+      }),
+    );
+
+    expect(draft).toBeNull();
+    expect(problems).toEqual([
+      "Area 2: latitude and longitude must be decimal degrees.",
+      "Area 3: (51.5, -0.1) is outside the satellite coverage.",
+    ]);
   });
 
   it("rejects choosing more than one category at a time", () => {

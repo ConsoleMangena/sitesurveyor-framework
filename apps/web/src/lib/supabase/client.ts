@@ -43,19 +43,21 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseKey, {
 let recoveryClient: SupabaseClient<Database> | null = null;
 
 /**
- * A client that never registers a PKCE challenge.
+ * The client that requests password-reset emails.
  *
- * A PKCE recovery link can only be redeemed by the browser that asked for it,
- * because the code verifier waits in that browser's storage — so a link opened
- * on a phone, in another browser, or after a sign-out fails with no way for
- * the user to tell why. Requesting the link without a challenge makes GoTrue
- * put the session in the URL fragment instead, which any browser can redeem.
+ * It asks GoTrue for a PKCE link (`?code=…`), so the emailed link carries a
+ * single-use code instead of session tokens in the URL fragment — a fragment
+ * that any browser, device or log can redeem. The code can only be exchanged
+ * by the browser that requested the reset, because the verifier stays in that
+ * browser's storage. The main client above exchanges the code on arrival
+ * (`detectSessionInUrl` + PKCE), and still accepts legacy implicit links via
+ * `arrivingWithImplicitSession()`.
  */
 export function getRecoveryClient(): SupabaseClient<Database> {
   if (!recoveryClient) {
     recoveryClient = createClient<Database>(supabaseUrl, supabaseKey, {
       auth: {
-        flowType: "implicit",
+        flowType: "pkce",
         persistSession: false,
         autoRefreshToken: false,
         detectSessionInUrl: false,

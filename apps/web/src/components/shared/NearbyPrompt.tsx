@@ -2,6 +2,10 @@ import { IconCurrentLocation, IconMapPin } from "@tabler/icons-react";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../../lib/utils.ts";
 import type { UseDeviceLocation } from "../../lib/geo/useDeviceLocation.ts";
+import {
+  formatAccuracyRadius,
+  isLowPrecisionFix,
+} from "../../lib/geo/deviceLocation.ts";
 import { formatDistanceKm } from "../../lib/geo/distance.ts";
 
 interface NearbyPromptProps {
@@ -19,7 +23,7 @@ interface NearbyPromptProps {
  * how far the closest things are.
  */
 export function NearbyPrompt({ geo, count, noun = "results", className }: NearbyPromptProps) {
-  const { location, status, error, locate, clear, fromCache } = geo;
+  const { location, status, error, locate, clear, fromCache, isStale } = geo;
 
   if (status === "denied" || status === "unavailable") {
     return (
@@ -37,13 +41,23 @@ export function NearbyPrompt({ geo, count, noun = "results", className }: Nearby
   }
 
   if (location) {
+    const accuracyLabel = formatAccuracyRadius(location.accuracy);
+    const lowPrecision = isLowPrecisionFix(location);
     return (
       <div className={cn("flex flex-wrap items-center gap-2", className)}>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-success/25 bg-success/8 px-3 py-1.5 text-xs font-semibold text-success">
           <IconCurrentLocation className="size-3.5" aria-hidden="true" />
           Near you
-          {fromCache ? <span className="font-normal text-muted-foreground">· from last visit</span> : null}
+          {accuracyLabel ? <span className="font-mono font-normal tabular-nums">{accuracyLabel}</span> : null}
+          {fromCache || isStale ? (
+            <span className="font-normal text-muted-foreground">· from last visit{isStale ? " (stale)" : ""}</span>
+          ) : null}
         </span>
+        {lowPrecision ? (
+          <span className="text-xs text-warning">
+            Low-precision fix (Wi-Fi/IP based) — set the point on the map for an exact location.
+          </span>
+        ) : null}
         {typeof count === "number" ? (
           <span className="text-xs text-muted-foreground">
             {count} {count === 1 ? noun.replace(/s$/, "") : noun} within range

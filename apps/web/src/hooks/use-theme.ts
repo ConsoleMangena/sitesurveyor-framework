@@ -4,6 +4,7 @@ import {
   applyTheme,
   resolveTheme,
   setTheme as persistTheme,
+  THEME_EVENT,
   THEME_STORAGE_KEY,
   type ThemeMode,
 } from "@/lib/theme";
@@ -21,8 +22,13 @@ export function useThemeMode() {
     const onStorage = (event: StorageEvent) => {
       if (event.key === THEME_STORAGE_KEY) setThemeState(resolveTheme());
     };
+    const onTheme = () => setThemeState(resolveTheme());
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(THEME_EVENT, onTheme);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(THEME_EVENT, onTheme);
+    };
   }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {

@@ -35,6 +35,8 @@ function fixture() {
         let result: unknown;
         if (path === "rpc/charge_satellite_survey") {
           result = [{ credits_charged: 20, remaining_balance: 80, quote: null }];
+        } else if (path === "rpc/price_satellite_survey") {
+          result = { credits: 20, surface_area_km2: 100, lines: [] };
         } else if (path === "survey_runs" && init?.method === "POST") {
           result = body;
         } else {
@@ -74,6 +76,26 @@ Deno.test("out-of-range or fractional priority is rejected", () => {
   }
 });
 
+Deno.test("batch id and recurrence default to none/null and accept valid values", () => {
+  assertEquals(validate(BODY).input?.batchId, null);
+  assertEquals(validate(BODY).input?.recurrence, "none");
+  const batch = "dddddddd-0000-4000-8000-000000000001";
+  const input = validate({ ...BODY, batchId: batch.toUpperCase(), recurrence: "weekly" }).input;
+  assertEquals(input?.batchId, batch);
+  assertEquals(input?.recurrence, "weekly");
+});
+
+Deno.test("a malformed batch id or unknown recurrence is rejected", () => {
+  assertEquals(
+    validate({ ...BODY, batchId: "not-a-uuid" }).problems,
+    ["The batch id must be a valid id."],
+  );
+  assertEquals(
+    validate({ ...BODY, recurrence: "yearly" }).problems,
+    ["Recurrence must be one of: none, weekly, monthly."],
+  );
+});
+
 Deno.test("valid job/project IDs remain distinct; optional project IDs stay null", () => {
   assertEquals(validate(BODY).input?.projectId, null);
   assertEquals(validate({ ...BODY, projectId: null }).input?.projectId, null);
@@ -111,7 +133,8 @@ for (const projectId of [undefined, null, PROJECT]) {
     const response = await request({ projectId });
     assertEquals(response.status, 200);
     assertEquals(calls.map((call) => call.path), [
-      "workspace_members", "jobs", "projects", "rpc/charge_satellite_survey", "survey_runs",
+      "workspace_members", "jobs", "projects", "workspace_settings",
+      "rpc/charge_satellite_survey", "survey_runs",
     ]);
     const run = (await response.json()).run;
     assertEquals(run.job_id, JOB);
@@ -165,3 +188,57 @@ for (const table of ["jobs", "projects"]) {
     assertEquals(calls.some((call) => call.body !== undefined), false);
   });
 }
+
+Deno.test("monthly credit budget blocks the charge with 402 and a notification", async () => {
+  const { store, calls, request } = fixture();
+  store.workspace_settings = [{ workspace_id: WORKSPACE, settings: { credit_budget: 30 } }];
+  store.workspace_ai_credit_transactions = [
+    { workspace_id: WORKSPACE, kind: "usage", credits_delta: -25 },
+  ];
+  const response = await request();
+  assertEquals(response.status, 402);
+  const body = await response.json();
+  assertEquals(/budget/i.test(String(body.error)), true);
+  // Nothing was charged and no run was queued.
+  assertEquals(calls.some((call) => call.path === "rpc/charge_satellite_survey"), false);
+  assertEquals(calls.some((call) => call.path === "survey_runs" && call.body !== undefined), false);
+  // The refusal was raised as a notification for the caller.
+  const note = calls.find((call) => call.path === "notifications" && call.body !== undefined);
+  assertEquals(note !== undefined, true);
+  assertEquals((note?.body as Row)?.title, "Monthly credit budget reached");
+});
+
+Deno.test("a run inside the monthly credit budget still queues", async () => {
+  const { store, calls, request } = fixture();
+  store.workspace_settings = [{ workspace_id: WORKSPACE, settings: { credit_budget: 1000 } }];
+  store.workspace_ai_credit_transactions = [
+    { workspace_id: WORKSPACE, kind: "usage", credits_delta: -25 },
+  ];
+  const response = await request();
+  assertEquals(response.status, 200);
+  assertEquals(calls.some((call) => call.path === "rpc/price_satellite_survey"), true);
+  assertEquals(calls.some((call) => call.path === "rpc/charge_satellite_survey"), true);
+  const run = (await response.json()).run;
+  assertEquals(Array.isArray(run.logs), true);
+  assertEquals(run.logs.length >= 1, true);
+});
+
+Deno.test("no budget configured means only the balance rule applies", async () => {
+  const { store, calls, request } = fixture();
+  store.workspace_settings = [{ workspace_id: WORKSPACE, settings: {} }];
+  const response = await request();
+  assertEquals(response.status, 200);
+  assertEquals(calls.some((call) => call.path === "rpc/price_satellite_survey"), false);
+  assertEquals(calls.some((call) => call.path === "notifications"), false);
+});
+
+Deno.test("geodetic overlay ids are validated inside dataSources.geodetic", () => {
+  assertEquals(validate(BODY).problems, []);
+  const ok = validate({ ...BODY, dataSources: { geodetic: "swot, grace-fo" } });
+  assertEquals(ok.problems, []);
+  assertEquals(ok.input?.dataSources.geodetic, "swot, grace-fo");
+  const bad = validate({ ...BODY, dataSources: { geodetic: "swot,hubble" } });
+  assertEquals(bad.problems, ["Unknown geodetic overlay: hubble."]);
+  const wrongType = validate({ ...BODY, dataSources: { geodetic: ["swot"] } });
+  assertEquals(wrongType.problems, ["The geodetic overlay list must be a comma-separated string."]);
+});

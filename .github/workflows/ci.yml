@@ -237,6 +237,47 @@ jobs:
             [ "$n" = "1" ] || fail "missing table $t"
           done
 
+          # Academy + onboarding tables added by the newest migrations.
+          for t in academy_courses academy_progress academy_certificates workspace_onboarding; do
+            n=$(q "select count(*) from pg_tables where schemaname='public' and tablename='$t'")
+            [ "$n" = "1" ] || fail "missing table $t"
+          done
+
+          # Feature tables from the 20261203–20261209 migrations.
+          for t in workspace_templates referrals marketplace_listing_reviews marketplace_listing_price_history; do
+            n=$(q "select count(*) from pg_tables where schemaname='public' and tablename='$t'")
+            [ "$n" = "1" ] || fail "missing table $t"
+          done
+          # New columns the app reads directly.
+          for col in "academy_courses prerequisite_id" "survey_runs batch_id" "survey_runs recurrence" "invoices reminder_count" "market_saved_searches notify_on_match" "profiles referral_code"; do
+            set -- $col
+            n=$(q "select count(*) from information_schema.columns where table_schema='public' and table_name='$1' and column_name='$2'")
+            [ "$n" = "1" ] || fail "missing column $1.$2"
+          done
+          # Seeded content the UI falls back to when tables are empty.
+          n=$(q "select count(*) from public.workspace_templates where active")
+          [ "$n" -ge 3 ] || fail "expected at least 3 active workspace templates, got $n"
+          n=$(q "select count(*) from public.academy_courses where published")
+          [ "$n" -ge 6 ] || fail "expected at least 6 published academy courses, got $n"
+          n=$(q "select count(*) from public.academy_courses where prerequisite_id is not null")
+          [ "$n" -ge 3 ] || fail "expected the seeded learning path to set prerequisites, got $n"
+          # Recurring-survey and referral helpers exist on a fresh schema.
+          for f in queue_recurring_successor record_invoice_reminder admin_academy_analytics apply_workspace_template; do
+            q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+               where n.nspname='public' and p.proname='$f'" | grep -q 1 || fail "$f() missing"
+          done
+
+          # Academy admin RPCs and course RLS must exist on a fresh schema.
+          for f in admin_academy_certificates admin_academy_stats; do
+            q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+               where n.nspname='public' and p.proname='$f'" | grep -q 1 || fail "$f() missing"
+          done
+          n=$(q "select count(*) from pg_policies where schemaname='public' and tablename='academy_courses'")
+          [ "$n" -ge 2 ] || fail "academy_courses should have at least 2 policies (public read + admin write), got $n"
+          # Anonymous visitors can read courses, but only published ones.
+          n=$(q "set role anon; select count(*) from public.academy_courses where published; reset role;" | tail -1 | tr -d '[:space:]')
+          [ "$n" -ge 6 ] || fail "expected at least 6 published seeded courses visible to anon, got $n"
+
           # Seeded market inventory, so /market has something to render.
           listings=$(q "select count(*) from public.public_market_listings")
           [ "$listings" -gt 0 ] || fail "public_market_listings is empty after seeding"
@@ -281,6 +322,25 @@ jobs:
           status=$(q "select public.market_order_attach_signature('$order_id','5sig')" | tr -d '[:space:]')
           [ "$status" = "submitted" ] || { echo "FAIL: attach signature returned '$status'"; exit 1; }
           echo "signature attached -> $status"
+
+      # Security hardening pins (20261202000000): notification inserts must be
+      # attributed to the caller, and the admin summary RPC must refuse non-admins.
+      - name: Notification actor pin and admin RPC gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          DB=$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -1)
+          q() { docker exec "$DB" psql -U postgres -d postgres -tAc "$1"; }
+          fail() { echo "FAIL: $1"; exit 1; }
+
+          n=$(q "select count(*) from information_schema.columns where table_schema='public' and table_name='notifications' and column_name='actor_id'")
+          [ "$n" = "1" ] || fail "notifications.actor_id column missing"
+          q "select with_check from pg_policies where schemaname='public' and tablename='notifications' and policyname='notifications_insert_own_actor'" | grep -q "actor_id = auth.uid()" || fail "insert policy no longer pins actor_id to the caller"
+          n=$(q "select count(*) from pg_policies where schemaname='public' and tablename='notifications' and policyname='notifications_insert_workspace_member'")
+          [ "$n" = "0" ] || fail "old forgeable insert policy still present"
+
+          out=$(docker exec "$DB" psql -U postgres -d postgres -c "set role anon; select public.admin_workspace_summary('00000000-0000-0000-0000-000000000000');" 2>&1 || true)
+          echo "$out" | grep -q "Only platform administrators" || fail "admin_workspace_summary callable by anon"
 
       - name: Stop the local stack
         if: always()

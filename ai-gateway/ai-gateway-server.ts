@@ -146,6 +146,28 @@ function json(
   res.end(JSON.stringify(body));
 }
 
+/** Cap on any request body, so a single request cannot exhaust memory. */
+const MAX_BODY_BYTES = 64 * 1024;
+
+/**
+ * Read a request body as text, capped at `maxBytes`. Resolves to null when the
+ * cap is exceeded or the stream errors — callers must answer 413/400 then.
+ */
+function readBody(req: http.IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string | null> {
+  return new Promise((resolve) => {
+    let data = "";
+    req.on("data", (chunk: Buffer) => {
+      data += chunk.toString();
+      if (data.length > maxBytes) {
+        resolve(null);
+        req.destroy();
+      }
+    });
+    req.on("end", () => resolve(data));
+    req.on("error", () => resolve(null));
+  });
+}
+
 /** Validate a Supabase access token; returns the user id or null. */
 async function authenticate(req: http.IncomingMessage): Promise<string | null> {
   const authHeader = req.headers.authorization ?? "";
@@ -317,11 +339,8 @@ async function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     turn_id?: string;
   };
   try {
-    const raw = await new Promise<string>((resolve) => {
-      let data = "";
-      req.on("data", (chunk) => (data += chunk));
-      req.on("end", () => resolve(data));
-    });
+    const raw = await readBody(req);
+    if (raw === null) return json(res, 413, { error: "Request body too large." });
     payload = JSON.parse(raw || "{}");
   } catch {
     return json(res, 400, { error: "Invalid JSON body." });
@@ -414,9 +433,13 @@ async function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
     ? rawTurnId
     : globalThis.crypto.randomUUID();
   const operationId = await turnOperationId(turnId, message);
-  // A turn with no workspace has no ledger to debit, so it stays unbilled.
+  // Every turn must land on a workspace ledger — a workspace-less account has
+  // no credits to debit, so the turn is refused instead of running unbilled.
   const billableWorkspaceId = workspaceId;
-  if (billableWorkspaceId) {
+  if (!billableWorkspaceId) {
+    return json(res, 400, { error: "This account has no workspace yet — finish onboarding to use the AI chat." });
+  }
+  {
     const charge = await chargeAiTurn(billableWorkspaceId, userId, operationId, message);
     if (!charge.ok) return json(res, charge.status, { error: charge.error });
   }
@@ -545,10 +568,26 @@ const MARKET_MAX_MESSAGE_CHARS = 2_000;
 const MARKET_MAX_HISTORY_TURNS = 8;
 const MARKET_MAX_HISTORY_TURN_CHARS = 1_200;
 
+/**
+ * Client IP for rate limiting. Forwarded headers are client-spoofable, so they
+ * are only honoured when the direct peer is a configured trusted proxy
+ * (TRUSTED_PROXY_IPS) — and then the *last* XFF entry is used, because a
+ * trusted proxy appends the address it actually saw. Otherwise the socket
+ * peer address is the only trustworthy value.
+ */
 function requestIp(req: http.IncomingMessage): string {
-  const forwarded = req.headers["x-forwarded-for"];
-  const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  return first?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+  const peer = req.socket.remoteAddress || "";
+  const trustedProxies = (process.env.TRUSTED_PROXY_IPS ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (peer && trustedProxies.includes(peer)) {
+    const forwarded = req.headers["x-forwarded-for"];
+    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    const last = raw?.split(",").map((value) => value.trim()).filter(Boolean).pop();
+    return last || peer || "unknown";
+  }
+  return peer || "unknown";
 }
 
 function marketChatAllowed(ip: string): boolean {
@@ -597,11 +636,8 @@ async function handleMarketChat(req: http.IncomingMessage, res: http.ServerRespo
 
   let payload: { message?: unknown; history?: unknown; model?: unknown };
   try {
-    const raw = await new Promise<string>((resolve) => {
-      let data = "";
-      req.on("data", (chunk) => (data += chunk));
-      req.on("end", () => resolve(data));
-    });
+    const raw = await readBody(req);
+    if (raw === null) return json(res, 413, { error: "Request body too large." }, corsHeaders(req));
     payload = JSON.parse(raw || "{}");
   } catch {
     return json(res, 400, { error: "Invalid JSON body." }, corsHeaders(req));
@@ -672,12 +708,28 @@ const MIME: Record<string, string> = {
   ".txt": "text/plain",
 };
 
+/** Hardening headers sent with every static response (HTML included). */
+const SECURITY_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Content-Security-Policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; object-src 'none'; frame-ancestors 'none'",
+};
+
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
-  const pathname = decodeURIComponent(url.pathname);
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    // Malformed percent-encoding must not crash the server.
+    res.writeHead(400, SECURITY_HEADERS);
+    return res.end();
+  }
   const resolved = path.normalize(path.join(DIST, pathname));
   if (!resolved.startsWith(DIST)) {
-    res.writeHead(403);
+    res.writeHead(403, SECURITY_HEADERS);
     return res.end();
   }
   const target =
@@ -685,7 +737,7 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
       ? resolved
       : path.join(DIST, "index.html"); // SPA fallback
   const type = MIME[path.extname(target).toLowerCase()] ?? "application/octet-stream";
-  res.writeHead(200, { "Content-Type": type });
+  res.writeHead(200, { "Content-Type": type, ...SECURITY_HEADERS });
   fs.createReadStream(target).pipe(res);
 }
 

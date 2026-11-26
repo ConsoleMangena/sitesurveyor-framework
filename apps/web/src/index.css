@@ -388,6 +388,20 @@ body {
     }
   }
 
+  /* Field teams on phones: list rows and their inline buttons get 44px
+     touch targets; the EO ribbon keeps its compact 32px tools. */
+  @media (pointer: coarse) and (max-width: 76rem) {
+    .divide-y > [role="button"],
+    .divide-y > div[class*="SwipeableRow"],
+    table tbody tr {
+      min-height: 44px;
+    }
+    .divide-y [role="button"] button,
+    table tbody button {
+      min-height: 40px;
+    }
+  }
+
 /* ── Typography ── */
 h1,
 h2 {
@@ -567,3 +581,25 @@ h2 {
 
 /* shadcn-admin visual system overrides live in the token blocks above; the
    rules that used to be repeated here are now single-sourced there. */
+
+/* Mobile pass: field crews use the workspace on phones, so the nav drawer and
+   the workbench's own tabs meet the 44px touch-target minimum on small
+   screens. Desktop sizes are untouched. */
+@media (max-width: 767px) {
+  [data-slot="sidebar-menu-button"] {
+    min-height: 2.75rem;
+  }
+  [data-slot="sidebar-trigger"] {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .sw-pane-tab,
+  .sw-tab {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  /* Primary buttons in page headers stay tappable without looking huge. */
+  [data-slot="button"] {
+    min-height: 2.5rem;
+  }
+}

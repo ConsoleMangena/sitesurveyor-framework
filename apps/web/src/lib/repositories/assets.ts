@@ -8,6 +8,14 @@ import type {
   AssetDocType,
   AssetMaintenanceEventDocType,
 } from "../localDb/schemas.ts";
+import { allowlistPatch } from "./patchAllowlist.ts";
+
+/** Columns a client patch may set on asset (id/workspace/created_* are never patchable). */
+const ASSET_EDITABLE_COLUMNS: readonly string[] = ["asset_code", "category", "current_value", "kind", "make", "metadata", "model", "name", "photos", "purchase_cost", "purchase_date", "serial_number", "status"];
+/** Columns a client patch may set on calibration (id/workspace/created_* are never patchable). */
+const CALIBRATION_EDITABLE_COLUMNS: readonly string[] = ["asset_id", "calibration_date", "calibration_status", "certificate_number", "certificate_path", "next_calibration_date", "notes", "provider_name"];
+/** Columns a client patch may set on maintenance (id/workspace/created_* are never patchable). */
+const MAINTENANCE_EDITABLE_COLUMNS: readonly string[] = ["asset_id", "cost", "description", "provider_name", "serviced_on"];
 
 export type AssetRow = Tables<"assets">;
 export type AssetInsert = TablesInsert<"assets">;
@@ -115,11 +123,8 @@ export async function updateAsset(
   const doc = await db.assets.findOne(id).exec();
   if (!doc) throw new Error(`Asset not found: ${id}`);
 
-  const { id: _id, ...safePatch } = patch;
-  void _id;
-
   await doc.incrementalPatch({
-    ...omitNullish(safePatch as unknown as Record<string, unknown>),
+    ...omitNullish(allowlistPatch(patch, ASSET_EDITABLE_COLUMNS)),
     updated_at: nowIso(),
   });
 
@@ -203,11 +208,8 @@ export async function updateCalibration(
   const doc = await db.asset_calibrations.findOne(id).exec();
   if (!doc) throw new Error(`Calibration not found: ${id}`);
 
-  const { id: _id, ...safePatch } = patch;
-  void _id;
-
   await doc.incrementalPatch({
-    ...omitNullish(safePatch as unknown as Record<string, unknown>),
+    ...omitNullish(allowlistPatch(patch, CALIBRATION_EDITABLE_COLUMNS)),
     updated_at: nowIso(),
   });
 
@@ -293,11 +295,8 @@ export async function updateMaintenanceEvent(
   const doc = await db.asset_maintenance_events.findOne(id).exec();
   if (!doc) throw new Error(`Maintenance event not found: ${id}`);
 
-  const { id: _id, ...safePatch } = patch;
-  void _id;
-
   await doc.incrementalPatch({
-    ...omitNullish(safePatch as unknown as Record<string, unknown>),
+    ...omitNullish(allowlistPatch(patch, MAINTENANCE_EDITABLE_COLUMNS)),
     updated_at: nowIso(),
   });
 

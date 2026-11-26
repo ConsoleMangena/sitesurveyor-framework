@@ -6,6 +6,10 @@ import { startWorkspaceSync } from "../localDb/sync.ts";
 import { generateLocalId, nowIso, omitNullish } from "../localDb/utils.ts";
 import type { JobDocType } from "../localDb/schemas.ts";
 
+import { allowlistPatch } from "./patchAllowlist.ts";
+
+/** Columns a client patch may set on job (id/workspace/created_* are never patchable). */
+const JOB_EDITABLE_COLUMNS: readonly string[] = ["description", "job_type", "location", "project_id", "scheduled_end", "scheduled_start", "status", "title"];
 const SURVEY_BUCKET = "survey-deliverables";
 
 export type JobRow = Tables<"jobs">;
@@ -154,11 +158,8 @@ export async function updateJob(
   const doc = await db.jobs.findOne(id).exec();
   if (!doc) throw new Error(`Job not found: ${id}`);
 
-  const { id: _id, ...safePatch } = patch;
-  void _id;
-
   await doc.incrementalPatch({
-    ...omitNullish(safePatch as unknown as Record<string, unknown>),
+    ...omitNullish(allowlistPatch(patch, JOB_EDITABLE_COLUMNS)),
     updated_at: nowIso(),
   });
 

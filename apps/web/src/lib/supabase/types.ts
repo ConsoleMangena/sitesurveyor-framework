@@ -39,6 +39,147 @@ export type Database = {
   }
   public: {
     Tables: {
+      academy_certificates: {
+        Row: {
+          certificate_no: string
+          final_score: number
+          issued_at: string
+          lessons_completed: number
+          user_id: string
+        }
+        Insert: {
+          certificate_no: string
+          final_score: number
+          issued_at?: string
+          lessons_completed: number
+          user_id: string
+        }
+        Update: {
+          certificate_no?: string
+          final_score?: number
+          issued_at?: string
+          lessons_completed?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "academy_certificates_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      academy_courses: {
+        Row: {
+          blocks: Json
+          created_at: string
+          created_by: string | null
+          id: string
+          level: string
+          minutes: number
+          published: boolean
+          prerequisite_id: string | null
+          quiz: Json
+          resources: Json
+          sort: number
+          steps: Json
+          submodules: Json
+          summary: string
+          tags: Json
+          title: string
+          track: string
+          updated_at: string
+          video_title: string
+          video_url: string | null
+        }
+        Insert: {
+          blocks?: Json
+          created_at?: string
+          created_by?: string | null
+          id: string
+          level?: string
+          minutes?: number
+          published?: boolean
+          prerequisite_id?: string | null
+          quiz?: Json
+          resources?: Json
+          sort?: number
+          steps?: Json
+          submodules?: Json
+          summary?: string
+          tags?: Json
+          title: string
+          track?: string
+          updated_at?: string
+          video_title?: string
+          video_url?: string | null
+        }
+        Update: {
+          blocks?: Json
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          level?: string
+          minutes?: number
+          published?: boolean
+          prerequisite_id?: string | null
+          quiz?: Json
+          resources?: Json
+          sort?: number
+          steps?: Json
+          submodules?: Json
+          summary?: string
+          tags?: Json
+          title?: string
+          track?: string
+          updated_at?: string
+          video_title?: string
+          video_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "academy_courses_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      academy_progress: {
+        Row: {
+          attempts: number
+          completed_at: string
+          lesson_id: string
+          quiz_score: number
+          user_id: string
+        }
+        Insert: {
+          attempts?: number
+          completed_at?: string
+          lesson_id: string
+          quiz_score?: number
+          user_id: string
+        }
+        Update: {
+          attempts?: number
+          completed_at?: string
+          lesson_id?: string
+          quiz_score?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "academy_progress_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_conversations: {
         Row: {
           context: string
@@ -1255,6 +1396,7 @@ export type Database = {
       }
       invoices: {
         Row: {
+          last_reminder_at: string | null
           contact_id: string | null
           created_at: string
           created_by: string | null
@@ -1267,8 +1409,10 @@ export type Database = {
           organization_id: string | null
           paid_at: string | null
           pesepay_reference: string | null
+          reminder_count: number
           project_id: string | null
           status: Database["public"]["Enums"]["invoice_status"]
+          sent_at: string | null
           subtotal: number
           tax_total: number
           total: number
@@ -1276,6 +1420,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          last_reminder_at?: string | null
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -1288,8 +1433,10 @@ export type Database = {
           organization_id?: string | null
           paid_at?: string | null
           pesepay_reference?: string | null
+          reminder_count?: number
           project_id?: string | null
           status?: Database["public"]["Enums"]["invoice_status"]
+          sent_at?: string | null
           subtotal?: number
           tax_total?: number
           total?: number
@@ -1297,6 +1444,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          last_reminder_at?: string | null
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -1309,8 +1457,10 @@ export type Database = {
           organization_id?: string | null
           paid_at?: string | null
           pesepay_reference?: string | null
+          reminder_count?: number
           project_id?: string | null
           status?: Database["public"]["Enums"]["invoice_status"]
+          sent_at?: string | null
           subtotal?: number
           tax_total?: number
           total?: number
@@ -2133,6 +2283,7 @@ export type Database = {
       }
       market_saved_searches: {
         Row: {
+          notify_on_match: boolean
           created_at: string
           id: string
           listing_category: string
@@ -2142,6 +2293,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          notify_on_match?: boolean
           created_at?: string
           id?: string
           listing_category?: string
@@ -2151,6 +2303,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          notify_on_match?: boolean
           created_at?: string
           id?: string
           listing_category?: string
@@ -2287,6 +2440,86 @@ export type Database = {
           },
         ]
       }
+      marketplace_listing_price_history: {
+        Row: {
+          changed_at: string
+          currency: string
+          id: string
+          listing_id: string
+          price: number
+        }
+        Insert: {
+          changed_at?: string
+          currency: string
+          id?: string
+          listing_id: string
+          price: number
+        }
+        Update: {
+          changed_at?: string
+          currency?: string
+          id?: string
+          listing_id?: string
+          price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_listing_price_history_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_listings"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
+      marketplace_listing_reviews: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          listing_id: string
+          order_id: string
+          rating: number
+          reviewer_workspace_id: string
+          title: string
+        }
+        Insert: {
+          body?: string
+          created_at?: string
+          id?: string
+          listing_id: string
+          order_id: string
+          rating: number
+          reviewer_workspace_id: string
+          title?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          listing_id?: string
+          order_id?: string
+          rating?: number
+          reviewer_workspace_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_listing_reviews_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_listings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_listing_reviews_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
       marketplace_orders: {
         Row: {
           amount: number
@@ -2427,6 +2660,7 @@ export type Database = {
       }
       notifications: {
         Row: {
+          actor_id: string | null
           body: string | null
           created_at: string
           id: string
@@ -2438,6 +2672,7 @@ export type Database = {
           workspace_id: string
         }
         Insert: {
+          actor_id?: string | null
           body?: string | null
           created_at?: string
           id?: string
@@ -2449,6 +2684,7 @@ export type Database = {
           workspace_id: string
         }
         Update: {
+          actor_id?: string | null
           body?: string | null
           created_at?: string
           id?: string
@@ -2820,6 +3056,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          referral_code: string | null
           auth_signup_account_type: string | null
           avatar_path: string | null
           bio: string | null
@@ -2846,6 +3083,7 @@ export type Database = {
           website: string | null
         }
         Insert: {
+          referral_code?: string | null
           auth_signup_account_type?: string | null
           avatar_path?: string | null
           bio?: string | null
@@ -2872,6 +3110,7 @@ export type Database = {
           website?: string | null
         }
         Update: {
+          referral_code?: string | null
           auth_signup_account_type?: string | null
           avatar_path?: string | null
           bio?: string | null
@@ -3231,6 +3470,51 @@ export type Database = {
           },
         ]
       }
+      referrals: {
+        Row: {
+          bonus_credits: number
+          created_at: string
+          credited_at: string | null
+          id: string
+          referred_user_id: string
+          referrer_user_id: string
+          status: string
+        }
+        Insert: {
+          bonus_credits?: number
+          created_at?: string
+          credited_at?: string | null
+          id?: string
+          referred_user_id: string
+          referrer_user_id: string
+          status?: string
+        }
+        Update: {
+          bonus_credits?: number
+          created_at?: string
+          credited_at?: string | null
+          id?: string
+          referred_user_id?: string
+          referrer_user_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referrals_referrer_user_id_fkey"
+            columns: ["referrer_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_referred_user_id_fkey"
+            columns: ["referred_user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      },
       quotes: {
         Row: {
           accepted_at: string | null
@@ -3424,6 +3708,7 @@ export type Database = {
       }
       survey_runs: {
         Row: {
+          batch_id: string | null
           address: string | null
           categories: string[]
           claimed_at: string | null
@@ -3435,6 +3720,9 @@ export type Database = {
           credit_quote: Json | null
           data_sources: Json
           error_message: string | null
+          ground_truth: Json
+          logs: Json
+          share_token: string | null
           estimated_minutes: number | null
           half_deg: number
           id: string
@@ -3445,15 +3733,18 @@ export type Database = {
           progress: number
           project_id: string | null
           quoted_credits: number | null
+          recurrence: string
           result: Json | null
           stage: string | null
           status: string
+          successor_of: string | null
           surface_area_km2: number | null
           updated_at: string
           worker_id: string | null
           workspace_id: string
         }
         Insert: {
+          batch_id?: string | null
           address?: string | null
           categories?: string[]
           claimed_at?: string | null
@@ -3465,6 +3756,9 @@ export type Database = {
           credit_quote?: Json | null
           data_sources?: Json
           error_message?: string | null
+          ground_truth?: Json
+          logs?: Json
+          share_token?: string | null
           estimated_minutes?: number | null
           half_deg?: number
           id?: string
@@ -3475,15 +3769,18 @@ export type Database = {
           progress?: number
           project_id?: string | null
           quoted_credits?: number | null
+          recurrence?: string
           result?: Json | null
           stage?: string | null
           status?: string
+          successor_of?: string | null
           surface_area_km2?: number | null
           updated_at?: string
           worker_id?: string | null
           workspace_id: string
         }
         Update: {
+          batch_id?: string | null
           address?: string | null
           categories?: string[]
           claimed_at?: string | null
@@ -3495,6 +3792,9 @@ export type Database = {
           credit_quote?: Json | null
           data_sources?: Json
           error_message?: string | null
+          ground_truth?: Json
+          logs?: Json
+          share_token?: string | null
           estimated_minutes?: number | null
           half_deg?: number
           id?: string
@@ -3505,9 +3805,11 @@ export type Database = {
           progress?: number
           project_id?: string | null
           quoted_credits?: number | null
+          recurrence?: string
           result?: Json | null
           stage?: string | null
           status?: string
+          successor_of?: string | null
           surface_area_km2?: number | null
           updated_at?: string
           worker_id?: string | null
@@ -4802,6 +5104,41 @@ export type Database = {
           },
         ]
       }
+      workspace_onboarding: {
+        Row: {
+          applied_template_id: string | null
+          completed_steps: Json
+          created_at: string
+          dismissed: boolean
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          applied_template_id?: string | null
+          completed_steps?: Json
+          created_at?: string
+          dismissed?: boolean
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          applied_template_id?: string | null
+          completed_steps?: Json
+          created_at?: string
+          dismissed?: boolean
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_onboarding_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_settings: {
         Row: {
           country_code: string
@@ -4840,6 +5177,42 @@ export type Database = {
           },
         ]
       }
+      workspace_templates: {
+        Row: {
+          active: boolean
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          label: string
+          payload: Json
+          sort: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          description?: string
+          icon?: string
+          id: string
+          label: string
+          payload?: Json
+          sort?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          label?: string
+          payload?: Json
+          sort?: number
+          updated_at?: string
+        }
+        Relationships: []
+      },
       workspace_storage_purchases: {
         Row: {
           amount: number
@@ -4956,6 +5329,15 @@ export type Database = {
       }
     }
     Views: {
+      academy_certificate_verify: {
+        Row: {
+          certificate_no: string | null
+          final_score: number | null
+          issued_at: string | null
+          lessons_completed: number | null
+        }
+        Relationships: []
+      }
       market_reaction_counts: {
         Row: {
           count: number | null
@@ -5339,6 +5721,25 @@ export type Database = {
         Args: { target_invitation_token: string }
         Returns: string
       }
+      apply_workspace_template: {
+        Args: { p_template_id: string; p_workspace_id: string }
+        Returns: Json
+      }
+      admin_academy_analytics: { Args: never; Returns: Json }
+      admin_academy_certificates: {
+        Args: never
+        Returns: {
+          certificate_no: string
+          final_score: number
+          holder_email: string | null
+          holder_name: string | null
+          issued_at: string
+          lessons_completed: number
+          progress_lessons: number
+          user_id: string
+        }[]
+      }
+      admin_academy_stats: { Args: never; Returns: Json }
       admin_get_pricing_configuration: { Args: never; Returns: Json }
       admin_list_audit_log: {
         Args: {
@@ -5720,6 +6121,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      queue_recurring_successor: {
+        Args: { p_run_id: string }
+        Returns: string
+      }
       record_pesepay_transaction_refund: {
         Args: { p_reason: string; p_transaction_id: string }
         Returns: {
@@ -5729,6 +6134,10 @@ export type Database = {
           status: string
           storage_mb_revoked: number
         }[]
+      }
+      record_invoice_reminder: {
+        Args: { p_invoice_id: string }
+        Returns: Json
       }
       refund_workspace_ai_credits: {
         Args: {

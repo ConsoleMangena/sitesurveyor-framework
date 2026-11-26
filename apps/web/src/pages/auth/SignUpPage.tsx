@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -74,6 +74,7 @@ type SignUpValues = z.infer<typeof signUpSchema>;
 
 export default function SignUpPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const setAuthLoading = useAuthStore((s) => s.setAuthLoading);
   const [error, setError] = useState<string | null>(null);
 
@@ -115,6 +116,7 @@ export default function SignUpPage() {
         fullName: values.fullName,
         accountType: values.accountType as AccountType,
         companyName: values.companyName?.trim() || undefined,
+        referralCode: searchParams.get("ref") ?? undefined,
       });
 
       // Email confirmation required: no session yet, so there is nothing to

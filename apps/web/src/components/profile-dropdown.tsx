@@ -1,4 +1,4 @@
-import { CreditCard, Settings, Store, User } from "lucide-react";
+import { CreditCard, GraduationCap, Settings, Store, User } from "lucide-react";
 
 import { AccountMenu, AccountMenuAvatar, AccountMenuItem } from "@/components/account-menu";
 import { Button } from "@/components/ui/button";
@@ -59,7 +59,10 @@ export function ProfileDropdown({
         />
       ) : null}
       {!isDesktopShell() && (
-        <AccountMenuItem icon={Store} label="Public Market" to="/market" />
+        <>
+          <AccountMenuItem icon={Store} label="Public Market" to="/market" />
+          <AccountMenuItem icon={GraduationCap} label="Academy" to="/academy" />
+        </>
       )}
     </AccountMenu>
   );

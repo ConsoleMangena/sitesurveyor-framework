@@ -121,6 +121,9 @@ function makeUser(overrides: Partial<User> = {}): User {
   return {
     id: "user-1",
     email: "sam@example.com",
+    // A confirmed address by default; tests that exercise the unverified path
+    // override this with null.
+    email_confirmed_at: "2026-01-02T00:00:00Z",
     user_metadata: {
       full_name: "Sam Surveyor",
       account_type: "personal",
@@ -203,6 +206,24 @@ describe("provisionAccount", () => {
       { onConflict: "id" },
     ]);
     expect(tableState.rpcCalls).toHaveLength(0); // personal: trigger handles it
+  });
+
+  it("does not persist an unverified email as the profile identity", async () => {
+    const unverified = makeUser();
+    delete unverified.email_confirmed_at;
+    const outcome = await provisionAccount(unverified);
+
+    expect(outcome).toEqual({ created: true });
+    const write = profileWrites()[0];
+    expect(write.args[0]).toEqual([
+      {
+        id: "user-1",
+        full_name: "Sam Surveyor",
+        email: null,
+        auth_signup_account_type: "personal",
+      },
+      { onConflict: "id" },
+    ]);
   });
 
   it("mirrors the profile into Auth metadata when it is not there yet", async () => {

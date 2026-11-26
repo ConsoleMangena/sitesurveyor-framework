@@ -17,6 +17,7 @@ vi.mock("../../lib/repositories/assets.ts", () => ({ listAssets: vi.fn(), listCa
 vi.mock("../../lib/repositories/quotes.ts", () => ({ listQuotes: vi.fn() }));
 vi.mock("../../components/market/MarketGlobeCard.tsx", () => ({ default: () => null }));
 vi.mock("../../components/dashboard/DatabaseStorageCard.tsx", () => ({ DatabaseStorageCard: () => null }));
+vi.mock("../../components/dashboard/AcademyCard.tsx", () => ({ default: () => null }));
 vi.mock("../../components/dashboard/Overview.tsx", () => ({ Overview: () => <div>Billing chart loaded</div> }));
 vi.mock("../../components/dashboard/RecentSales.tsx", () => ({
   RecentSales: ({ items }: { items?: { name: string }[] }) => <div>{items?.[0]?.name ?? "No recent invoices"}</div>,

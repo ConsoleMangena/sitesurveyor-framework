@@ -14,11 +14,14 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import {
+  Ban,
   Copy,
+  KeyRound,
   Loader2,
   RefreshCw,
   ShieldCheck,
   ShieldX,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -52,6 +55,7 @@ import {
   type AdminProfileRow,
   type AdminProfileWithWorkspaces,
 } from "../../lib/repositories/adminPlatform.ts";
+import { adminUserAction } from "../../lib/repositories/adminControls.ts";
 
 interface AdminUsersPageProps {
   isPlatformAdmin: boolean;
@@ -80,6 +84,11 @@ export default function AdminUsersPage({ isPlatformAdmin }: AdminUsersPageProps)
   const [toggling, setToggling] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const toggleAdminState = useDialogState();
+  const [moderating, setModerating] = useState(false);
+  const [moderationReason, setModerationReason] = useState("");
+  const [pendingAction, setPendingAction] = useState<"suspend" | "unsuspend" | "delete" | null>(null);
+  const [recoveryLink, setRecoveryLink] = useState<string | null>(null);
+  const moderationState = useDialogState();
 
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -169,6 +178,23 @@ export default function AdminUsersPage({ isPlatformAdmin }: AdminUsersPageProps)
             {row.original.email ?? "—"}
           </span>
         ),
+      },
+      {
+        id: "status",
+        accessorFn: (row) => row.status ?? "active",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Status" />
+        ),
+        cell: ({ row }) =>
+          row.original.status === "suspended" ? (
+            <Badge variant="destructive">Suspended</Badge>
+          ) : (
+            <Badge variant="outline" className="border-success/30 text-success">
+              Active
+            </Badge>
+          ),
+        filterFn: (row, id, value: string[]) =>
+          value.length === 0 || value.includes(row.original.status ?? "active"),
       },
       {
         id: "title",
@@ -314,6 +340,49 @@ export default function AdminUsersPage({ isPlatformAdmin }: AdminUsersPageProps)
     }
   };
 
+  const handleModerationConfirm = async () => {
+    if (!detailUser || !pendingAction) return;
+    setModerating(true);
+    try {
+      if (pendingAction === "suspend" || pendingAction === "unsuspend") {
+        await adminUserAction(pendingAction, detailUser.id, moderationReason || undefined);
+        setSuccessMessage(
+          pendingAction === "suspend" ? "User suspended — sign-in is now blocked." : "User reactivated.",
+        );
+      } else if (pendingAction === "delete") {
+        await adminUserAction("delete", detailUser.id, moderationReason || undefined);
+        setSuccessMessage("User deleted. Their workspaces and data were removed.");
+        setDetailUser(null);
+      }
+      await load();
+      if (detailUser) {
+        const refreshed = await getProfileWithWorkspaces(detailUser.id).catch(() => null);
+        if (refreshed) setDetailUser(refreshed);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Action failed.");
+    } finally {
+      setModerating(false);
+      setPendingAction(null);
+      setModerationReason("");
+      moderationState.setOpen(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!detailUser) return;
+    setModerating(true);
+    try {
+      const result = await adminUserAction("reset_password", detailUser.id);
+      setRecoveryLink(result.recovery_link ?? null);
+      setSuccessMessage("Password reset link generated — send it to the user out of band.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to generate a reset link.");
+    } finally {
+      setModerating(false);
+    }
+  };
+
   if (!isPlatformAdmin) return null;
 
   const filteredCount = table.getFilteredRowModel().rows.length;
@@ -439,6 +508,58 @@ export default function AdminUsersPage({ isPlatformAdmin }: AdminUsersPageProps)
             <Button variant="outline" onClick={() => setDetailUser(null)}>
               Close
             </Button>
+            {detailUser && !detailUser.is_platform_admin && (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => void handleResetPassword()}
+                  disabled={moderating}
+                  className="gap-2"
+                >
+                  <KeyRound size={16} />
+                  Reset password
+                </Button>
+                {detailUser.status === "suspended" ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setPendingAction("unsuspend");
+                      moderationState.setOpen(true);
+                    }}
+                    disabled={moderating}
+                    className="gap-2"
+                  >
+                    <ShieldCheck size={16} />
+                    Reactivate
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setPendingAction("suspend");
+                      moderationState.setOpen(true);
+                    }}
+                    disabled={moderating}
+                    className="gap-2 text-warning"
+                  >
+                    <Ban size={16} />
+                    Suspend
+                  </Button>
+                )}
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    setPendingAction("delete");
+                    moderationState.setOpen(true);
+                  }}
+                  disabled={moderating}
+                  className="gap-2"
+                >
+                  <Trash2 size={16} />
+                  Delete account
+                </Button>
+              </>
+            )}
             {detailUser && (
               <Button
                 variant={detailUser.is_platform_admin ? "outline" : "default"}
@@ -502,12 +623,36 @@ export default function AdminUsersPage({ isPlatformAdmin }: AdminUsersPageProps)
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
+                <span className="shrink-0 text-muted-foreground">Status</span>
+                <span className="min-w-0 break-words text-right font-medium text-foreground">
+                  {detailUser.status === "suspended" ? (
+                    <Badge variant="destructive" title={detailUser.suspension_reason ?? undefined}>
+                      Suspended
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="border-success/30 text-success">
+                      Active
+                    </Badge>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
                 <span className="shrink-0 text-muted-foreground">Joined</span>
                 <span className="min-w-0 break-words text-right font-medium text-foreground">
                   {formatDate(detailUser.created_at)}
                 </span>
               </div>
             </div>
+
+            {recoveryLink ? (
+              <div className="rounded-lg border border-success/30 bg-success/5 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Recovery link — copy it and send it to the user through your support
+                  channel:
+                </p>
+                <p className="mt-1 break-all font-mono text-xs">{recoveryLink}</p>
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <h4 className="text-sm font-semibold">
@@ -559,9 +704,64 @@ export default function AdminUsersPage({ isPlatformAdmin }: AdminUsersPageProps)
         onConfirm={() => void handleToggleAdmin()}
       />
 
+      <ConfirmDialog
+        open={moderationState.open}
+        onOpenChange={(open) => {
+          moderationState.setOpen(open);
+          if (!open) {
+            setPendingAction(null);
+            setModerationReason("");
+          }
+        }}
+        title={
+          pendingAction === "suspend"
+            ? "Suspend user"
+            : pendingAction === "unsuspend"
+              ? "Reactivate user"
+              : "Delete account"
+        }
+        description={
+          detailUser
+            ? pendingAction === "delete"
+              ? `Permanently delete ${detailUser.full_name ?? detailUser.email ?? detailUser.id}? Their owned workspaces and all workspace data are removed. This cannot be undone.`
+              : pendingAction === "suspend"
+                ? `Suspend ${detailUser.full_name ?? detailUser.email ?? detailUser.id}? Their sign-in is blocked immediately.`
+                : `Reactivate ${detailUser.full_name ?? detailUser.email ?? detailUser.id}?`
+            : undefined
+        }
+        confirmText={
+          pendingAction === "suspend"
+            ? "Suspend"
+            : pendingAction === "unsuspend"
+              ? "Reactivate"
+              : "Delete"
+        }
+        destructive={pendingAction !== "unsuspend"}
+        loading={moderating}
+        onConfirm={() => void handleModerationConfirm()}
+      >
+        {(pendingAction === "suspend" || pendingAction === "delete") && (
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-muted-foreground">
+              Reason (recorded in the audit log)
+            </span>
+            <input
+              type="text"
+              value={moderationReason}
+              onChange={(event) => setModerationReason(event.target.value)}
+              placeholder="e.g. repeated terms-of-service violations"
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </label>
+        )}
+      </ConfirmDialog>
+
       <SuccessDialog
         open={!!successMessage}
-        onOpenChange={() => setSuccessMessage(null)}
+        onOpenChange={() => {
+          setSuccessMessage(null);
+          setRecoveryLink(null);
+        }}
         message={successMessage ?? ""}
       />
     </div>

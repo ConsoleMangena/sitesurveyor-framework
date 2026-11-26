@@ -5,6 +5,10 @@ import { startWorkspaceSync } from "../localDb/sync.ts";
 import { generateLocalId, nowIso, omitNullish } from "../localDb/utils.ts";
 import type { OrganizationDocType } from "../localDb/schemas.ts";
 
+import { allowlistPatch } from "./patchAllowlist.ts";
+
+/** Columns a client patch may set on organization (id/workspace/created_* are never patchable). */
+const ORGANIZATION_EDITABLE_COLUMNS: readonly string[] = ["address", "city", "country_code", "email", "name", "notes", "organization_type", "phone"];
 export type OrganizationRow = Tables<"organizations">;
 export type OrganizationInsert = TablesInsert<"organizations">;
 export type OrganizationUpdate = TablesUpdate<"organizations">;
@@ -94,11 +98,8 @@ export async function updateOrganization(
   const doc = await db.organizations.findOne(id).exec();
   if (!doc) throw new Error(`Organization not found: ${id}`);
 
-  const { id: _id, ...safePatch } = patch;
-  void _id;
-
   await doc.incrementalPatch({
-    ...omitNullish(safePatch as unknown as Record<string, unknown>),
+    ...omitNullish(allowlistPatch(patch, ORGANIZATION_EDITABLE_COLUMNS)),
     updated_at: nowIso(),
   });
 

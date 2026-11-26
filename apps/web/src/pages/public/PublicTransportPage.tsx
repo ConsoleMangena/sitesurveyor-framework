@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   IconAdjustmentsHorizontal,
   IconArrowsExchange,
+  IconArrowsMaximize,
   IconChevronDown,
   IconClock,
   IconCurrentLocation,
@@ -52,6 +53,7 @@ import { VEHICLE_TIER_THEME } from "../../components/transport/vehicleTierTheme.
 import { useAssistant } from "../../components/assistant/assistant-context.ts";
 import { NearbyPrompt } from "../../components/shared/NearbyPrompt.tsx";
 import { useDeviceLocation } from "../../lib/geo/useDeviceLocation.ts";
+import { formatAccuracyRadius, isStaleDeviceLocation } from "../../lib/geo/deviceLocation.ts";
 import { usePublicMeta } from "../../hooks/usePublicMeta.ts";
 import { breadcrumbJsonLd } from "../../lib/seo/meta.ts";
 import { groupByDistance } from "../../lib/geo/distance.ts";
@@ -164,11 +166,24 @@ export default function PublicTransportPage() {
   const geo = useDeviceLocation();
   const appliedRef = useRef(false);
   const [manualPickup, setManualPickup] = useState(false);
+  // Radius of the GPS fix the current pickup came from, so the map can draw
+  // the browser's accuracy circle instead of implying an exact point.
+  const [pickupAccuracy, setPickupAccuracy] = useState<number | null>(null);
   useEffect(() => {
     if (!geo.location || appliedRef.current || manualPickup) return;
+    // Never auto-apply a stale fix (e.g. cached from a previous visit) as the
+    // pickup — a fresh "use my location" is required so fare and route are honest.
+    if (isStaleDeviceLocation(geo.location)) return;
     appliedRef.current = true;
-    const { lat, lng } = geo.location;
-    setPickup({ lat, lng, label: `My GPS location (${lat.toFixed(3)}, ${lng.toFixed(3)})`, isCustom: true });
+    const { lat, lng, accuracy } = geo.location;
+    const accLabel = formatAccuracyRadius(accuracy);
+    setPickup({
+      lat,
+      lng,
+      label: accLabel ? `My GPS location (${accLabel})` : "My GPS location",
+      isCustom: true,
+    });
+    setPickupAccuracy(accuracy);
     fleetMapRef.current?.centerCoordinate(lat, lng);
   }, [geo.location, manualPickup]);
 
@@ -283,6 +298,7 @@ export default function PublicTransportPage() {
   const handleUseCurrentLocation = useCallback(() => {
     setManualPickup(false);
     appliedRef.current = false;
+    setPickupAccuracy(null);
     void geo.locate();
   }, [geo]);
 
@@ -293,6 +309,7 @@ export default function PublicTransportPage() {
         setPickup(coordinates);
         // A typed or pinned pickup wins over the device fix from here on.
         setManualPickup(true);
+        setPickupAccuracy(null);
       } else {
         setDropoff(coordinates);
       }
@@ -970,14 +987,27 @@ export default function PublicTransportPage() {
                       <IconRoute className="size-4 text-primary" aria-hidden="true" />
                       <h3 className="text-sm font-semibold text-foreground">Route map</h3>
                     </div>
-                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                      {filteredFleet.length} pinned
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                        {filteredFleet.length} pinned
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 gap-1.5 px-2.5 text-xs"
+                        onClick={() => fleetMapRef.current?.fitRoute()}
+                      >
+                        <IconArrowsMaximize className="size-3.5" aria-hidden="true" />
+                        Fit route
+                      </Button>
+                    </div>
                   </div>
                   <TransportMap
                     ref={fleetMapRef}
                     pickup={pickup}
                     dropoff={dropoff}
+                    pickupAccuracy={pickupAccuracy}
                     vehicles={filteredFleet}
                     selectedVehicleId={activeVehicle?.id ?? null}
                     activePinMode={activePinMode}

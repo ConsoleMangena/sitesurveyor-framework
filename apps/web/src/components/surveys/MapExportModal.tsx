@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils.ts";
 import type { MapViewInfo } from "./SurveyMap.tsx";
 import {
   buildMapSheetPdf,
+  resolveSheetCrs,
   domainLabel,
   downloadBlob,
   normalizePdfTitle,
@@ -69,6 +70,10 @@ interface MapExportModalProps {
    *  without the classification. */
   classifiedTiles?: ClassifiedTilesOption | null;
   basemap: ExportBasemapConfig;
+  /** The CRS recorded for this survey run (e.g. "EPSG:32736"), if any. */
+  surveyCrs?: string | null;
+  /** The datum the user entered on the project (e.g. "WGS84 / UTM 36S"). */
+  projectDatum?: string | null;
 }
 
 type ExportFormat = "pdf" | SheetImageFormat;
@@ -173,6 +178,8 @@ export default function MapExportModal({
   opticalSource,
   classifiedTiles,
   basemap,
+  surveyCrs,
+  projectDatum,
 }: MapExportModalProps) {
   const domain = domainLabel(categoryName);
   const defaultTitle = `${domain} — ${clientName || "SITE AREA"}`;
@@ -201,7 +208,7 @@ export default function MapExportModal({
   const [northPlacement, setNorthPlacement] = useState<"panel" | "map">("panel");
   const [scalePlacement, setScalePlacement] = useState<"panel" | "map">("panel");
   const [gridLineCount, setGridLineCount] = useState(6);
-  const [coordMode, setCoordMode] = useState<"degrees" | "utm">("utm");
+  const [coordMode, setCoordMode] = useState<"degrees" | "utm" | "survey">("survey");
   const [organization, setOrganization] = useState("");
   const [surveyor, setSurveyor] = useState("");
   const [sheetNumber, setSheetNumber] = useState("");
@@ -262,6 +269,7 @@ export default function MapExportModal({
       scaleBarPlacement: scalePlacement,
       gridLineCount,
       coordMode,
+      crs: surveyCrs ?? projectDatum ?? undefined,
       opticalSource,
       surveyor: surveyor.trim() || undefined,
       organization: organization.trim() || undefined,
@@ -273,12 +281,19 @@ export default function MapExportModal({
       includeNorthArrow, includeScaleBar, aoiBounds, frame, pageSize, orientation,
       classifiedTiles, candidates, targetDepthLabel, fieldTargetLabel, summaryRows,
       table, legendItems, legendTitle, basemap, contextFraction, panelSide,
-      northPlacement, scalePlacement, gridLineCount, coordMode, opticalSource,
+      northPlacement, scalePlacement, gridLineCount, coordMode, opticalSource, surveyCrs, projectDatum,
       surveyor, organization, project, sheetNumber,
     ],
   );
 
   const geometry = sheetGeometryFor(pageSize, orientation);
+  // What the sheet's grid will actually be drawn in, given the entered CRS.
+  const resolvedCrs = resolveSheetCrs(
+    coordMode,
+    surveyCrs ?? projectDatum,
+    target.latitude,
+    target.longitude,
+  );
   const previewScale = Math.min(1.25, 660 / geometry.widthPt);
 
   // Reset on the way out so the next open starts from a clean sheet, without
@@ -394,7 +409,7 @@ export default function MapExportModal({
       aria-modal="true"
       aria-labelledby="export-modal-title"
     >
-      <div className="relative flex h-[min(94vh,880px)] w-full max-w-6xl flex-col rounded-xl border border-border bg-card shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+      <div className="sw-export relative flex h-[min(94vh,880px)] w-full max-w-6xl flex-col rounded-xl border border-border bg-card shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
           <div className="flex items-center gap-2.5">
             <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -582,10 +597,15 @@ export default function MapExportModal({
                 value={coordMode}
                 onChange={(value) => setCoordMode(value)}
                 options={[
-                  ["utm", "UTM X/Y"],
+                  ["survey", "Survey CRS"],
+                  ["utm", "UTM (auto)"],
                   ["degrees", "Degrees"],
                 ]}
               />
+              <p className="-mt-1 text-[10.5px] font-mono text-muted-foreground" aria-live="polite">
+                grid: {resolvedCrs.label}
+                {coordMode === "survey" ? ` (entered: ${surveyCrs ?? projectDatum ?? "—"})` : ""}
+              </p>
             </div>
 
             <div className="rounded-lg border border-border/70 bg-card/60 p-3 space-y-2 text-xs">

@@ -6,6 +6,7 @@ import TeamPage from "../../pages/business/TeamPage";
 import SchedulePage from "../../pages/personal/SchedulePage";
 import ContactsPage from "../../pages/shared/ContactsPage";
 import InvoicesPage from "../../pages/shared/InvoicesPage";
+import ReportsPage from "../../pages/shared/ReportsPage";
 import NotificationsPage from "../../pages/shared/NotificationsPage";
 import ProfileSettingsPage from "../../pages/shared/ProfileSettingsPage";
 import QuotesPage from "../../pages/shared/QuotesPage";
@@ -21,10 +22,17 @@ import PageLoader from "@/components/PageLoader.tsx";
 // workspace chunk loaded for every view.
 const BillingPage = lazy(() => import("../../pages/shared/BillingPage"));
 const FileManagerPage = lazy(() => import("../../pages/shared/FileManagerPage"));
+const AdminAcademyPage = lazy(() => import("../../pages/admin/AdminAcademyPage"));
 const AdminActivityPage = lazy(() => import("../../pages/admin/AdminActivityPage"));
 const AdminAuditPage = lazy(() => import("../../pages/admin/AdminAuditPage"));
+const AdminBillingPage = lazy(() => import("../../pages/admin/AdminBillingPage"));
+const AdminMarketplacePage = lazy(() => import("../../pages/admin/AdminMarketplacePage"));
+const AdminOpsPage = lazy(() => import("../../pages/admin/AdminOpsPage"));
 const AdminOverviewPage = lazy(() => import("../../pages/admin/AdminOverviewPage"));
 const AdminPricingPage = lazy(() => import("../../pages/admin/AdminPricingPage"));
+const AdminSettingsPage = lazy(() => import("../../pages/admin/AdminSettingsPage"));
+const AdminSurveysPage = lazy(() => import("../../pages/admin/AdminSurveysPage"));
+const AdminTransportPage = lazy(() => import("../../pages/admin/AdminTransportPage"));
 const AdminUsersPage = lazy(() => import("../../pages/admin/AdminUsersPage"));
 const AdminWorkspacesPage = lazy(() => import("../../pages/admin/AdminWorkspacesPage"));
 
@@ -175,6 +183,16 @@ export function renderBusinessView(
     case "invoices":
       return <InvoicesPage workspaceId={user.workspaceId} />;
 
+    case "reports":
+      return <ReportsPage workspaceId={user.workspaceId} onNavigate={onNavigate} />;
+
+    case "admin_academy":
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <AdminAcademyPage isPlatformAdmin={user.isPlatformAdmin} />
+        </Suspense>
+      );
+
     case "admin_overview":
       return (
         <Suspense fallback={<PageLoader />}>
@@ -207,6 +225,48 @@ export function renderBusinessView(
       return (
         <Suspense fallback={<PageLoader />}>
           <AdminWorkspacesPage isPlatformAdmin={user.isPlatformAdmin} />
+        </Suspense>
+      );
+
+    case "admin_billing":
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <AdminBillingPage isPlatformAdmin={user.isPlatformAdmin} />
+        </Suspense>
+      );
+
+    case "admin_marketplace":
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <AdminMarketplacePage isPlatformAdmin={user.isPlatformAdmin} />
+        </Suspense>
+      );
+
+    case "admin_surveys":
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <AdminSurveysPage isPlatformAdmin={user.isPlatformAdmin} />
+        </Suspense>
+      );
+
+    case "admin_transport":
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <AdminTransportPage isPlatformAdmin={user.isPlatformAdmin} />
+        </Suspense>
+      );
+
+    case "admin_settings":
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <AdminSettingsPage isPlatformAdmin={user.isPlatformAdmin} />
+        </Suspense>
+      );
+
+    case "admin_ops":
+      return (
+        <Suspense fallback={<PageLoader />}>
+          <AdminOpsPage isPlatformAdmin={user.isPlatformAdmin} />
         </Suspense>
       );
 

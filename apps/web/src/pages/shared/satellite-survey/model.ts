@@ -37,6 +37,14 @@ export const DEFAULT_HALF_DEG = 0.12;
  *  the engine was calibrated on, and the point its defaults describe. */
 export const DEFAULT_TARGET = { latitude: -19.50487, longitude: 29.84598 };
 
+export type SurveyRecurrence = "none" | "weekly" | "monthly";
+
+/** One extra area of interest in a multi-AOI batch, as raw form strings. */
+export interface ExtraTargetInput {
+  latitude: string;
+  longitude: string;
+}
+
 export interface SurveyFormValues {
   jobId?: string;
   latitude: string;
@@ -51,6 +59,10 @@ export interface SurveyFormValues {
   composite?: { year: number; window: string };
   /** Queue priority chosen in the form: -10 low, 0 normal, 10 high, 50 urgent. */
   priority: number;
+  /** Extra areas queued in the same batch as the primary target. */
+  extraTargets: ExtraTargetInput[];
+  /** How the survey repeats: none, weekly or monthly. */
+  recurrence: SurveyRecurrence;
 }
 
 /** Everything the platform needs to queue a survey, except which workspace asked. */
@@ -67,6 +79,8 @@ export function initialForm(): SurveyFormValues {
     halfDeg: DEFAULT_HALF_DEG,
     categories: [DEFAULT_CATEGORY],
     priority: 0,
+    extraTargets: [],
+    recurrence: "none",
   };
 }
 
@@ -125,6 +139,23 @@ export function validateForm(form: SurveyFormValues): {
     }
   }
 
+  // Extra batch areas: each must be a real, in-coverage point — a batch is one
+  // credit quote per area, so a typo here is money, not just a wrong pin.
+  const extraTargets: Array<{ latitude: number; longitude: number }> = [];
+  for (const [index, extra] of form.extraTargets.entries()) {
+    const extraLat = parseCoordinate(extra.latitude);
+    const extraLon = parseCoordinate(extra.longitude);
+    if (extraLat === null || extraLon === null) {
+      problems.push(`Area ${index + 2}: latitude and longitude must be decimal degrees.`);
+      continue;
+    }
+    if (outsideCoverage(extraLat, extraLon)) {
+      problems.push(`Area ${index + 2}: (${extraLat}, ${extraLon}) is outside the satellite coverage.`);
+      continue;
+    }
+    extraTargets.push({ latitude: extraLat, longitude: extraLon });
+  }
+
   if (problems.length) return { draft: null, problems };
 
   return {
@@ -139,6 +170,8 @@ export function validateForm(form: SurveyFormValues): {
       dataSources: form.dataSources ?? {},
       composite: form.composite ? { ...form.composite } : {},
       priority: form.priority,
+      extraTargets,
+      recurrence: form.recurrence,
     },
     problems,
   };

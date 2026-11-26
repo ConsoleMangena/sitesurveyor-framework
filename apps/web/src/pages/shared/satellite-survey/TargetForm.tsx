@@ -23,11 +23,11 @@ import {
 import type { JobWithProject } from "../../../lib/repositories/jobs.ts";
 import {
   AOI_CHOICES,
-  CATEGORY_LABELS,
   SURVEY_CATEGORY_OPTIONS,
   coverageNoteFor,
   parseCoordinate,
 } from "../../../lib/surveys/labels.ts";
+import SurveyTypePicker from "../../../components/surveys/SurveyTypePicker.tsx";
 import {
   DATA_SOURCES,
   DEFAULT_COMPOSITE,
@@ -67,6 +67,8 @@ interface TargetFormProps {
   quoteLoading: boolean;
   /** The workspace's credit balance, or null when it has not been reported. */
   balance: number | null;
+  /** Workspace id, so the cost panel can show the monthly credit budget. */
+  workspaceId?: string;
   onNavigateBilling?: () => void;
 }
 
@@ -86,6 +88,7 @@ export default function TargetForm({
   quote,
   quoteLoading,
   balance,
+  workspaceId,
   onNavigateBilling,
 }: TargetFormProps) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -178,35 +181,14 @@ export default function TargetForm({
           <legend className={labelClass}>Survey Type</legend>
         </div>
 
-        <div
-          className="grid grid-cols-1 gap-1.5"
-          role="region"
-          aria-label="Earth Observation Survey Category"
-        >
-          {SURVEY_CATEGORY_OPTIONS.filter((opt) => opt.id === activeCategory).map((option) => {
-            const meta = CATEGORY_LABELS[option.dossier];
-            return (
-              <div
-                key={option.id}
-                className="flex items-start gap-2.5 rounded-md border border-primary/50 bg-primary/10 p-2 text-left shadow-xs ring-1 ring-primary/40"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12.5px] sm:text-[12px] font-semibold text-foreground">
-                      {meta.short}
-                    </span>
-                    <Badge variant="default" className="text-[10.5px] sm:text-[9.5px]">
-                      {option.id}
-                    </Badge>
-                  </div>
-                  <p className="mt-0.5 text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
-                    {meta.name}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <SurveyTypePicker
+          value={activeCategory}
+          onChange={(id) => onChange({ categories: [id] })}
+          triggerClassName="h-9 w-full text-[12.5px] sm:text-[12px]"
+        />
+        <p className="mt-1.5 text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
+          {SURVEY_CATEGORY_OPTIONS.find((option) => option.id === activeCategory)?.blurb}
+        </p>
       </section>
 
       {/* ── STEP 3: Earth Observation Data Inputs ───────────────────────── */}
@@ -433,6 +415,7 @@ export default function TargetForm({
         quote={quote}
         loading={quoteLoading}
         balance={balance}
+        workspaceId={workspaceId}
         onNavigateBilling={onNavigateBilling}
       />
 

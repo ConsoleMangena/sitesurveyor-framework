@@ -14,6 +14,7 @@ import {
   FolderOpen,
   FolderTree,
   Gauge,
+  GraduationCap,
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
@@ -25,9 +26,11 @@ import {
   Shield,
   ShoppingBag,
   Store,
+  Truck,
   User,
   UserPlus,
   Users,
+  BarChart3,
 } from "lucide-react";
 
 /**
@@ -45,6 +48,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "file-manager": FolderTree,
   document: FileText,
   billing: CreditCard,
+  report: BarChart3,
   people: Users,
   "person-plus": UserPlus,
   person: User,
@@ -64,6 +68,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   gauge: Gauge,
   boxes: Boxes,
   satellite: Satellite,
+  academy: GraduationCap,
+  truck: Truck,
 };
 
 export function getNavIcon(icon: string): ReactNode {

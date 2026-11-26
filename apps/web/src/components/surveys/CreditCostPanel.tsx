@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 import { AlertTriangle, Coins, Loader } from "lucide-react";
 
 import { Button } from "@/components/ui/button.tsx";
@@ -9,6 +11,13 @@ import {
   type SurveyQuote,
 } from "../../lib/surveys/pricing.ts";
 
+import {
+  getWorkspaceSettings,
+  readSettingsValue,
+} from "../../lib/repositories/workspaceSettings.ts";
+
+import { monthlyCreditSpend } from "../../lib/repositories/satelliteSurveys.ts";
+
 interface CreditCostPanelProps {
   /** The platform's price for this job. Null when it cannot be read. */
   quote: SurveyQuote | null;
@@ -18,6 +27,8 @@ interface CreditCostPanelProps {
   balance: number | null;
   /** Show the balance and what to do when it is too small. */
   showBalance?: boolean;
+  /** When given, the workspace's monthly credit budget and spend are shown too. */
+  workspaceId?: string;
   onNavigateBilling?: () => void;
 }
 
@@ -38,10 +49,35 @@ export default function CreditCostPanel({
   loading,
   balance,
   showBalance = true,
+  workspaceId,
   onNavigateBilling,
 }: CreditCostPanelProps) {
   const affordable = canAfford(quote, balance);
   const short = quote !== null && !affordable;
+
+  // The monthly budget lives in workspace settings; the spend is what the ledger
+  // has debited this calendar month. Both are best-effort: when they cannot be
+  // read the panel simply does not show them, the way an unknown balance is shown.
+  const [budget, setBudget] = useState<number | null>(null);
+  const [monthSpend, setMonthSpend] = useState<number | null>(null);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let active = true;
+    void getWorkspaceSettings(workspaceId)
+      .then((row) => {
+        if (!active) return;
+        const value = Number(readSettingsValue(row, "credit_budget"));
+        setBudget(Number.isFinite(value) && value > 0 ? value : null);
+      })
+      .catch(() => { if (active) setBudget(null); });
+    void monthlyCreditSpend(workspaceId)
+      .then((spent) => { if (active) setMonthSpend(spent); })
+      .catch(() => { if (active) setMonthSpend(null); });
+    return () => { active = false; };
+  }, [workspaceId]);
+
+  const overBudget = quote !== null && budget !== null && monthSpend !== null &&
+    monthSpend + quote.credits > budget;
 
   return (
     <div className="rounded-lg border border-border/70 bg-card/60 p-3 shadow-xs">
@@ -108,6 +144,34 @@ export default function CreditCostPanel({
             </span>{" "}
             credits
           </p>
+
+          {budget !== null ? (
+            <p className="mt-1 text-[12.5px] sm:text-[11.5px] text-muted-foreground">
+              Monthly budget:{" "}
+              <span className="font-mono tabular-nums text-foreground">
+                {monthSpend !== null ? `${monthSpend.toLocaleString()} of ` : ""}
+                {budget.toLocaleString()}
+              </span>{" "}
+              credits{overBudget ? " — this survey would exceed it" : ""}
+            </p>
+          ) : null}
+
+          {overBudget ? (
+            <div
+              role="alert"
+              className="mt-1.5 rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[12.5px] sm:text-[11.5px] leading-snug text-amber-700 dark:text-amber-400"
+            >
+              <p className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  This survey costs {creditText(quote.credits)} and the workspace has already
+                  spent {monthSpend?.toLocaleString()} of its {budget.toLocaleString()}-credit
+                  monthly budget. The platform will refuse to queue it until the budget is
+                  raised or the month rolls over.
+                </span>
+              </p>
+            </div>
+          ) : null}
 
           {short ? (
             <div

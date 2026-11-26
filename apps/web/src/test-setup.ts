@@ -1,6 +1,14 @@
 import { expect, vi } from "vitest";
 import * as jestDomMatchers from "@testing-library/jest-dom/matchers";
 import { webcrypto } from "node:crypto";
+import { CompressionStream, DecompressionStream } from "node:stream/web";
+
+// jsdom does not expose the compression streams; browsers have them natively.
+// The shapefile reader and its tests use them for deflate zip entries.
+if (typeof globalThis.CompressionStream === "undefined") {
+  globalThis.CompressionStream = CompressionStream as unknown as typeof globalThis.CompressionStream;
+  globalThis.DecompressionStream = DecompressionStream as unknown as typeof globalThis.DecompressionStream;
+}
 
 // The matchers are registered by hand rather than through
 // "@testing-library/jest-dom/vitest": that entry point imports "vitest" as a
@@ -46,6 +54,12 @@ if (!globalThis.crypto?.subtle) {
     value: webcrypto as unknown as Crypto,
     configurable: true,
   });
+}
+
+// jsdom implements no scrollIntoView, and cmdk (the survey-type picker's
+// Command list) scrolls the highlighted item into view on selection.
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
 }
 
 // jsdom exposes no matchMedia, and media-gated effects (the plat's hover row

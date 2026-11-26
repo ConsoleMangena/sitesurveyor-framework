@@ -11,8 +11,34 @@
 export interface DeviceLocation {
   lat: number;
   lng: number;
+  /** Radius of the fix in meters (95% confidence), as reported by the browser.
+   *  Null when the browser did not provide one — treat as unverifiable. */
+  accuracy: number | null;
   /** Milliseconds since the fix was taken — callers can label it "just now". */
   takenAt: number;
+}
+
+/** A cached fix older than this is stale: shown as "from last visit" and never
+ *  auto-applied as a pickup point. */
+export const DEVICE_LOCATION_STALE_MS = 5 * 60_000;
+
+/** Fixes with a radius larger than this (or no radius) are low precision —
+ *  typically Wi-Fi/IP positioning on a desktop, which can be km off. */
+export const LOW_PRECISION_ACCURACY_M = 500;
+
+export function isStaleDeviceLocation(location: DeviceLocation, now = Date.now()): boolean {
+  return now - location.takenAt > DEVICE_LOCATION_STALE_MS;
+}
+
+export function isLowPrecisionFix(location: DeviceLocation): boolean {
+  return location.accuracy === null || location.accuracy > LOW_PRECISION_ACCURACY_M;
+}
+
+/** "±35 m" / "±1.2 km" — null when the browser gave no radius. */
+export function formatAccuracyRadius(accuracy: number | null): string | null {
+  if (accuracy === null || !(accuracy > 0)) return null;
+  if (accuracy < 1000) return `±${Math.round(accuracy)} m`;
+  return `±${(accuracy / 1000).toFixed(1)} km`;
 }
 
 export type DeviceLocationStatus =
@@ -39,7 +65,11 @@ export function readCachedDeviceLocation(): DeviceLocation | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DeviceLocation;
     if (typeof parsed?.lat !== "number" || typeof parsed?.lng !== "number") return null;
-    return parsed;
+    if (typeof parsed?.takenAt !== "number") return null;
+    // Fixes cached before accuracy tracking existed are unverifiable — drop
+    // them rather than trust a point we cannot vouch for.
+    if (parsed.accuracy !== null && typeof parsed.accuracy !== "number") return null;
+    return { ...parsed, accuracy: parsed.accuracy ?? null };
   } catch {
     return null;
   }
@@ -91,11 +121,24 @@ function describeGeolocationError(error: GeolocationPositionError): {
   }
 }
 
+export interface DeviceLocationRequestOptions {
+  /** How old a browser-cached position may be before it is re-read. The
+   *  default of 0 forces a fresh fix, so a user-initiated "find my location"
+   *  never silently reuses a stale point. */
+  maximumAge?: number;
+  timeout?: number;
+}
+
 /**
  * Resolve the device position exactly once per call. Returns the fix or throws
  * a `{ status, message }` shaped failure so every caller renders the same copy.
+ * By default a fresh fix is demanded (`maximumAge: 0`) — pass a larger
+ * `maximumAge` only for silent background refreshes.
  */
-export function requestDeviceLocation(): Promise<DeviceLocation> {
+export function requestDeviceLocation(
+  options: DeviceLocationRequestOptions = {},
+): Promise<DeviceLocation> {
+  const { maximumAge = 0, timeout = 20_000 } = options;
   return new Promise((resolve, reject) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       reject({
@@ -106,9 +149,14 @@ export function requestDeviceLocation(): Promise<DeviceLocation> {
     }
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        const rawAccuracy = position.coords.accuracy;
         const location: DeviceLocation = {
           lat: roundCoord(position.coords.latitude),
           lng: roundCoord(position.coords.longitude),
+          accuracy:
+            typeof rawAccuracy === "number" && Number.isFinite(rawAccuracy) && rawAccuracy > 0
+              ? Math.round(rawAccuracy)
+              : null,
           takenAt: Date.now(),
         };
         cacheDeviceLocation(location);
@@ -118,7 +166,7 @@ export function requestDeviceLocation(): Promise<DeviceLocation> {
         const described = describeGeolocationError(error);
         reject({ status: described.status, message: described.message });
       },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
+      { enableHighAccuracy: true, timeout, maximumAge },
     );
   });
 }

@@ -61,6 +61,7 @@ export const PERSONAL_ONLY_VIEWS: WorkspaceView[] = ["invoices", "contacts"];
 export const BUSINESS_ONLY_VIEWS: WorkspaceView[] = ["dispatch"];
 
 export const ADMIN_PLATFORM_VIEWS: WorkspaceView[] = [
+  "admin_academy",
   "admin_overview",
   "admin_pricing",
   "admin_activity",

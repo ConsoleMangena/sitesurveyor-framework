@@ -110,6 +110,34 @@ export async function deleteInvoice(id: string): Promise<void> {
   if (error) throw error;
 }
 
+/** Marks a draft invoice sent, recording when it went out. */
+export async function markInvoiceSent(id: string): Promise<InvoiceRow> {
+  return updateInvoice(id, {
+    status: "sent",
+    sent_at: new Date().toISOString(),
+  });
+}
+
+/** Marks an open invoice paid. */
+export async function markInvoicePaid(id: string): Promise<InvoiceRow> {
+  return updateInvoice(id, {
+    status: "paid",
+    paid_at: new Date().toISOString(),
+  });
+}
+
+/**
+ * Records a payment reminder (atomic increment + timestamp on the server,
+ * finance-gated) and marks the invoice overdue when the due date has passed.
+ */
+export async function recordInvoiceReminder(id: string): Promise<InvoiceRow> {
+  const { data, error } = await supabase.rpc("record_invoice_reminder", {
+    p_invoice_id: id,
+  });
+  if (error) throw error;
+  return data as InvoiceRow;
+}
+
 export async function saveInvoiceItems(
   workspaceId: string,
   invoiceId: string,

@@ -10,6 +10,7 @@ import {
   GraduationCap,
   HardHat,
   Heart,
+  Share2,
   Languages,
   MapPin,
   MessageSquare,
@@ -56,7 +57,9 @@ import {
   DialogTitle,
 } from "../ui/dialog.tsx";
 
+import { whatsappShareUrl } from "../../lib/share/shareLinks.ts";
 import { MarketReviews } from "./MarketReviews.tsx";
+import { ListingReviews } from "./ListingReviews.tsx";
 import { ListingRequestPanel } from "./ListingRequestPanel.tsx";
 import { MarketInquiryPanel } from "./MarketInquiryPanel.tsx";
 import { MarketDetailAttributes } from "./MarketDetailAttributes.tsx";
@@ -255,6 +258,15 @@ export function MarketDetailDialog({
     }
   };
 
+  /** Opens WhatsApp with a prefilled message linking this item's shareable URL. */
+  const shareViaWhatsapp = () => {
+    if (!dot) return;
+    const url = `${window.location.origin}/market?item=${dot.kind}:${dot.id}`;
+    const title =
+      listing?.name ?? professional?.name ?? job?.title ?? firm?.name ?? "this item";
+    window.open(whatsappShareUrl(`${title} on SiteSurveyor Market — ${url}`), "_blank", "noopener,noreferrer");
+  };
+
   if (!dot) return null;
 
   const theme = KIND_THEMES[dot.kind] ?? KIND_THEMES.listing;
@@ -332,6 +344,19 @@ export function MarketDetailDialog({
                   fill={favoriteId ? "currentColor" : "none"}
                   aria-hidden="true"
                 />
+              </Button>
+            ) : null}
+            {dot ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-10 shrink-0 rounded-full bg-background/80 text-muted-foreground hover:text-foreground"
+                onClick={shareViaWhatsapp}
+                aria-label="Share on WhatsApp"
+                title="Share on WhatsApp"
+              >
+                <Share2 className="size-4" aria-hidden="true" />
               </Button>
             ) : null}
           </div>
@@ -711,6 +736,10 @@ export function MarketDetailDialog({
                   average={reviewAverage}
                   count={reviewCount}
                 />
+              ) : null}
+
+              {listing ? (
+                <ListingReviews listingId={listing.id} workspaceId={user?.workspaceId ?? null} />
               ) : null}
 
               {showcase.length > 0 ? (

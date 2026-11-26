@@ -52,11 +52,22 @@ export function checkRateLimit({ key, limit, windowMs }: RateLimitOptions): Rate
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
+/**
+ * Client IP for rate limiting. Client-supplied forwarding headers are
+ * spoofable, so they are only trusted when the platform sets them:
+ * `cf-connecting-ip` is overwritten by Cloudflare on the way in, and for
+ * `x-forwarded-for` the *last* entry is used — a trusted proxy appends the
+ * address it actually saw, while anything a client pre-set stays on the left.
+ */
 export function clientIp(req: Request): string {
-  return (
-    req.headers.get("cf-connecting-ip") ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown"
-  );
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const last = forwarded.split(",").map((value) => value.trim()).filter(Boolean).pop();
+    if (last) return last;
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  return "unknown";
 }

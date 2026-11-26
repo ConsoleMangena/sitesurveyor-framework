@@ -74,6 +74,24 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
     changefreq: "weekly",
   },
   {
+    path: "/academy",
+    title: "SiteSurveyor Academy | Master modern tools, earn a certificate",
+    description:
+      "Free hands-on courses to master SiteSurveyor's modern tools — a quiz per module, and a verifiable certificate at the end.",
+    image: "/og/site.jpg",
+    priority: 0.8,
+    changefreq: "weekly",
+  },
+  {
+    path: "/survey",
+    title: "Shared survey result | SiteSurveyor",
+    description:
+      "A read-only, verifiable view of one shared SiteSurveyor Earth Observation survey run — no sign-in needed.",
+    image: "/og/site.jpg",
+    priority: 0.3,
+    changefreq: "monthly",
+  },
+  {
     path: "/paper",
     title: "Research paper | SiteSurveyor",
     description:

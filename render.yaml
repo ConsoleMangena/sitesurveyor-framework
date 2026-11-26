@@ -77,3 +77,12 @@ services:
         sync: false
       - key: DE_AFRICA_TOKEN
         sync: false
+      # Geodetic overlays (SWOT via PO.DAAC/Harmony). EARTHDATA_TOKEN is a secret —
+      # set it in the Render Dashboard, never in this file. The concept id is the
+      # public CMR id of SWOT_L2_HR_RiverSP_2.0 (NASA/JPL/PODAAC), not a secret.
+      - key: EARTHDATA_TOKEN
+        sync: false
+      - key: SWOT_RIVERSP_CONCEPT_ID
+        value: C2799438299-POCLOUD
+      # - key: GEODETIC_ELEV_TOLERANCE_M
+      #   value: "5"

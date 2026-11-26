@@ -88,10 +88,13 @@ export interface SurveyResult {
   /** The engine's depth-to-water at the survey centre, when the run included water.
    *  Null on runs that skipped water or were published by an engine predating the field. */
   waterDepth: SurveyWaterDepth | null;
-  /** Mineral systems the run screened, strongest first. Empty on non-mineral runs and on
-   *  results published before the commodity screen existed. */
+  /** Mineral systems the run screened, strongest first. Empty on non-mineral runs and
+   *  on results published before the commodity screen existed. */
   commodities: SurveyCommodity[];
   unscreenableCommodities: SurveyUnscreenedCommodity[];
+  /** Geodetic overlay readings the engine published for the run (result.geodetic),
+   *  present only when geodetic overlays were requested and the engine supports them. */
+  geodetic: unknown;
 }
 
 export interface SurveyWaterDepth {
@@ -148,13 +151,27 @@ export interface SurveyRun {
   /** What the run was charged, priced from the survey it ran. Null on runs queued
    *  before the credit pricing existed. */
   quotedCredits: number | null;
+  /** The price breakdown the platform charged, kept on the run for reporting. */
+  creditQuote: Record<string, unknown> | null;
   /** The ground the run analysed, in square kilometres. */
   surfaceAreaKm2: number | null;
   errorMessage: string | null;
+  /** Queue/worker log lines for the run history view. */
+  logs: string[];
+  /** Public share token; null when the run is private. */
+  shareToken: string | null;
+  /** Field ground-truth points attached to the run. */
+  groundTruth: unknown[];
+  /** The data-source selections the run was queued with (including `geodetic` overlays). */
+  dataSources: Record<string, string>;
   createdAt: string;
   completedAt: string | null;
   result: SurveyResult | null;
   active: boolean;
+  /** Runs queued together in one multi-AOI batch share this id. */
+  batchId: string | null;
+  /** How the run repeats: none, weekly or monthly. */
+  recurrence: string;
 }
 
 export interface SurveyTarget {
@@ -197,6 +214,12 @@ export interface StartSurveyInput {
   address: string;
   dataSources?: Record<string, string>;
   composite?: Record<string, unknown>;
+  /** Runs queued together in one multi-AOI batch share this id. */
+  batchId?: string | null;
+  /** How the run repeats: none, weekly or monthly — the next occurrence is queued on completion. */
+  recurrence?: "none" | "weekly" | "monthly";
+  /** Extra AOIs queued in the same batch as the primary target (client-side; each becomes its own run). */
+  extraTargets?: Array<{ latitude: number; longitude: number }>;
   /** Queue priority: higher claims first, ties stay FIFO. -100..100, 0 = normal. */
   priority: number;
 }
@@ -292,6 +315,7 @@ export function parseSurveyResult(raw: unknown): SurveyResult | null {
     claimCeiling: asText(result.claim_ceiling),
     scoreBasis: asText(result.score_basis),
     dataSources: provenanceOf(result.data_sources),
+    geodetic: result.geodetic ?? null,
     commodities,
     unscreenableCommodities,
     scores: SCORE_KEYS.map(({ category, key, label }) => {
@@ -425,12 +449,21 @@ export function toSurveyRun(row: SurveyRunRow): SurveyRun {
     address: row.address,
     estimatedMinutes: row.estimated_minutes,
     quotedCredits: row.quoted_credits === null ? null : num(row.quoted_credits),
+    creditQuote: (row.credit_quote ?? null) as Record<string, unknown> | null,
     surfaceAreaKm2: row.surface_area_km2 === null ? null : num(row.surface_area_km2),
     errorMessage: row.error_message,
+    logs: Array.isArray(row.logs) ? (row.logs as string[]) : [],
+    shareToken: row.share_token ?? null,
+    groundTruth: Array.isArray(row.ground_truth) ? row.ground_truth : [],
+    dataSources: (row.data_sources && typeof row.data_sources === "object"
+      ? (row.data_sources as Record<string, unknown>)
+      : {}) as Record<string, string>,
     createdAt: row.created_at,
     completedAt: row.completed_at,
     result: parseSurveyResult(row.result),
     active: isActiveStatus(status),
+    batchId: row.batch_id ?? null,
+    recurrence: row.recurrence ?? "none",
   };
 }
 
@@ -561,6 +594,8 @@ export async function startSurvey(input: StartSurveyInput): Promise<StartSurveyO
       dataSources: input.dataSources ?? {},
       composite: input.composite ?? {},
       priority: input.priority,
+      batchId: input.batchId ?? null,
+      recurrence: input.recurrence ?? "none",
     },
   });
 
@@ -692,6 +727,98 @@ type RpcCapableClient = {
 /**
  * Delete a single survey run, all its database child rows, and all its deliverables from storage.
  */
+/** Re-queues a failed or cancelled run: clears the error and lets the worker claim it again. */
+export async function retrySurveyRun(runId: string): Promise<void> {
+  const { error } = await supabase
+    .from("survey_runs")
+    .update({
+      status: "queued",
+      stage: null,
+      progress: 0,
+      error_message: null,
+      worker_id: null,
+      claimed_at: null,
+    })
+    .eq("id", runId);
+  if (error) throw error;
+}
+
+/** Makes a run publicly readable through /survey/:token (or revokes with null). */
+export async function setSurveyRunShareToken(runId: string, token: string | null): Promise<void> {
+  const { error } = await supabase
+    .from("survey_runs")
+    .update({ share_token: token })
+    .eq("id", runId);
+  if (error) throw error;
+}
+
+/** Saves the run's ground-truth points (parsed field observations). */
+export async function setSurveyRunGroundTruth(runId: string, points: unknown[]): Promise<void> {
+  const { error } = await supabase
+    .from("survey_runs")
+    .update({ ground_truth: points as never })
+    .eq("id", runId);
+  if (error) throw error;
+}
+
+/** Credits spent (usage debits) in the current calendar month — for the budget cap. */
+export async function monthlyCreditSpend(workspaceId: string): Promise<number> {
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  const { data, error } = await supabase
+    .from("workspace_ai_credit_transactions")
+    .select("credits_delta")
+    .eq("workspace_id", workspaceId)
+    .eq("kind", "usage")
+    .gte("created_at", monthStart.toISOString());
+  if (error) throw error;
+  return (data ?? []).reduce((sum, row) => sum + Math.abs(Number(row.credits_delta ?? 0)), 0);
+}
+
+/** Reads one run anonymously through its share token — for the public /survey/:token page. */
+export async function getSharedSurveyRun(token: string): Promise<SurveyRun | null> {
+  const { data, error } = await supabase
+    .from("survey_runs")
+    .select("*")
+    .eq("share_token", token)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? toSurveyRun(data) : null;
+}
+
+export interface SharedSurveyRunDetail {
+  run: SurveyRun;
+  targets: SurveyTarget[];
+  deliverableKinds: string[];
+}
+
+/**
+ * The public view of a shared run: the run row plus its targets and the kinds of
+ * files it published. All three tables allow anon reads for share-token runs
+ * (see migration 20261213000000), so no session is needed.
+ */
+export async function getSharedSurveyRunDetail(token: string): Promise<SharedSurveyRunDetail | null> {
+  const run = await getSharedSurveyRun(token);
+  if (!run) return null;
+  const { data: targetRows, error: targetsError } = await supabase
+    .from("survey_targets")
+    .select("*")
+    .eq("run_id", run.id)
+    .order("rank", { ascending: true });
+  if (targetsError) throw targetsError;
+  const { data: deliverableRows, error: deliverablesError } = await supabase
+    .from("survey_deliverables")
+    .select("kind")
+    .eq("run_id", run.id);
+  if (deliverablesError) throw deliverablesError;
+  return {
+    run,
+    targets: (targetRows ?? []).map(toSurveyTarget),
+    deliverableKinds: (deliverableRows ?? []).map((row) => row.kind),
+  };
+}
+
 export async function deleteSurveyRun(
   runId: string,
   workspaceId?: string,
