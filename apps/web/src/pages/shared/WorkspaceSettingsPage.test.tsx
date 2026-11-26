@@ -192,6 +192,18 @@ describe("WorkspaceSettingsPage prepaid balance", () => {
 
     await waitFor(() => expect(verifyWalletDeposit).toHaveBeenCalledTimes(2));
   });
+
+  it("still shows the prepaid balance top-up for platform admins", async () => {
+    render(
+      <MemoryRouter initialEntries={["/?view=settings"]}>
+        <WorkspaceSettingsPage workspaceId="workspace-1" isPlatformAdmin />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("button", { name: "Add funds by card" })).toBeInTheDocument();
+    expect(screen.getByText("System Settings")).toBeInTheDocument();
+    expect(screen.getByText("$20.00")).toBeInTheDocument();
+  });
 });
 
 describe("WorkspaceSettingsPage storage", () => {
