@@ -1837,6 +1837,14 @@ async function* streamModelRound(opts: {
 
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => "");
+      // The API key is server-side only, so a 401/403 from the provider always
+      // means our configured key was rejected — say that plainly instead of
+      // surfacing the provider's raw payload.
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(
+          "The AI model provider rejected our API key, so this model is unavailable right now. Please contact support.",
+        );
+      }
       throw new Error(
         `Model provider error ${res.status}: ${detail.slice(0, 300) || "no response"}`,
       );
