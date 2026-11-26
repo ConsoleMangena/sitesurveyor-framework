@@ -187,7 +187,7 @@ referenced provider secret.** In particular, do not overwrite hosted Twilio or p
 do not blank `GITHUB_CLIENT_SECRET`. For an email-only deployment, generate a temporary CLI workdir
 containing `supabase/config.toml` with only the `[auth.email.template.*]` and
 `[auth.email.notification.*]` blocks plus `supabase/templates/`, then run
-`supabase config push --workdir <temporary-workdir> --project-ref csjjmuexzuewqnopzbik`.
+`supabase config push --workdir <temporary-workdir> --project-ref sqkvhbzgbifvysfhxvrd`.
 This is safer than using a full-project push when unrelated hosted settings have drifted. Security
 notifications are already enabled in production; the committed blocks retain those existing events
 without adding new ones.
