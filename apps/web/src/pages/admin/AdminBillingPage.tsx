@@ -34,18 +34,25 @@ import {
   type PaymentAdminRow,
   type PesepayTransactionAdminRow,
 } from "../../lib/repositories/adminControls.ts";
+import {
+  adminCreatePromoCode,
+  adminListPromoCodes,
+  adminSetPromoCodeActive,
+  type PromoCodeRow,
+} from "../../lib/repositories/promoCodes.ts";
 
 interface AdminBillingPageProps {
   isPlatformAdmin: boolean;
 }
 
-type Tab = "credits" | "pesepay" | "payments" | "invoices";
+type Tab = "credits" | "pesepay" | "payments" | "invoices" | "promos";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "credits", label: "AI credits" },
   { id: "pesepay", label: "PesePay payments" },
   { id: "payments", label: "Invoice payments" },
   { id: "invoices", label: "Invoices" },
+  { id: "promos", label: "Promo codes" },
 ];
 
 function formatDate(iso: string | null): string {
@@ -77,6 +84,9 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
   const [pesepay, setPesepay] = useState<PesepayTransactionAdminRow[]>([]);
   const [payments, setPayments] = useState<PaymentAdminRow[]>([]);
   const [invoices, setInvoices] = useState<InvoiceAdminRow[]>([]);
+  const [promoCodes, setPromoCodes] = useState<PromoCodeRow[]>([]);
+  const [promoForm, setPromoForm] = useState({ code: "", credits: "100", label: "", maxRedemptions: "", expiresAt: "" });
+  const [promoBusy, setPromoBusy] = useState(false);
 
   const [adjustTarget, setAdjustTarget] = useState<CreditAccountRow | null>(null);
   const [adjustAmount, setAdjustAmount] = useState("1000");
@@ -94,18 +104,20 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
     setLoading(true);
     setError(null);
     try {
-      const [a, t, p, pay, inv] = await Promise.all([
+      const [a, t, p, pay, inv, promos] = await Promise.all([
         listCreditAccounts(),
         listCreditTransactions(null, 300),
         listPesepayTransactionsAdmin(300),
         listPaymentsAdmin(300),
         listInvoicesAdmin(300),
+        adminListPromoCodes().catch(() => [] as PromoCodeRow[]),
       ]);
       setAccounts(a);
       setTransactions(t);
       setPesepay(p);
       setPayments(pay);
       setInvoices(inv);
+      setPromoCodes(promos);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load billing data.");
     } finally {
@@ -164,9 +176,52 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
       pesepay: pesepay.length,
       payments: payments.length,
       invoices: invoices.length,
+      promos: promoCodes.length,
     }),
-    [accounts, pesepay, payments, invoices],
+    [accounts, pesepay, payments, invoices, promoCodes],
   );
+
+  const handleCreatePromo = async () => {
+    const credits = Math.trunc(Number(promoForm.credits));
+    if (!Number.isFinite(credits) || credits <= 0) {
+      toast.error("Credits must be a positive number.");
+      return;
+    }
+    if (promoForm.code.trim().length < 4) {
+      toast.error("Code must be at least 4 characters.");
+      return;
+    }
+    setPromoBusy(true);
+    try {
+      await adminCreatePromoCode({
+        code: promoForm.code,
+        credits,
+        label: promoForm.label || undefined,
+        maxRedemptions: promoForm.maxRedemptions ? Math.trunc(Number(promoForm.maxRedemptions)) : null,
+        expiresAt: promoForm.expiresAt ? new Date(promoForm.expiresAt).toISOString() : null,
+      });
+      toast.success(`Promo code ${promoForm.code.trim().toUpperCase()} saved.`);
+      setPromoForm({ code: "", credits: "100", label: "", maxRedemptions: "", expiresAt: "" });
+      await load();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save promo code.");
+    } finally {
+      setPromoBusy(false);
+    }
+  };
+
+  const handleTogglePromo = async (row: PromoCodeRow) => {
+    setPromoBusy(true);
+    try {
+      await adminSetPromoCodeActive(row.id, !row.active);
+      setPromoCodes((cur) => cur.map((c) => (c.id === row.id ? { ...c, active: !row.active } : c)));
+      toast.success(`${row.code} ${row.active ? "deactivated" : "activated"}.`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update promo code.");
+    } finally {
+      setPromoBusy(false);
+    }
+  };
 
   if (!isPlatformAdmin) return null;
 
@@ -416,6 +471,123 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
               )}
             </TableBody>
           </Table>
+        </div>
+      ) : tab === "promos" ? (
+        <div className="space-y-4">
+          <div className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-5">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Code</span>
+              <input
+                type="text"
+                value={promoForm.code}
+                onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value.toUpperCase() })}
+                placeholder="LAUNCH50"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 font-mono text-sm uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Credits</span>
+              <input
+                type="number"
+                value={promoForm.credits}
+                onChange={(e) => setPromoForm({ ...promoForm, credits: e.target.value })}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 font-mono text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Label</span>
+              <input
+                type="text"
+                value={promoForm.label}
+                onChange={(e) => setPromoForm({ ...promoForm, label: e.target.value })}
+                placeholder="Launch promo"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Max redemptions (blank = unlimited)</span>
+              <input
+                type="number"
+                value={promoForm.maxRedemptions}
+                onChange={(e) => setPromoForm({ ...promoForm, maxRedemptions: e.target.value })}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 font-mono text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Expires</span>
+              <input
+                type="datetime-local"
+                value={promoForm.expiresAt}
+                onChange={(e) => setPromoForm({ ...promoForm, expiresAt: e.target.value })}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <div className="flex items-end lg:col-span-5">
+              <Button size="sm" className="gap-2" disabled={promoBusy || promoForm.code.trim().length < 4} onClick={() => void handleCreatePromo()}>
+                {promoBusy ? <Loader2 size={14} className="animate-spin" /> : null}
+                Create / update code
+              </Button>
+              <span className="ml-3 text-xs text-muted-foreground">
+                Codes are uppercased, letters/numbers/dashes only; each user redeems once by default.
+              </span>
+            </div>
+          </div>
+
+          <div className="overflow-auto rounded-xl border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Code</TableHead>
+                  <TableHead>Label</TableHead>
+                  <TableHead className="text-right">Credits</TableHead>
+                  <TableHead className="text-right">Redeemed</TableHead>
+                  <TableHead>Expires</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {promoCodes.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                      No promo codes yet — create one above.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  promoCodes.map((c) => (
+                    <TableRow key={c.id} className={cn(!c.active && "opacity-50")}>
+                      <TableCell className="font-mono text-xs font-semibold">{c.code}</TableCell>
+                      <TableCell className="max-w-[180px] truncate text-xs">{c.label ?? "—"}</TableCell>
+                      <TableCell className="text-right font-mono text-xs tabular-nums">{c.credits.toLocaleString()}</TableCell>
+                      <TableCell className="text-right font-mono text-xs tabular-nums">
+                        {c.redemption_count}
+                        {c.max_redemptions ? ` / ${c.max_redemptions}` : ""}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                        {formatDate(c.expires_at)}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={c.active ? "default" : "secondary"} className="text-xs">
+                          {c.active ? "Active" : "Off"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          disabled={promoBusy}
+                          onClick={() => void handleTogglePromo(c)}
+                        >
+                          {c.active ? "Deactivate" : "Activate"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </div>
       ) : (
         <div className="overflow-auto rounded-xl border">

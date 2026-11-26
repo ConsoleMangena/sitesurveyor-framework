@@ -22,6 +22,7 @@ import {
   type AiCreditTransactionRow,
 } from "../../lib/repositories/pesepay.ts";
 import { formatDate } from "./FinanceUtils.ts";
+import { redeemPromoCode } from "../../lib/repositories/promoCodes.ts";
 import PackageCatalog, { type PurchaseMessage } from "./PackageCatalog.tsx";
 
 const KIND_LABELS: Record<string, string> = {
@@ -30,6 +31,7 @@ const KIND_LABELS: Record<string, string> = {
   refund: "Refund",
   reversal: "Reversal",
   adjustment: "Adjustment",
+  bonus: "Bonus",
 };
 
 /** Kinds a reversal can be appended against; reversals reverse nothing. */
@@ -59,6 +61,8 @@ export default function AiCreditsSection({
   const [reversalFor, setReversalFor] = useState<string | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const [reversing, setReversing] = useState(false);
+  const [promoCode, setPromoCode] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -112,6 +116,25 @@ export default function AiCreditsSection({
     }
   };
 
+  const handleRedeemPromo = async () => {
+    if (!promoCode.trim()) return;
+    setRedeeming(true);
+    setError(null);
+    try {
+      const result = await redeemPromoCode(promoCode);
+      setPromoCode("");
+      await load();
+      onMessage({
+        tone: "success",
+        text: `Promo code ${result.code} applied — ${result.credits.toLocaleString()} credits added to this workspace.`,
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "That promo code could not be redeemed.");
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
   const columnCount = isPlatformAdmin ? 6 : 5;
 
   return (
@@ -146,6 +169,26 @@ export default function AiCreditsSection({
         onMessage={onMessage}
         onChanged={load}
       />
+
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleRedeemPromo();
+        }}
+      >
+        <Input
+          value={promoCode}
+          onChange={(event) => setPromoCode(event.target.value.toUpperCase())}
+          placeholder="Promo code, e.g. LAUNCH50"
+          aria-label="Promo code"
+          className="h-9 w-full max-w-xs font-mono text-sm uppercase"
+        />
+        <Button type="submit" variant="outline" size="sm" className="h-9 gap-1.5" disabled={redeeming || !promoCode.trim()}>
+          {redeeming ? <Loader2 size={14} className="animate-spin" /> : <Coins size={14} />}
+          Redeem code
+        </Button>
+      </form>
 
       <div className="rounded-lg border overflow-hidden">
             <ResponsiveTable records>
