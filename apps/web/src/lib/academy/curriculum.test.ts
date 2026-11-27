@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  PAGE_POINTS,
   QUIZ_PASS_PERCENT,
+  coursePages,
   finalScore,
+  isPageRow,
+  pageProgressKey,
+  totalPoints,
   groupLessonsByTrack,
   isAcademyComplete,
   isPassingScore,
@@ -188,5 +193,45 @@ describe("newCertificateNo", () => {
     expect(no).toMatch(/^SSA-[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
     expect(newCertificateNo()).toMatch(/^SSA-/);
     expect(newCertificateNo()).not.toBe(newCertificateNo());
+  });
+});
+
+describe("page-by-page reader", () => {
+  it("splits a course into the overview page plus one page per submodule", () => {
+    const lesson = LESSONS[0];
+    const withSubs: AcademyLesson = {
+      ...lesson,
+      blocks: [{ type: "paragraph", text: "intro" }],
+      submodules: [
+        { id: "sm-1", title: "One", blocks: [{ type: "paragraph", text: "a" }], quiz: [] },
+        { id: "sm-2", title: "Two", blocks: [{ type: "paragraph", text: "b" }], quiz: [] },
+      ],
+    };
+    const pages = coursePages(withSubs);
+    expect(pages.map((p) => p.title)).toEqual(["Course overview", "One", "Two"]);
+    expect(pages[0].blocks[0]).toEqual({ type: "paragraph", text: lesson.summary });
+  });
+
+  it("falls back to a single overview page when there are no submodules", () => {
+    const pages = coursePages(LESSONS[0]);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].id).toBe("overview");
+  });
+
+  it("keys page rows as <courseId>#page-<n> and never as quiz passes", () => {
+    expect(pageProgressKey("ss-foundations-overview", 3)).toBe("ss-foundations-overview#page-3");
+    expect(isPageRow("ss-foundations-overview#page-3")).toBe(true);
+    expect(isPageRow("ss-foundations-overview#sm-1")).toBe(false);
+    expect(isPageRow("ss-foundations-overview")).toBe(false);
+  });
+
+  it("sums reading points and ignores quiz rows without points", () => {
+    const rows: AcademyProgressRow[] = [
+      { ...row("c1#page-0", 0), points: PAGE_POINTS },
+      { ...row("c1#page-1", 0), points: PAGE_POINTS },
+      row("c1", 100),
+    ];
+    expect(totalPoints(rows)).toBe(PAGE_POINTS * 2);
+    expect(totalPoints([])).toBe(0);
   });
 });
