@@ -1,13 +1,13 @@
 name: Zenodo deposit
 
-# Publishes an archive of a tagged release to Zenodo, which mints the DOI.
-# The DOI is what makes the software citable, so it is minted on release
-# rather than by hand.
+# Publishes the white paper PDF to Zenodo on every tagged release, minting a
+# new version of the paper record (concept DOI 10.5281/zenodo.24288094).
+# Source code is distributed via GitHub releases only and is NOT deposited.
 #
-# Two repository secrets are needed once, in Settings → Secrets:
-#   ZENODO_TOKEN          — a Zenodo personal access token with the
+# Two repository secrets are needed once, in Settings -> Secrets:
+#   ZENODO_TOKEN          -> a Zenodo personal access token with the
 #                            "deposit:write" and "deposit:actions" scopes
-#   ZENODO_DEPOSITION_ID  — the numeric id of any published version of this
+#   ZENODO_DEPOSITION_ID  -> the numeric id of any published version of this
 #                            record (the number in its record URL). The
 #                            workflow resolves the newest published version
 #                            from it, so the secret does not change per release.
@@ -46,15 +46,6 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Build the source archive
-        shell: bash
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
-        run: |
-          set -euo pipefail
-          git archive --format=tar.gz --prefix="sitesurveyor-framework-${TAG}/" -o archive.tar.gz "$TAG"
-          sha256sum archive.tar.gz
 
       - name: Open a new deposition version
         id: version
@@ -119,25 +110,16 @@ jobs:
               -o /dev/null
           done < file_ids.txt
 
-      - name: Upload the archive and the preprint PDF
+      - name: Upload the preprint PDF
         shell: bash
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          curl -sS --fail-with-body -X PUT \
-            -H "Authorization: Bearer $ZENODO_TOKEN" \
-            --upload-file archive.tar.gz \
-            "${{ steps.draft.outputs.bucket }}/sitesurveyor-framework-${TAG}.tar.gz" \
-            -o upload.json
-          # The updated white paper ships with the site; deposit it too so the
-          # record carries the paper, not only the source archive.
+          # The updated white paper ships with the site; it is the only file
+          # deposited -> source code lives on GitHub releases.
           test -f apps/web/public/paper/sitesurveyor-preprint.pdf
-          curl -sS --fail-with-body -X PUT \
-            -H "Authorization: Bearer $ZENODO_TOKEN" \
-            --upload-file apps/web/public/paper/sitesurveyor-preprint.pdf \
-            "${{ steps.draft.outputs.bucket }}/sitesurveyor-preprint-${TAG}.pdf" \
-            -o upload-paper.json
+          curl -sS --fail-with-body -X PUT             -H "Authorization: Bearer $ZENODO_TOKEN"             --upload-file apps/web/public/paper/sitesurveyor-preprint.pdf             "${{ steps.draft.outputs.bucket }}/sitesurveyor-preprint-${TAG}.pdf"             -o upload-paper.json
 
       - name: Publish the version
         shell: bash
