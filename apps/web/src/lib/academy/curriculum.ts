@@ -58,6 +58,10 @@ export type CourseBlock =
 export interface CourseResource {
   label: string;
   url: string;
+  /** Optional cover picture shown on the resource card and on the full-page reader. */
+  imageUrl?: string | null;
+  /** Optional one-liner shown under the label on the card and reader page. */
+  description?: string | null;
 }
 
 /**

@@ -630,7 +630,7 @@ export default function AcademyExperience({ userName }: AcademyExperienceProps) 
                             </ol>
                           </>
                         ) : null}
-                        <CourseResources resources={lesson.resources ?? []} />
+                        <CourseResources resources={lesson.resources ?? []} courseId={lesson.id} />
                       </CardContent>
                     ) : null}
                     {quizOpen && activeQuizTarget && !activeQuizTarget.submodule ? (

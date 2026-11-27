@@ -203,9 +203,26 @@ function toDraft(row?: AcademyCourseRow): DraftCourse {
       ? row.quiz.map((q) => ({ question: q.question, options: [...q.options], answer: q.answer, explain: q.explain }))
       : [],
     blocks: row ? row.blocks.map(toDraftBlock) : [],
-    resources: row ? row.resources.map((r) => ({ label: r.label, url: r.url })) : [],
+    resources: row
+      ? row.resources.map((r) => ({
+          label: r.label,
+          url: r.url,
+          imageUrl: r.imageUrl ?? "",
+          description: r.description ?? "",
+        }))
+      : [],
     submodules: row ? (row.submodules ?? []).map(toDraftSubmodule) : [],
   };
+}
+
+/** Resource targets may be external https links or site-absolute paths (e.g. /paper/…). */
+function isResourceUrl(value: string): boolean {
+  return isHttpUrl(value) || value.startsWith("/");
+}
+
+/** Resource targets may be external https links or site-absolute paths (e.g. /paper/…). */
+function isResourceUrl(value: string): boolean {
+  return isHttpUrl(value) || value.startsWith("/");
 }
 
 function isHttpUrl(value: string): boolean {
@@ -275,11 +292,17 @@ function validateDraft(draft: DraftCourse, isNew: boolean): AcademyCourseInput {
   }
 
   const resources = draft.resources
-    .map((r) => ({ label: r.label.trim(), url: r.url.trim() }))
+    .map((r) => ({
+      label: r.label.trim(),
+      url: r.url.trim(),
+      imageUrl: r.imageUrl.trim() || null,
+      description: r.description.trim() || null,
+    }))
     .filter((r) => r.label || r.url);
   for (const [index, resource] of resources.entries()) {
     if (!resource.label) throw new Error(`Resource ${index + 1}: enter a label.`);
-    if (!isHttpUrl(resource.url)) throw new Error(`Resource ${index + 1}: enter a valid https URL.`);
+    if (!isResourceUrl(resource.url))
+      throw new Error(`Resource ${index + 1}: enter a valid https URL or a site path like /paper/….`);
   }
 
   // The course-level quiz is the final assessment; when the course is split
@@ -821,8 +844,13 @@ export default function AdminAcademyCourseEditor({
     [draft.submodules],
   );
   const previewResources = draft.resources
-    .map((r) => ({ label: r.label.trim(), url: r.url.trim() }))
-    .filter((r) => r.label && isHttpUrl(r.url));
+    .map((r) => ({
+      label: r.label.trim(),
+      url: r.url.trim(),
+      imageUrl: r.imageUrl.trim() || null,
+      description: r.description.trim() || null,
+    }))
+    .filter((r) => r.label && isResourceUrl(r.url));
   const previewSteps = draft.stepsText.split("\n").map((l) => l.trim()).filter(Boolean);
   const previewTags = draft.tagsText.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
 
@@ -1284,7 +1312,7 @@ export default function AdminAcademyCourseEditor({
                 onClick={() =>
                   setDraft((current) => ({
                     ...current,
-                    resources: [...current.resources, { label: "", url: "" }],
+                    resources: [...current.resources, { label: "", url: "", imageUrl: "", description: "" }],
                   }))
                 }
               >
@@ -1306,11 +1334,25 @@ export default function AdminAcademyCourseEditor({
                   />
                   <Input
                     value={resource.url}
-                    placeholder="https://…"
+                    placeholder="https://… or /paper/…"
                     aria-label={`Resource ${index + 1} URL`}
                     autoComplete="off"
                     spellCheck={false}
                     onChange={(event) => patchResource(index, "url", event.target.value)}
+                  />
+                  <Input
+                    value={resource.imageUrl}
+                    placeholder="Picture URL — e.g. /images/market/drone.jpg"
+                    aria-label={`Resource ${index + 1} picture URL`}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => patchResource(index, "imageUrl", event.target.value)}
+                  />
+                  <Input
+                    value={resource.description}
+                    placeholder="One-line description shown under the label"
+                    aria-label={`Resource ${index + 1} description`}
+                    onChange={(event) => patchResource(index, "description", event.target.value)}
                   />
                 </div>
                 <Button
