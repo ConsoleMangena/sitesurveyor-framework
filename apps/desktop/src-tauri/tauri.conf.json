@@ -4,9 +4,9 @@
   "version": "2.1.0",
   "identifier": "tech.sitesurveyor.desktop",
   "build": {
-    "beforeDevCommand": "node -e \"const{execSync}=require('node:child_process');const p=require('node:path'),fs=require('node:fs');let d=process.cwd();while(d!==p.parse(d).root&&!fs.existsSync(p.join(d,'apps/web/package.json')))d=p.dirname(d);execSync('npm run dev',{cwd:p.join(d,'apps/web'),stdio:'inherit'})\"",
+    "beforeDevCommand": "npm --prefix ../web run dev",
     "devUrl": "http://localhost:5174",
-    "beforeBuildCommand": "node -e \"const{execSync}=require('node:child_process');const p=require('node:path'),fs=require('node:fs');let d=process.cwd();while(d!==p.parse(d).root&&!fs.existsSync(p.join(d,'apps/web/package.json')))d=p.dirname(d);execSync('npm run build',{cwd:p.join(d,'apps/web'),stdio:'inherit'})\"",
+    "beforeBuildCommand": "npm --prefix ../web run build",
     "frontendDist": "../../web/dist"
   },
   "app": {
