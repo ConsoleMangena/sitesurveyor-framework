@@ -237,6 +237,26 @@ fn keychain_delete(key: String) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn keychain_commands_persist_across_entries() {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let key = format!("keychain-selftest-{}-{nonce}", std::process::id());
+
+    let stored = keychain_store(key.clone(), "test-value".into());
+    let loaded = keychain_load(key.clone());
+    let deleted = keychain_delete(key.clone());
+    let after_delete = keychain_load(key);
+
+    assert!(stored.is_ok(), "store failed: {:?}", stored.err());
+    assert_eq!(loaded, Ok(Some("test-value".into())));
+    assert!(deleted.is_ok(), "delete failed: {:?}", deleted.err());
+    assert_eq!(after_delete, Ok(None));
+}
+
 /// Show an OS notification from the frontend.
 #[tauri::command]
 fn show_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {

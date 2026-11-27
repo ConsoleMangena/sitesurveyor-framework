@@ -1,5 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { formatAuthUserFacingError } from "./auth-errors.ts";
+import {
+  formatAuthInitializationError,
+  formatAuthUserFacingError,
+} from "./auth-errors.ts";
+
+describe("formatAuthInitializationError", () => {
+  it("unwraps Supabase's unknown initialization error", () => {
+    const error = {
+      name: "AuthUnknownError",
+      message: "Unexpected error during initialization",
+      originalError: new TypeError("Storage adapter failed"),
+    };
+
+    expect(formatAuthInitializationError(error)).toBe(
+      "TypeError: Storage adapter failed",
+    );
+  });
+
+  it("unwraps string-valued native storage errors", () => {
+    const error = {
+      name: "AuthUnknownError",
+      message: "Unexpected error during initialization",
+      originalError: "Attribute 'password encoded as UTF-16' is longer than platform limit of 2560 chars",
+    };
+
+    expect(formatAuthInitializationError(error)).toBe(
+      "Attribute 'password encoded as UTF-16' is longer than platform limit of 2560 chars",
+    );
+  });
+
+  it("keeps the missing PKCE verifier explanation", () => {
+    expect(
+      formatAuthInitializationError({
+        name: "AuthPKCECodeVerifierMissingError",
+        message: "PKCE code verifier missing",
+      }),
+    ).toContain("different app session");
+  });
+});
 
 describe("formatAuthUserFacingError", () => {
   it("uses fallback for unknown errors", () => {

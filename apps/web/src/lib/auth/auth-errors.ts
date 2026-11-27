@@ -192,6 +192,39 @@ function databaseErrorMessage(raw: string): string | undefined {
   )?.message;
 }
 
+export function formatAuthInitializationError(error: unknown): string {
+  let current = error;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (typeof current === "string") {
+      const message = current.trim();
+      if (message) return message;
+      break;
+    }
+    if (!current || typeof current !== "object") break;
+    const detail = current as {
+      name?: unknown;
+      message?: unknown;
+      originalError?: unknown;
+      cause?: unknown;
+    };
+    if (detail.name === "AuthPKCECodeVerifierMissingError") {
+      return "The sign-in was started in a different app session, so this link cannot be completed here. Start the sign-in again from this app.";
+    }
+    const nested = detail.originalError ?? detail.cause;
+    if (nested === undefined || nested === null || nested === current) break;
+    current = nested;
+  }
+
+  if (current && typeof current === "object") {
+    const detail = current as { name?: unknown; message?: unknown };
+    const name = typeof detail.name === "string" ? detail.name.trim() : "";
+    const message = authErrorMessage(current).trim();
+    if (name && message && !message.includes(name)) return `${name}: ${message}`;
+    if (message) return message;
+  }
+  return authErrorMessage(error).trim() || "The sign-in session could not be initialized.";
+}
+
 /** Return the raw or a generic message for any auth error. */
 export function formatAuthUserFacingError(
   error: unknown,

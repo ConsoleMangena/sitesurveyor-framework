@@ -41,11 +41,17 @@ tauri-plugin-store = "2"
 tauri-plugin-log = "2"
 # Serial/Bluetooth GNSS receivers for survey-grade positioning.
 tauri-plugin-serialport = "2"
-# OS keychain for Supabase session tokens (Windows Credential Manager,
-# macOS Keychain, Secret Service).
-keyring = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["linux-native-sync-persistent"] }
 
 [profile.release]
 # The frontend is already minified by Vite; Rust-side LTO keeps the shell
