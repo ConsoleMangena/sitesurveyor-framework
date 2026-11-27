@@ -7,9 +7,14 @@ import {
   THEME_STORAGE_KEY,
   type ThemeMode,
 } from "../../lib/theme.ts";
+import { cn } from "../../lib/utils.ts";
 import { Button } from "../ui/button.tsx";
 
-export function ThemeToggle() {
+type ThemeToggleProps = {
+  className?: string;
+};
+
+export function ThemeToggle({ className }: ThemeToggleProps) {
   const [theme, setThemeState] = useState<ThemeMode>(resolveTheme);
 
   useEffect(() => {
@@ -36,7 +41,7 @@ export function ThemeToggle() {
       type="button"
       variant="ghost"
       size="icon"
-      className="size-8 rounded-full shrink-0 coarse:size-11"
+      className={cn("size-8 rounded-full shrink-0 coarse:size-11", className)}
       onClick={toggle}
       title={isDark ? "Switch to light theme" : "Switch to dark theme"}
       aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}

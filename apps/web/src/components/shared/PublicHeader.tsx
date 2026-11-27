@@ -57,7 +57,7 @@ export function PublicHeader({ section, actions, account, showSkipLink = true }:
 
         <div className="public-site-actions">
           {actions}
-          <ThemeToggle />
+          <ThemeToggle className="size-9" />
           {user && account ? account : (
             <Link to={user ? "/workspace" : "/login"} className="public-sign-in-link">
               {user ? "Open workspace" : "Sign in"}
