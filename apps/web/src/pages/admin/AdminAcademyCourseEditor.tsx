@@ -64,6 +64,10 @@ interface DraftQuestion {
 interface DraftResource {
   label: string;
   url: string;
+  /** Optional cover picture URL/path shown on the resource card and reader page. */
+  imageUrl: string;
+  /** Optional one-liner shown under the label. */
+  description: string;
 }
 
 /** One editable submodule: title, summary, content blocks and its own quiz. */
@@ -213,11 +217,6 @@ function toDraft(row?: AcademyCourseRow): DraftCourse {
       : [],
     submodules: row ? (row.submodules ?? []).map(toDraftSubmodule) : [],
   };
-}
-
-/** Resource targets may be external https links or site-absolute paths (e.g. /paper/…). */
-function isResourceUrl(value: string): boolean {
-  return isHttpUrl(value) || value.startsWith("/");
 }
 
 /** Resource targets may be external https links or site-absolute paths (e.g. /paper/…). */
