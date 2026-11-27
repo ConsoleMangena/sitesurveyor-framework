@@ -71,11 +71,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         with:
-          args: --config '{"build":{"beforeBuildCommand":""}}'
+          args: --config '{"build":{"beforeBuildCommand":""},"bundle":{"macOS":{"signingIdentity":null}}}'
           tagName: ${{ github.ref_name }}
           releaseName: "SiteSurveyor desktop ${{ github.ref_name }}"
           releaseBody: "Signed desktop installers for Windows, macOS and Linux. In-app updates are verified against the bundled public key."
