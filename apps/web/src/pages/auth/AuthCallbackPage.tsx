@@ -71,7 +71,14 @@ export default function AuthCallbackPage() {
           try {
             setAuthLoading(true);
             await ensureAccountProvisioned(session.user);
-            navigate("/workspace", { replace: true });
+            // Honor a return path passed via router state (e.g. the OAuth
+            // consent screen sending the user through sign-in first).
+            const stateFrom = (location.state as { from?: unknown } | null)?.from;
+            const returnTo =
+              typeof stateFrom === "string" && stateFrom.startsWith("/") && !stateFrom.startsWith("//")
+                ? stateFrom
+                : "/workspace";
+            navigate(returnTo, { replace: true });
           } catch (err) {
             // Sign-in itself worked; the account just still has gaps the
             // user can fill. `ensureAccountProvisioned` throws for both of
@@ -127,7 +134,7 @@ export default function AuthCallbackPage() {
         );
       }
     })();
-  }, [location.hash, location.pathname, location.search, navigate, setAuthLoading]);
+  }, [location.hash, location.pathname, location.search, location.state, navigate, setAuthLoading]);
 
   return (
     <AuthShell
