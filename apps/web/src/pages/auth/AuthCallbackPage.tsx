@@ -34,6 +34,8 @@ export default function AuthCallbackPage() {
   const setAuthLoading = useAuthStore((s) => s.setAuthLoading);
   const [phase, setPhase] = useState<Phase>("working");
   const [message, setMessage] = useState<string | null>(null);
+  /** Technical reason from the auth client when the URL exchange failed. */
+  const [detail, setDetail] = useState<string | null>(null);
   const [emailWasPrivate, setEmailWasPrivate] = useState(false);
   const started = useRef(false);
 
@@ -132,6 +134,21 @@ export default function AuthCallbackPage() {
         setMessage(
           "We could not complete the sign-in. The link may have expired — request a new one and try again.",
         );
+        // The client's init already tried the URL exchange; surface its real
+        // error (e.g. a missing PKCE verifier) instead of only the timeout text.
+        try {
+          const init = await supabase.auth.initialize();
+          const initError = init && "error" in init ? init.error : null;
+          if (initError) {
+            setDetail(
+              initError.name === "AuthPKCECodeVerifierMissingError"
+                ? "The sign-in was started in a different app session, so this link cannot be completed here. Start the sign-in again from this app."
+                : initError.message,
+            );
+          }
+        } catch {
+          // best-effort diagnostics only
+        }
       }
     })();
   }, [location.hash, location.pathname, location.search, location.state, navigate, setAuthLoading]);
@@ -210,6 +227,11 @@ export default function AuthCallbackPage() {
             </div>
 
             <ErrorNotice tone="danger">{message}</ErrorNotice>
+            {detail ? (
+              <p className="rounded-md border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
+                Technical detail: {detail}
+              </p>
+            ) : null}
 
             <Button asChild>
               <Link to="/login">Back to sign in</Link>
