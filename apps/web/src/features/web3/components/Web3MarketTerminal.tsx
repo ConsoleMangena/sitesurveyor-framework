@@ -32,6 +32,12 @@ interface Web3MarketTerminalProps {
    * settlement context on the page.
    */
   defaultExpanded?: boolean;
+  /**
+   * When true the terminal can never be folded: the chart, tiles and telemetry
+   * stay open and the collapse toggle is not rendered. The public market uses
+   * this so the web3 market is always visible at the top of the page.
+   */
+  lockExpanded?: boolean;
 }
 
 /** Mini Sparkline for sidebar tile */
@@ -75,10 +81,13 @@ export function Web3MarketTerminal({
   onRefresh,
   defaultToken = "SOL",
   defaultExpanded = true,
+  lockExpanded = false,
 }: Web3MarketTerminalProps) {
   const chartId = useId();
   const [activeToken, setActiveToken] = useState<MarketToken>(defaultToken);
   const [isChartExpanded, setIsChartExpanded] = useState<boolean>(defaultExpanded);
+  // A locked terminal is always expanded and shows no fold toggle.
+  const expanded = lockExpanded ? true : isChartExpanded;
 
   const isUsdc = activeToken === "USDC";
 
@@ -274,25 +283,27 @@ export function Web3MarketTerminal({
             />
           </button>
 
-          <button
-            type="button"
-            onClick={() => setIsChartExpanded((prev) => !prev)}
-            aria-expanded={isChartExpanded}
-            aria-controls={chartId}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all max-sm:min-h-9"
-            style={{
-              background: isChartExpanded ? "var(--web3-panel)" : "var(--web3-bg)",
-              color: "var(--web3-text)",
-              border: "1px solid var(--web3-border)",
-            }}
-          >
-            <span>{isChartExpanded ? "Collapse Chart" : "Technical Chart"}</span>
-            {isChartExpanded ? (
-              <ChevronUp className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            )}
-          </button>
+          {!lockExpanded ? (
+            <button
+              type="button"
+              onClick={() => setIsChartExpanded((prev) => !prev)}
+              aria-expanded={isChartExpanded}
+              aria-controls={chartId}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all max-sm:min-h-9"
+              style={{
+                background: isChartExpanded ? "var(--web3-panel)" : "var(--web3-bg)",
+                color: "var(--web3-text)",
+                border: "1px solid var(--web3-border)",
+              }}
+            >
+              <span>{isChartExpanded ? "Collapse Chart" : "Technical Chart"}</span>
+              {isChartExpanded ? (
+                <ChevronUp className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -311,7 +322,7 @@ export function Web3MarketTerminal({
       )}
 
       {/* ── Main Terminal Body ───────────────────────────────── */}
-      {isChartExpanded ? (
+      {expanded ? (
         <div id={chartId} className="p-3 sm:p-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* Left Column (8 cols): Candlestick Chart */}

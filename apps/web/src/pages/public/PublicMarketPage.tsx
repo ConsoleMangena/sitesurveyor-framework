@@ -218,8 +218,8 @@ function syncItemParam(kind: MarketDotKind | null, id?: string): void {
 export default function PublicMarketPage() {
   const user = useAuthStore((s) => s.user);
   const navigate = useNavigate();
-  const [terminalRef, terminalVisible] = useSectionVisibility<HTMLElement>();
-  const market = useSolanaMarketFeed({ enabled: terminalVisible });
+  const [terminalRef] = useSectionVisibility<HTMLElement>();
+  const market = useSolanaMarketFeed({ enabled: true }); // terminal lives at the top of the page
   usePublicMeta("/market", {
     title: "Surveyor's Market: instruments, surveyors, jobs and training | SiteSurveyor",
     jsonLd: (origin) =>
@@ -1098,6 +1098,33 @@ export default function PublicMarketPage() {
           </div>
         </section>
 
+        <section
+          ref={terminalRef}
+          aria-labelledby="web3-market-heading"
+          className="border-b border-border/70 bg-card"
+        >
+          <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+            <div className="mb-4 max-w-3xl">
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">Web3 market · on-chain</p>
+              <h2 id="web3-market-heading" className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                Web3 market terminal — Solana settlement prices
+              </h2>
+              <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
+                Live SOL/USDC market feed that powers on-chain settlement for marketplace orders.
+                The terminal is always open — orders can settle in crypto on Solana or in workspace credits.
+              </p>
+            </div>
+            <Web3MarketTerminal
+              snapshot={market.snapshot}
+              loading={market.loading}
+              error={market.error}
+              onRefresh={market.refresh}
+              defaultExpanded={true}
+              lockExpanded={true}
+            />
+          </div>
+        </section>
+
         <section aria-label="Marketplace search and results" ref={registryRef} className="market-registry scroll-mt-[calc(var(--public-header-h)+3.5rem)]">
 
           <div role="group" aria-label="Marketplace categories" className="sticky top-[var(--public-header-h)] z-20 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
@@ -1538,15 +1565,6 @@ export default function PublicMarketPage() {
           </div>
         </section>
 
-        <section ref={terminalRef} aria-label="Web3 market terminal" className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 sm:py-16">
-          <Web3MarketTerminal
-            snapshot={market.snapshot}
-            loading={market.loading}
-            error={market.error}
-            onRefresh={market.refresh}
-            defaultExpanded={false}
-          />
-        </section>
       </main>
 
       <PublicFooter />

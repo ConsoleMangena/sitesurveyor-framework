@@ -236,7 +236,9 @@ describe("PublicMarketPage", () => {
 
     expect(screen.getAllByRole("searchbox")).toHaveLength(1);
     expect(screen.queryByTestId("market-globe")).toBeNull();
-    expect(mocks.solanaOptions.at(-1)).toEqual({ enabled: false });
+    // The web3 terminal sits at the top of the page and is never folded, so the
+    // Solana feed is enabled from the first render.
+    expect(mocks.solanaOptions.at(-1)).toEqual({ enabled: true });
 
     reveal(observers[0]);
     reveal(observers[1]);
