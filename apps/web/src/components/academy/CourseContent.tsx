@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 
-import { ChevronDown, ExternalLink, Link2, PlayCircle } from "lucide-react";
+import { BookOpen, ChevronDown, ExternalLink, Link2, PlayCircle } from "lucide-react";
 
 import {
   Collapsible,
@@ -211,25 +211,75 @@ export function CourseHeroVideo({
   return <VideoEmbed url={url} title={title} />;
 }
 
-export function CourseResources({ resources }: { resources: CourseResource[] }) {
+export function CourseResources({
+  resources,
+  courseId,
+}: {
+  resources: CourseResource[];
+  /** When set, each resource opens as a full reader page instead of inline. */
+  courseId?: string;
+}) {
   if (resources.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1.5 border-t border-border pt-3">
+    <div className="flex flex-col gap-2 border-t border-border pt-3">
       <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         <Link2 className="size-3" aria-hidden="true" /> Resources
       </p>
-      {resources.map((resource, index) => (
-        <a
-          key={index}
-          href={resource.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-sm text-primary hover:underline"
-        >
-          <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 truncate">{resource.label || resource.url}</span>
-        </a>
-      ))}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {resources.map((resource, index) => {
+          const label = resource.label || resource.url;
+          const readerHref = courseId
+            ? `/academy/resource/${encodeURIComponent(courseId)}/${index}`
+            : null;
+          const body = (
+            <>
+              {resource.imageUrl ? (
+                <span className="block aspect-[16/9] w-full overflow-hidden rounded-md border border-border bg-muted">
+                  <img
+                    src={resource.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    className="size-full object-cover"
+                  />
+                </span>
+              ) : null}
+              <span className="flex items-center gap-1.5 text-sm font-medium text-primary">
+                {readerHref ? (
+                  <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span className="min-w-0 truncate">{label}</span>
+              </span>
+              {resource.description ? (
+                <span className="line-clamp-2 text-xs text-muted-foreground">
+                  {resource.description}
+                </span>
+              ) : null}
+              {readerHref ? (
+                <span className="text-xs font-medium text-primary/80">Read full page →</span>
+              ) : null}
+            </>
+          );
+          const cardClass =
+            "flex flex-col gap-1.5 rounded-lg border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-accent";
+          return readerHref ? (
+            <a key={index} href={readerHref} className={cardClass}>
+              {body}
+            </a>
+          ) : (
+            <a
+              key={index}
+              href={resource.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cardClass}
+            >
+              {body}
+            </a>
+          );
+        })}
+      </div>
     </div>
   );
 }

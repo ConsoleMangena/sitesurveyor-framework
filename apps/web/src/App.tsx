@@ -31,6 +31,7 @@ function RouteRobots() {
 
 const PublicMarketPage = lazy(() => import("./pages/public/PublicMarketPage"));
 const PublicAcademyPage = lazy(() => import("./pages/public/PublicAcademyPage"));
+const AcademyResourcePage = lazy(() => import("./pages/public/AcademyResourcePage"));
 const PublicTransportPage = lazy(() => import("./pages/public/PublicTransportPage"));
 const DownloadsPage = lazy(() => import("./pages/public/DownloadsPage"));
 const AboutPage = lazy(() => import("./pages/public/AboutPage"));
@@ -419,6 +420,10 @@ export default function App() {
           <Route
             path="/academy"
             element={lazyPublic(<PublicAcademyPage />)}
+          />
+          <Route
+            path="/academy/resource/:courseId/:resourceIndex"
+            element={lazyPublic(<AcademyResourcePage />)}
           />
           <Route
             path="/about"
