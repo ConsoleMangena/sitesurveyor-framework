@@ -308,7 +308,10 @@ jobs:
              on conflict (id) do nothing;
              insert into public.marketplace_listings (id, workspace_id, name, type, condition, price, currency, seller, location)
              values ('e2000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000001','CI fixture listing','sale','new',10,'USD','CI','Harare')
-             on conflict (id) do nothing"
+             on conflict (id) do nothing;
+             insert into public.workspace_members (workspace_id, user_id, role, status)
+             values ('e0000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000099','owner','active')
+             on conflict do nothing"
           order_id=$(q "with ins as (
               insert into public.marketplace_orders
                 (listing_id, listing_workspace_id, buyer_workspace_id, amount, currency, provider, payment_status)
@@ -330,7 +333,7 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "Payments are confirmed from the transaction"             || { echo "FAIL: a client could mark its own order completed"; exit 1; }
 
-          status=$(q "select public.market_order_attach_signature('$order_id','5sig')" | tr -d '[:space:]')
+          status=$(q "set request.jwt.claim.sub = 'e0000000-0000-4000-8000-000000000099'; select public.market_order_attach_signature('$order_id','5sig')" | grep -E '^[a-z]+$' | tail -1)
           [ "$status" = "submitted" ] || { echo "FAIL: attach signature returned '$status'"; exit 1; }
           echo "signature attached -> $status"
 
