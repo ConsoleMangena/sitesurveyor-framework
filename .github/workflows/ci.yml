@@ -298,6 +298,17 @@ jobs:
           DB=$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -1)
           q() { docker exec "$DB" psql -U postgres -d postgres -tAc "$1"; }
 
+          # Fixture rows the order's foreign keys point at (seed data was removed,
+          # so the test creates its own user/workspace/listing).
+          q "insert into auth.users (id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
+             values ('e0000000-0000-4000-8000-000000000099','authenticated','authenticated','ci@example.com','',now(),now(),now())
+             on conflict (id) do nothing;
+             insert into public.workspaces (id, name, type, owner_user_id)
+             values ('e0000000-0000-4000-8000-000000000001','CI fixture','business','e0000000-0000-4000-8000-000000000099')
+             on conflict (id) do nothing;
+             insert into public.marketplace_listings (id, workspace_id, name, type, condition, price, currency, seller, location)
+             values ('e2000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000001','CI fixture listing','sale','new',10,'USD','CI','Harare')
+             on conflict (id) do nothing"
           order_id=$(q "with ins as (
               insert into public.marketplace_orders
                 (listing_id, listing_workspace_id, buyer_workspace_id, amount, currency, provider, payment_status)
