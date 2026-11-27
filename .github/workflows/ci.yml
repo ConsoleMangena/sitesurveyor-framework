@@ -278,9 +278,12 @@ jobs:
           visible=$(q "set role anon; select count(*) from public.academy_courses" | grep -E '^[0-9]+$' | tail -1)
           [ "$visible" = "$published" ] || fail "anon must see exactly the published courses ($published), got $visible"
 
-          # Market listings ship empty (no dummy data); the public read policy must exist.
-          n=$(q "select count(*) from pg_policies where schemaname='public' and tablename='public_market_listings'")
-          [ "$n" -ge 1 ] || fail "public_market_listings should have a public read policy, got $n"
+          # Market listings ship empty (no dummy data); the public view and the
+          # base table's policies must exist.
+          n=$(q "select count(*) from pg_views where schemaname='public' and viewname='public_market_listings'")
+          [ "$n" = "1" ] || fail "public_market_listings view missing"
+          n=$(q "select count(*) from pg_policies where schemaname='public' and tablename='marketplace_listings'")
+          [ "$n" -ge 1 ] || fail "marketplace_listings should have policies, got $n"
 
           # Functions added by the newest migrations must exist.
           q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace

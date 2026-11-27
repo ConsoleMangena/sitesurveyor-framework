@@ -37,11 +37,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Install web dependencies
-        run: npm ci --workspace apps/web
-
-      - name: Install desktop dependencies
-        run: npm ci --workspace apps/desktop
+      - name: Install dependencies (all workspaces, incl. the Tauri CLI)
+        run: npm ci
 
       - name: Install Linux system deps
         if: runner.os == 'Linux'
