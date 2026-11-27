@@ -1,6 +1,6 @@
 [package]
 name = "sitesurveyor-desktop"
-version = "2.0.0"
+version = "2.1.0"
 description = "SiteSurveyor desktop shell (Tauri)"
 authors = ["SiteSurveyor"]
 edition = "2021"
@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 # Opens external links (docs, explorers, the public site) in the system browser
 # so the shell never navigates away from the app.
 tauri-plugin-opener = "2"
@@ -24,6 +24,26 @@ tauri-plugin-deep-link = "2"
 # Windows hands a protocol URL to a new process; this forwards it to the
 # window that is already running.
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+# In-app updates from signed GitHub releases.
+tauri-plugin-updater = "2"
+# Relaunch after an in-app update installs.
+tauri-plugin-process = "2"
+# Native open/save dialogs for exports (PDF reports, GeoTIFF/KMZ, CSV/JSON).
+tauri-plugin-dialog = "2"
+# Scoped filesystem access: the offline outbox and the basemap tile cache live
+# under the app cache/data dirs; exports go to the user's download/documents.
+tauri-plugin-fs = "2"
+# OS notifications (survey finished, deposit confirmed, update available).
+tauri-plugin-notification = "2"
+# JSON-file store backing the offline outbox.
+tauri-plugin-store = "2"
+# Crash/error log file for desktop-specific diagnostics.
+tauri-plugin-log = "2"
+# Serial/Bluetooth GNSS receivers for survey-grade positioning.
+tauri-plugin-serialport = "2"
+# OS keychain for Supabase session tokens (Windows Credential Manager,
+# macOS Keychain, Secret Service).
+keyring = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

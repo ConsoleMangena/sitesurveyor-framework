@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SiteSurveyor",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "tech.sitesurveyor.desktop",
   "build": {
     "beforeDevCommand": "npm --prefix ../web run dev",
@@ -18,8 +18,17 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["sitesurveyor"]
+        "schemes": [
+          "sitesurveyor"
+        ]
       }
+    },
+    "updater": {
+      "active": true,
+      "endpoints": [
+        "https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI0MDcwMjgwQkVDRjk5NkYKUldSdm1jKytnQUlIdEJwWGxsUzBmTXNKNFJ3SUZDd2hibHhBYnIvVjUzSlJuTm4wOFFuNW9NMVUK"
     }
   },
   "bundle": {

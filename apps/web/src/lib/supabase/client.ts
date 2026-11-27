@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./types.ts";
+import { createKeychainStorage } from "../desktop/keychainStorage.ts";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 /** Prefer legacy anon key; Supabase dashboard may show a publishable key instead. */
@@ -37,6 +38,10 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseKey, {
     autoRefreshToken: true,
     detectSessionInUrl: true,
     flowType: arrivingWithImplicitSession() ? "implicit" : "pkce",
+    // In the desktop shell, session tokens live in the OS keychain instead of
+    // web storage; in the browser this is undefined and supabase-js defaults
+    // to localStorage.
+    storage: createKeychainStorage(),
   },
 });
 
