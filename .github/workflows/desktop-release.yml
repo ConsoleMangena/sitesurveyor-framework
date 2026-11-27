@@ -74,7 +74,7 @@ VITE_SUPABASE_ANON_KEY=%s
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         with:
-          args: --config '{"build":{"beforeBuildCommand":""}}'
+          args: "--config {\"build\":{\"beforeBuildCommand\":\"\"}}"
           tagName: ${{ github.ref_name }}
           releaseName: "SiteSurveyor desktop ${{ github.ref_name }}"
           releaseBody: "Signed desktop installers for Windows, macOS and Linux. In-app updates are verified against the bundled public key."
