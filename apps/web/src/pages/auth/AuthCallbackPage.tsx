@@ -5,6 +5,8 @@ import AuthShell, { AuthMark } from "../../components/auth/AuthShell";
 import { Button } from "../../components/ui/button";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { getCurrentSession } from "../../lib/auth/session.ts";
+import { supabase } from "../../lib/supabase/client.ts";
+import { isDesktopShell } from "../../lib/platform.ts";
 import {
   ProvisioningError,
   ensureAccountProvisioned,
@@ -55,10 +57,17 @@ export default function AuthCallbackPage() {
         return;
       }
 
-      // Wait for the client to finish exchanging the token.
-      for (let attempt = 0; attempt < 20; attempt++) {
-        const session = await getCurrentSession();
-        if (session?.user) {
+      // Wait for the client to finish exchanging the token. On a desktop
+      // cold start the OS deep link reloads the webview, and the keychain
+      // read plus the code exchange can take far longer than a browser tab —
+      // so subscribe to auth state (fires the moment the session lands) and
+      // keep a generous deadline: 60s in the desktop shell, 15s in browsers.
+      const deadline = Date.now() + (isDesktopShell() ? 60_000 : 15_000);
+      let done = false;
+      const finishWithSession = async (session: Awaited<ReturnType<typeof getCurrentSession>>) => {
+        if (done || !session?.user) return;
+        done = true;
+        {
           try {
             setAuthLoading(true);
             await ensureAccountProvisioned(session.user);
@@ -98,13 +107,25 @@ export default function AuthCallbackPage() {
           }
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, 250));
+      };
+      const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
+        void finishWithSession(session);
+      });
+      try {
+        while (!done && Date.now() < deadline) {
+          await finishWithSession(await getCurrentSession());
+          if (!done) await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      } finally {
+        authSub.subscription.unsubscribe();
       }
 
-      setPhase("failed");
-      setMessage(
-        "We could not complete the sign-in. The link may have expired — request a new one and try again.",
-      );
+      if (!done) {
+        setPhase("failed");
+        setMessage(
+          "We could not complete the sign-in. The link may have expired — request a new one and try again.",
+        );
+      }
     })();
   }, [location.hash, location.pathname, location.search, navigate, setAuthLoading]);
 
