@@ -153,6 +153,7 @@ export type Database = {
           attempts: number
           completed_at: string
           lesson_id: string
+          points: number
           quiz_score: number
           user_id: string
         }
@@ -160,6 +161,7 @@ export type Database = {
           attempts?: number
           completed_at?: string
           lesson_id: string
+          points?: number
           quiz_score?: number
           user_id: string
         }
@@ -167,6 +169,7 @@ export type Database = {
           attempts?: number
           completed_at?: string
           lesson_id?: string
+          points?: number
           quiz_score?: number
           user_id?: string
         }

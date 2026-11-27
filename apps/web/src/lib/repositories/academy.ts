@@ -33,7 +33,7 @@ export async function fetchAcademyProgress(): Promise<AcademyProgressRow[]> {
   const userId = await requireUserId();
   const { data, error } = await supabase
     .from("academy_progress")
-    .select("lesson_id, quiz_score, attempts, completed_at")
+    .select("lesson_id, quiz_score, attempts, completed_at, points")
     .eq("user_id", userId);
   if (error) throw error;
   return (data ?? []) as AcademyProgressRow[];
@@ -51,7 +51,7 @@ export async function saveAcademyQuizResult(
   const userId = await requireUserId();
   const { data: existing, error: readError } = await supabase
     .from("academy_progress")
-    .select("lesson_id, quiz_score, attempts, completed_at")
+    .select("lesson_id, quiz_score, attempts, completed_at, points")
     .eq("user_id", userId)
     .eq("lesson_id", lessonId)
     .maybeSingle();
@@ -66,7 +66,7 @@ export async function saveAcademyQuizResult(
       })
       .eq("user_id", userId)
       .eq("lesson_id", lessonId)
-      .select("lesson_id, quiz_score, attempts, completed_at")
+      .select("lesson_id, quiz_score, attempts, completed_at, points")
       .single();
     if (error) throw error;
     return data as AcademyProgressRow;
@@ -75,7 +75,33 @@ export async function saveAcademyQuizResult(
   const { data, error } = await supabase
     .from("academy_progress")
     .insert({ user_id: userId, lesson_id: lessonId, quiz_score: score, attempts: 1 })
-    .select("lesson_id, quiz_score, attempts, completed_at")
+    .select("lesson_id, quiz_score, attempts, completed_at, points")
+    .single();
+  if (error) throw error;
+  return data as AcademyProgressRow;
+}
+
+/**
+ * Awards reading points for one finished course page. The page row is created
+ * on first finish and never re-awarded: the caller passes the page key and the
+ * row is only written when it does not exist yet, so points cannot be farmed
+ * by clicking "next" repeatedly.
+ */
+export async function savePagePoints(pageKey: string, points: number): Promise<AcademyProgressRow> {
+  const userId = await requireUserId();
+  const { data: existing, error: readError } = await supabase
+    .from("academy_progress")
+    .select("lesson_id, quiz_score, attempts, completed_at, points")
+    .eq("user_id", userId)
+    .eq("lesson_id", pageKey)
+    .maybeSingle();
+  if (readError) throw readError;
+  if (existing) return existing as AcademyProgressRow;
+
+  const { data, error } = await supabase
+    .from("academy_progress")
+    .insert({ user_id: userId, lesson_id: pageKey, quiz_score: 0, attempts: 0, points })
+    .select("lesson_id, quiz_score, attempts, completed_at, points")
     .single();
   if (error) throw error;
   return data as AcademyProgressRow;

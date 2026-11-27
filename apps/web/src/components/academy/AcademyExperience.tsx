@@ -5,15 +5,19 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  ChevronRight,
   Circle,
   Flame,
   Info,
   Loader2,
   Lock,
+  Play,
   Printer,
   RotateCcw,
   Shuffle,
+  Star,
   Trophy,
+  X,
   XCircle,
 } from "lucide-react";
 
@@ -27,8 +31,13 @@ import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
 import { cn } from "@/lib/utils.ts";
 
 import {
+  PAGE_POINTS,
   QUIZ_PASS_PERCENT,
+  coursePages,
   finalScore,
+  isPageRow,
+  pageProgressKey,
+  totalPoints,
   groupLessonsByTrack,
   isAcademyComplete,
   isPassingScore,
@@ -57,6 +66,7 @@ import {
   fetchAcademyProgress,
   issueAcademyCertificate,
   saveAcademyQuizResult,
+  savePagePoints,
   type AcademyCertificateRow,
 } from "../../lib/repositories/academy.ts";
 import { listPublishedAcademyCourses } from "../../lib/repositories/academyCourses.ts";
@@ -106,6 +116,9 @@ export default function AcademyExperience({ userName }: AcademyExperienceProps) 
   const [saving, setSaving] = useState(false);
   const [quizError, setQuizError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
+  /** Page-by-page reader: { courseId, page } — null when not reading. */
+  const [reading, setReading] = useState<{ courseId: string; page: number } | null>(null);
+  const [pageSaving, setPageSaving] = useState(false);
 
   const summary = useMemo(() => summarizeProgress(rows, courses), [rows, courses]);
   const complete = useMemo(() => isAcademyComplete(rows, courses), [rows, courses]);
@@ -115,6 +128,13 @@ export default function AcademyExperience({ userName }: AcademyExperienceProps) 
   // derivations (not useMemo) so the React Compiler can preserve the
   // memos above.
   const myLearning = signedIn ? summarizeMyLearning(courses, rows) : null;
+  // Reading points: one progress row per finished page ("<courseId>#page-<n>").
+  const points = totalPoints(rows);
+  const finishedPages = new Set(
+    rows.filter((r) => isPageRow(r.lesson_id)).map((r) => r.lesson_id),
+  );
+  const readingCourse = reading ? (courses.find((c) => c.id === reading.courseId) ?? null) : null;
+  const readingPages = readingCourse ? coursePages(readingCourse) : [];
 
   // Published courses are public — load them for visitors and signed-in
   // users alike. An empty or unreachable table simply means "no courses
@@ -205,6 +225,38 @@ export default function AcademyExperience({ userName }: AcademyExperienceProps) 
   const passedSubmodules = new Set(
     [...passedTargets].filter((key) => key.includes("#")),
   );
+
+  /**
+   * Finishes the current reader page: awards PAGE_POINTS once per page
+   * (signed-in users only) and advances to the next page. The last page
+   * hands over to the course quiz.
+   */
+  async function finishPage() {
+    if (!reading || !readingCourse || readingPages.length === 0) return;
+    const page = readingPages[reading.page];
+    if (!page) return;
+    const key = pageProgressKey(reading.courseId, reading.page);
+    const already = finishedPages.has(key);
+    const isLast = reading.page >= readingPages.length - 1;
+    if (signedIn && !already) {
+      setPageSaving(true);
+      try {
+        const saved = await savePagePoints(key, PAGE_POINTS);
+        setRows((current) => [...current.filter((r) => r.lesson_id !== saved.lesson_id), saved]);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not save your page points.");
+      } finally {
+        setPageSaving(false);
+      }
+    }
+    if (isLast) {
+      setReading(null);
+      setOpenLesson(reading.courseId);
+      if (readingCourse.quiz.length > 0) startQuiz(readingCourse);
+    } else {
+      setReading({ courseId: reading.courseId, page: reading.page + 1 });
+    }
+  }
 
   function startQuiz(lesson: AcademyLesson) {
     if (signedIn && !passedIds.has(lesson.id) && !isCourseUnlocked(lesson, passedIds)) return;
@@ -337,6 +389,10 @@ export default function AcademyExperience({ userName }: AcademyExperienceProps) 
                 <Flame className="size-3.5 text-warning" aria-hidden="true" />
                 <span className="tabular-nums">{myLearning.streak.current}-day streak</span>
               </span>
+              <span className="inline-flex items-center gap-1 text-muted-foreground" title="Points earned by finishing course pages">
+                <Star className="size-3.5 text-warning" aria-hidden="true" />
+                <span className="tabular-nums">{points} pts</span>
+              </span>
               {myLearning.nextCourse ? (
                 <Button
                   type="button"
@@ -466,6 +522,71 @@ export default function AcademyExperience({ userName }: AcademyExperienceProps) 
         </Card>
       ) : null}
 
+      {reading && readingCourse && readingPages.length > 0 ? (
+        <Card aria-labelledby="academy-reader-heading">
+          <CardHeader className="flex flex-row items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Page {reading.page + 1} of {readingPages.length} · {readingCourse.title}
+              </p>
+              <CardTitle id="academy-reader-heading" className="mt-1 text-lg">
+                {readingPages[reading.page]?.title ?? "Reading"}
+              </CardTitle>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={() => setReading(null)}
+            >
+              <X className="size-3.5" /> Exit reader
+            </Button>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4 border-t border-border pt-4">
+            <div
+              role="progressbar"
+              aria-valuenow={reading.page + 1}
+              aria-valuemin={1}
+              aria-valuemax={readingPages.length}
+              aria-label="Course reading progress"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+            >
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${((reading.page + 1) / readingPages.length) * 100}%` }}
+              />
+            </div>
+            {readingPages[reading.page]?.summary ? (
+              <p className="text-sm text-muted-foreground">{readingPages[reading.page].summary}</p>
+            ) : null}
+            <CourseBlocks blocks={readingPages[reading.page]?.blocks ?? []} />
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Star className="size-3.5 text-warning" aria-hidden="true" />
+                {signedIn
+                  ? `Finish this page to earn ${PAGE_POINTS} pts — ${points} pts so far.`
+                  : "Sign in to earn points as you finish each page."}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5"
+                disabled={pageSaving}
+                onClick={() => void finishPage()}
+              >
+                {pageSaving ? <Loader2 className="size-4 animate-spin" /> : null}
+                {reading.page >= readingPages.length - 1 ? (
+                  <>Continue to quiz <ChevronRight className="size-4" /></>
+                ) : (
+                  <>Finish page · +{PAGE_POINTS} pts <ChevronRight className="size-4" /></>
+                )}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
       {tracks.map((track) => (
           <section key={track.id} aria-labelledby={`academy-track-${track.id}`}>
             <div className="mb-2">
@@ -512,6 +633,15 @@ export default function AcademyExperience({ userName }: AcademyExperienceProps) 
                           </Badge>
                         ) : null}
                         <span className="hidden text-[11px] tabular-nums text-muted-foreground sm:inline">{lesson.minutes} min</span>
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          className="h-7 gap-1 px-2 text-xs"
+                          onClick={() => setReading({ courseId: lesson.id, page: 0 })}
+                        >
+                          <Play className="size-3.5" /> Start course
+                        </Button>
                         <Button
                           type="button"
                           variant="ghost"

@@ -182,6 +182,57 @@ export interface AcademyProgressRow {
   quiz_score: number;
   attempts: number;
   completed_at: string;
+  /** Reading points earned by finishing course pages (0 on quiz-only rows). */
+  points?: number;
+}
+
+/** Points awarded for finishing one course page in the page-by-page reader. */
+export const PAGE_POINTS = 10;
+
+/** Progress-row key for a finished reader page: "<courseId>#page-<index>". */
+export function pageProgressKey(courseId: string, pageIndex: number): string {
+  return `${courseId}#page-${pageIndex}`;
+}
+
+/** True when a progress row is a reader page (never a quiz pass). */
+export function isPageRow(lessonId: string): boolean {
+  return /#page-\d+$/.test(lessonId);
+}
+
+/** Total reading points across all of a user's progress rows. */
+export function totalPoints(rows: AcademyProgressRow[]): number {
+  return rows.reduce((sum, row) => sum + (row.points ?? 0), 0);
+}
+
+/** Pages of the page-by-page reader: the course overview, then each submodule. */
+export interface CoursePage {
+  id: string;
+  title: string;
+  summary?: string;
+  blocks: CourseBlock[];
+}
+
+export function coursePages(lesson: AcademyLesson): CoursePage[] {
+  const pages: CoursePage[] = [];
+  const overviewBlocks: CourseBlock[] = [
+    { type: "paragraph", text: lesson.summary },
+    ...(lesson.blocks ?? []),
+  ];
+  if (overviewBlocks.length > 1 || (lesson.blocks ?? []).length > 0) {
+    pages.push({ id: "overview", title: "Course overview", blocks: overviewBlocks });
+  }
+  for (const [index, submodule] of (lesson.submodules ?? []).entries()) {
+    pages.push({
+      id: submodule.id || `sm-${index}`,
+      title: submodule.title,
+      summary: submodule.summary,
+      blocks: submodule.blocks ?? [],
+    });
+  }
+  if (pages.length === 0) {
+    pages.push({ id: "overview", title: lesson.title, blocks: [{ type: "paragraph", text: lesson.summary }] });
+  }
+  return pages;
 }
 
 /** Percent of questions answered correctly, 0–100. Unanswered counts wrong. */
