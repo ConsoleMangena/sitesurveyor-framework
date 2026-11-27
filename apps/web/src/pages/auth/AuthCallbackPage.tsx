@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import type { Session } from "@supabase/supabase-js";
 import { ArrowLeft, Loader2, ShieldAlert } from "lucide-react";
 import AuthShell, { AuthMark } from "../../components/auth/AuthShell";
 import { Button } from "../../components/ui/button";
 import ErrorNotice from "../../components/errors/ErrorNotice";
-import { getCurrentSession } from "../../lib/auth/session.ts";
 import { supabase } from "../../lib/supabase/client.ts";
 import { isDesktopShell } from "../../lib/platform.ts";
 import {
   ProvisioningError,
   ensureAccountProvisioned,
 } from "../../lib/auth/provisioning.ts";
-import { formatAuthUserFacingError } from "../../lib/auth/auth-errors.ts";
+import {
+  formatAuthInitializationError,
+  formatAuthUserFacingError,
+} from "../../lib/auth/auth-errors.ts";
 import { githubEmailIsUsable } from "../../lib/auth/oauth.ts";
 import { getAuthUrlError } from "../../lib/auth/auth-url.ts";
 import { useAuthStore } from "../../lib/auth/auth-store";
@@ -66,7 +69,7 @@ export default function AuthCallbackPage() {
       // keep a generous deadline: 60s in the desktop shell, 15s in browsers.
       const deadline = Date.now() + (isDesktopShell() ? 60_000 : 15_000);
       let done = false;
-      const finishWithSession = async (session: Awaited<ReturnType<typeof getCurrentSession>>) => {
+      const finishWithSession = async (session: Session | null) => {
         if (done || !session?.user) return;
         done = true;
         {
@@ -120,35 +123,63 @@ export default function AuthCallbackPage() {
       const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
         void finishWithSession(session);
       });
+      let sessionError: unknown = null;
+      let initializationTimer: ReturnType<typeof setTimeout> | undefined;
       try {
+        const initialization = await Promise.race([
+          supabase.auth.initialize(),
+          new Promise<null>((resolve) => {
+            initializationTimer = setTimeout(
+              () => resolve(null),
+              Math.max(0, deadline - Date.now()),
+            );
+          }),
+        ]);
+        if (initializationTimer) clearTimeout(initializationTimer);
+
+        if (!done && !initialization) {
+          setPhase("failed");
+          setMessage("The sign-in is taking too long to finish. Please start again.");
+          setDetail(
+            "The secure sign-in session did not finish initializing before the deadline.",
+          );
+          return;
+        }
+        if (!done && initialization?.error) {
+          setPhase("failed");
+          setMessage(
+            "We could not restore the secure sign-in session needed to finish signing in.",
+          );
+          setDetail(formatAuthInitializationError(initialization.error));
+          return;
+        }
+
         while (!done && Date.now() < deadline) {
-          await finishWithSession(await getCurrentSession());
+          const { data, error } = await supabase.auth.getSession();
+          if (error) {
+            sessionError = error;
+            break;
+          }
+          await finishWithSession(data.session);
           if (!done) await new Promise((resolve) => setTimeout(resolve, 250));
         }
+      } catch (error) {
+        sessionError = error;
       } finally {
+        if (initializationTimer) clearTimeout(initializationTimer);
         authSub.subscription.unsubscribe();
       }
 
       if (!done) {
         setPhase("failed");
         setMessage(
-          "We could not complete the sign-in. The link may have expired — request a new one and try again.",
+          "The provider returned to SiteSurveyor, but a sign-in session was not created. Please start again.",
         );
-        // The client's init already tried the URL exchange; surface its real
-        // error (e.g. a missing PKCE verifier) instead of only the timeout text.
-        try {
-          const init = await supabase.auth.initialize();
-          const initError = init && "error" in init ? init.error : null;
-          if (initError) {
-            setDetail(
-              initError.name === "AuthPKCECodeVerifierMissingError"
-                ? "The sign-in was started in a different app session, so this link cannot be completed here. Start the sign-in again from this app."
-                : initError.message,
-            );
-          }
-        } catch {
-          // best-effort diagnostics only
-        }
+        setDetail(
+          sessionError
+            ? formatAuthInitializationError(sessionError)
+            : "Supabase initialized without a session before the sign-in deadline.",
+        );
       }
     })();
   }, [location.hash, location.pathname, location.search, location.state, navigate, setAuthLoading]);

@@ -1,9 +1,10 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AuthCallbackPage from "./AuthCallbackPage.tsx";
+import { supabase } from "../../lib/supabase/client.ts";
 
-const { mockGetCurrentSession, mockEnsureAccountProvisioned, ProvisioningError } =
+const { mockGetSession, mockEnsureAccountProvisioned, ProvisioningError } =
   vi.hoisted(() => {
     class ProvisioningError extends Error {
       readonly blocker: string;
@@ -15,15 +16,11 @@ const { mockGetCurrentSession, mockEnsureAccountProvisioned, ProvisioningError }
       }
     }
     return {
-      mockGetCurrentSession: vi.fn(),
+      mockGetSession: vi.fn(),
       mockEnsureAccountProvisioned: vi.fn(),
       ProvisioningError,
     };
   });
-
-vi.mock("../../lib/auth/session.ts", () => ({
-  getCurrentSession: (...args: unknown[]) => mockGetCurrentSession(...args),
-}));
 
 vi.mock("../../lib/auth/provisioning.ts", () => ({
   ProvisioningError,
@@ -58,8 +55,72 @@ function renderCallback(search = "") {
 describe("AuthCallbackPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetCurrentSession.mockResolvedValue({ user: githubUser() });
+    mockGetSession.mockResolvedValue({
+      data: { session: { user: githubUser() } },
+      error: null,
+    });
+    vi.spyOn(supabase.auth, "getSession").mockImplementation(
+      (...args: unknown[]) => mockGetSession(...args) as never,
+    );
+    vi.spyOn(supabase.auth, "initialize").mockResolvedValue({
+      error: null,
+    } as never);
     mockEnsureAccountProvisioned.mockResolvedValue({ created: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("shows the root cause of an initialization failure", async () => {
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+    vi.spyOn(supabase.auth, "initialize").mockResolvedValue({
+      error: {
+        name: "AuthUnknownError",
+        message: "Unexpected error during initialization",
+        originalError: new TypeError("Storage adapter failed"),
+      },
+    } as never);
+
+    renderCallback();
+
+    expect(
+      await screen.findByText("Technical detail: TypeError: Storage adapter failed"),
+    ).toBeInTheDocument();
+    expect(mockGetSession).not.toHaveBeenCalled();
+  });
+
+  it("shows a deadline error when initialization never settles", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(supabase.auth, "initialize").mockReturnValue(
+      new Promise(() => {}) as never,
+    );
+
+    renderCallback();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+
+    expect(
+      screen.getByText(
+        "Technical detail: The secure sign-in session did not finish initializing before the deadline.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockGetSession).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a session read error instead of waiting for the deadline", async () => {
+    mockGetSession.mockResolvedValue({
+      data: { session: null },
+      error: new TypeError("Keychain read failed"),
+    });
+
+    renderCallback();
+
+    expect(
+      await screen.findByText("Technical detail: TypeError: Keychain read failed"),
+    ).toBeInTheDocument();
   });
 
   it("waits for the session, provisions the account and hands over", async () => {
@@ -73,7 +134,7 @@ describe("AuthCallbackPage", () => {
     renderCallback("#error=access_denied&error_description=User+cancelled+sign-in");
 
     expect(await screen.findByText("User cancelled sign-in")).toBeInTheDocument();
-    expect(mockGetCurrentSession).not.toHaveBeenCalled();
+    expect(mockGetSession).not.toHaveBeenCalled();
     expect(mockEnsureAccountProvisioned).not.toHaveBeenCalled();
   });
 
@@ -106,8 +167,9 @@ describe("AuthCallbackPage", () => {
   });
 
   it("sends a private-email GitHub account to add an address instead of failing", async () => {
-    mockGetCurrentSession.mockResolvedValue({
-      user: githubUser({ email: undefined }),
+    mockGetSession.mockResolvedValue({
+      data: { session: { user: githubUser({ email: undefined }) } },
+      error: null,
     });
     mockEnsureAccountProvisioned.mockRejectedValue(
       new ProvisioningError("EMAIL_REQUIRED", "Add an email address."),
@@ -130,18 +192,23 @@ describe("AuthCallbackPage", () => {
   });
 
   it("changes the wording when GitHub reported an address the session lost", async () => {
-    mockGetCurrentSession.mockResolvedValue({
-      user: githubUser({
-        email: undefined,
-        identities: [
-          {
-            id: "identity-1",
-            provider: "github",
-            created_at: "2026-11-03T00:00:00Z",
-            identity_data: { email: "sam@example.com" },
-          },
-        ],
-      }),
+    mockGetSession.mockResolvedValue({
+      data: {
+        session: {
+          user: githubUser({
+            email: undefined,
+            identities: [
+              {
+                id: "identity-1",
+                provider: "github",
+                created_at: "2026-11-03T00:00:00Z",
+                identity_data: { email: "sam@example.com" },
+              },
+            ],
+          }),
+        },
+      },
+      error: null,
     });
     mockEnsureAccountProvisioned.mockRejectedValue(
       new ProvisioningError("EMAIL_REQUIRED", "Add an email address."),
