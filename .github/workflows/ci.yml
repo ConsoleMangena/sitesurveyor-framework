@@ -104,6 +104,8 @@ jobs:
             libwebkit2gtk-4.1-dev \
             libappindicator3-dev \
             librsvg2-dev \
+            libudev-dev \
+            pkg-config \
             patchelf
 
       - name: Setup Rust
@@ -273,7 +275,7 @@ jobs:
           [ "$n" -ge 2 ] || fail "academy_courses should have at least 2 policies (public read + admin write), got $n"
           # Anonymous visitors can read courses, but only published ones (RLS).
           published=$(q "select count(*) from public.academy_courses where published")
-          visible=$(q "set role anon; select count(*) from public.academy_courses; reset role;" | tail -1 | tr -d '[:space:]')
+          visible=$(q "set role anon; select count(*) from public.academy_courses" | grep -E '^[0-9]+$' | tail -1)
           [ "$visible" = "$published" ] || fail "anon must see exactly the published courses ($published), got $visible"
 
           # Market listings ship empty (no dummy data); the public read policy must exist.
