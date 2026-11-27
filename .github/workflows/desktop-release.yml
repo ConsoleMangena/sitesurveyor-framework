@@ -46,9 +46,11 @@ jobs:
       - name: Write frontend .env
         shell: bash
         run: |
-          printf 'VITE_SUPABASE_URL=%s
-VITE_SUPABASE_ANON_KEY=%s
-'             "$VITE_SUPABASE_URL" "$VITE_SUPABASE_ANON_KEY" > apps/web/.env
+          printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL" > apps/web/.env
+          printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY" >> apps/web/.env
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
       - name: Build the web frontend (tauri-action runs from the repo root)
         run: npm --prefix apps/web run build
@@ -59,14 +61,13 @@ VITE_SUPABASE_ANON_KEY=%s
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev pkg-config patchelf
 
-      # tauri-action builds the web bundle, compiles the shell, bundles the
-      # installers, signs the updater payload with the minisign key from
-      # secrets, and uploads artifacts + latest.json to the GitHub release.
+      # tauri-action compiles the shell, bundles the installers, signs the
+      # updater payload with the minisign key from secrets, and uploads
+      # artifacts + latest.json to the GitHub release. The web bundle is
+      # already built by the step above, so beforeBuildCommand is emptied.
       - name: Build & sign with tauri-action
         uses: tauri-apps/tauri-action@v0
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://test.supabase.co' }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'test-anon-key' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -74,7 +75,7 @@ VITE_SUPABASE_ANON_KEY=%s
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         with:
-          args: "--config {\"build\":{\"beforeBuildCommand\":\"\"}}"
+          args: --config '{"build":{"beforeBuildCommand":""}}'
           tagName: ${{ github.ref_name }}
           releaseName: "SiteSurveyor desktop ${{ github.ref_name }}"
           releaseBody: "Signed desktop installers for Windows, macOS and Linux. In-app updates are verified against the bundled public key."
