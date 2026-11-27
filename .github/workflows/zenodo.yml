@@ -119,7 +119,7 @@ jobs:
               -o /dev/null
           done < file_ids.txt
 
-      - name: Upload the archive
+      - name: Upload the archive and the preprint PDF
         shell: bash
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -130,6 +130,14 @@ jobs:
             --upload-file archive.tar.gz \
             "${{ steps.draft.outputs.bucket }}/sitesurveyor-framework-${TAG}.tar.gz" \
             -o upload.json
+          # The updated white paper ships with the site; deposit it too so the
+          # record carries the paper, not only the source archive.
+          test -f apps/web/public/paper/sitesurveyor-preprint.pdf
+          curl -sS --fail-with-body -X PUT \
+            -H "Authorization: Bearer $ZENODO_TOKEN" \
+            --upload-file apps/web/public/paper/sitesurveyor-preprint.pdf \
+            "${{ steps.draft.outputs.bucket }}/sitesurveyor-preprint-${TAG}.pdf" \
+            -o upload-paper.json
 
       - name: Publish the version
         shell: bash
