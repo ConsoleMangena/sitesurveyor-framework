@@ -1,3 +1,4 @@
+import { notify } from "../../lib/desktop/notifications.ts";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Loader2, ShieldCheck, Wallet } from "lucide-react";
@@ -120,6 +121,7 @@ export default function PrepaidBalanceSection({ workspaceId }: { workspaceId: st
           tone: "success",
           text: "Deposit confirmed. Your prepaid balance is ready to use.",
         });
+        void notify("Deposit confirmed", "Your SiteSurveyor prepaid balance is ready to use.");
       } else if (result.status === "failed") {
         setWalletMessage({
           tone: "error",

@@ -264,6 +264,51 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // Desktop-shell-only initialisation: deep-link routing, offline tile cache,
+    // update check, and the offline outbox. All no-ops in the browser.
+    let disposed = false;
+    void (async () => {
+      const { isTauri, loadEvent, loadFs } = await import("./lib/desktop/tauri.ts");
+      if (!isTauri() || disposed) return;
+
+      const { applyDeepLinkRouting } = await import("./lib/desktop/deepLinks.ts");
+      applyDeepLinkRouting();
+
+      const { installTileCache } = await import("./lib/desktop/tileCache.ts");
+      installTileCache();
+
+      const { checkForDesktopUpdate } = await import("./lib/desktop/updates.ts");
+      void checkForDesktopUpdate();
+
+      // Tray menu "Check for updates" reaches the webview as this event.
+      const { listen } = await loadEvent();
+      await listen("desktop://check-update", () => void checkForDesktopUpdate());
+
+      const { flushOutbox, listOutbox } = await import("./lib/offline/outbox.ts");
+      const { uploadWorkspaceAttachment } = await import("./lib/repositories/attachments.ts");
+      const fs = await loadFs();
+      const { BaseDirectory } = await (await import("./lib/desktop/tauri.ts")).loadPath();
+      const flush = async () => {
+        await flushOutbox(async (entry) => {
+          if (entry.type !== "attachment-upload") return;
+          const meta = JSON.parse(
+            await fs.readTextFile(`${entry.payloadDir}meta.json`, { baseDir: BaseDirectory.AppData }),
+          ) as { name: string; type: string } & Record<string, unknown>;
+          const bytes = await fs.readFile(`${entry.payloadDir}file.bin`, { baseDir: BaseDirectory.AppData });
+          const file = new File([bytes], meta.name, { type: meta.type });
+          const { name, type, ...rest } = meta;
+          await uploadWorkspaceAttachment(entry.workspaceId, file, rest);
+        });
+      };
+      if ((await listOutbox()).length > 0) void flush();
+      window.addEventListener("online", () => void flush());
+    })();
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
 
     void syncUser();

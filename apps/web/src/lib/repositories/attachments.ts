@@ -1,3 +1,5 @@
+import { isTauri } from "../desktop/tauri.ts";
+import { isOffline, stageOfflineUpload } from "../offline/outbox.ts";
 import { getCurrentUser } from "../auth/session.ts";
 import { supabase } from "../supabase/client.ts";
 import type { Json, Tables, TablesInsert } from "../supabase/types.ts";
@@ -187,6 +189,20 @@ export async function uploadWorkspaceAttachment(
 ): Promise<AttachmentRow> {
   const user = await getCurrentUser();
   if (!user) throw new Error("You must be signed in to upload a file.");
+
+  // Desktop shell, offline: stage the file locally and queue it — the outbox
+  // flushes it when connectivity returns.
+  if (isTauri() && isOffline()) {
+    const staged = await stageOfflineUpload(workspaceId, file, {
+      bucketName: options.bucketName ?? "workspace-private",
+      folderId: options.folderId ?? null,
+      entityTable: options.entityTable ?? null,
+      entityId: options.entityId ?? null,
+    });
+    if (staged) {
+      throw new Error("No connection — the file was queued and will upload automatically when you are back online.");
+    }
+  }
 
   const bucketName = options.bucketName ?? "workspace-private";
 

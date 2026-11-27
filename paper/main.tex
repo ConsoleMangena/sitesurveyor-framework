@@ -79,7 +79,7 @@
     screens open earth-observation imagery into ranked field targets. This paper gives
     the design, maps the cybersecurity risks of surveying practice onto the controls that
     answer them, states plainly what an anchored digest does not prove, and lists the
-    automated checks (911 TypeScript tests, 109 edge-function test cases and 53 model-contract checks, at commit 753d6f2) that hold
+    automated checks (1,097 TypeScript tests, 147 edge-function test cases and 53 model-contract checks, at commit 42c0a1e) that hold
     those claims to account. Three pieces are meant to be lifted out and reused: the
     tenant-scoped data core, the evidence-anchoring service, and the allowlisted agent
     tool surface.
@@ -126,12 +126,20 @@ contributions are:
         surface, reads its own writes back before reporting success, and requires explicit
         confirmation for destructive operations;
   \item a satellite analysis engine that transforms open earth-observation products into
-        ranked field targets and deliverables the workspace can render; and
-  \item a deployment and verification account that names the sandboxed and
+        ranked field targets and deliverables the workspace can render, and that can
+        re-survey the same area of interest to detect change, queue multiple areas in
+        one batch or on a recurring schedule, and emit an automated PDF report per run; and
+  \item a platform control plane — administrator management of users, workspaces,
+        billing, marketplace, surveys and platform settings behind a tamper-evident
+        audit log — plus promo codes that credit workspaces through the same
+        append-only ledger; and
+  \item a deployment and verification account that names the development-cluster and
         unimplemented parts instead of hiding them.
 \end{enumerate}
 
-The components are intentionally separable. Although the workspace is motivated by the
+The components are intentionally separable. Alongside the operational workspace, the
+platform ships SiteSurveyor Academy — modular, quiz-checked courses that issue signed
+certificates — so a deployment trains its own users. Although the workspace is motivated by the
 surveying domain, the data core (the multi-tenant record, anchoring service, and agent tool
 surface) does not depend on it: any practice that must maintain a private operational record
 and later prove what was produced can reuse these foundations. The paper therefore reads in
@@ -404,7 +412,7 @@ before any workspace is loaded.
 
 Commercial records close in money, so the workspace carries its own payment path
 instead of delegating it to an outside tool. Two rails exist. Fiat checkout runs
-through a gateway that is sandboxed by default; its transactions move through an
+through a production fiat gateway (PesePay), with a sandbox mode for staging; its transactions move through an
 explicit state machine, \texttt{pending} $\rightarrow$ \texttt{completed}, with
 \texttt{failed}, \texttt{cancelled} and \texttt{refunded} as terminal alternatives
 (Figure~\ref{fig:payments}), and the interface labels sandbox and pending states so
@@ -412,7 +420,8 @@ they are never presented as settled. On-chain settlement uses USDC transfers who
 signature and slot anyone can verify, exactly as for file anchors. Compute and
 storage are metered against an append-only credit ledger: every purchase and every
 metered operation is a row, so the balance shown in the header is the sum of the
-ledger, not a cached counter. Marketplace requests (hire, purchase) pass through the
+ledger, not a cached counter. Promo codes credit the same ledger under a distinct
+``bonus'' kind, redeemable once per user per code. Marketplace requests (hire, purchase) pass through the
 same \texttt{pending}--\texttt{accepted}--\texttt{declined} machine before any payment
 is taken. Reconciliation against the gateway and the chain belongs to the deployment
 checklist, not to the client.
@@ -433,14 +442,16 @@ checklist, not to the client.
   \node[st, right=7mm of comp] (usdc) {USDC submitted};
   \node[st, right=of usdc] (conf) {confirmed\\(signature + slot)};
   \draw[ar] (req) -- (pend);
-  \draw[ar] (pend) -- node[above]{\scriptsize fiat capture (sandbox by default)} (comp);
+  \draw[ar] (pend) -- node[above]{\scriptsize fiat capture (production)} (comp);
   \draw[er] (pend.south) -- (bad.north);
   \draw[ar] (comp.east) -- node[above]{\scriptsize or on-chain} (usdc);
   \draw[ar] (usdc) -- (conf);
 \end{tikzpicture}
 \caption{Payment lifecycle. Fiat and on-chain settlement share one rule: a state is
-only shown as settled when it is settled. Sandbox captures and unconfirmed transfers
-stay labelled, and failed, cancelled or refunded attempts remain visible in the ledger.}
+only shown as settled when it is settled. The live deployment captures fiat through the
+production gateway while on-chain settlement stays on the development cluster;
+unconfirmed transfers stay labelled, and failed, cancelled or refunded attempts remain
+visible in the ledger.}
 \label{fig:payments}
 \end{figure*}
 
@@ -925,7 +936,11 @@ and runs four category pipelines: groundwater potential with candidate borehole 
 mineral prospectivity with ranked targets, soil capability with erosion risk, and
 multi-hazard risk with safest buildable sites. Weights come from an analytic hierarchy
 process \citep{saaty1980} over the available indices, and deliverables are published as
-GeoTIFF, GeoJSON, CSV, KMZ and a PMTiles archive for the map workbench. Imagery is
+GeoTIFF, GeoJSON, CSV, KMZ and a PMTiles archive for the map workbench. Runs are
+repeatable: the same area of interest can be re-surveyed to produce a change-detection
+sheet, multiple areas can be queued in one batch or scheduled to recur, an area can be
+uploaded as a shapefile instead of drawn, and every completed run emits an automated PDF
+report with detected categories, confidence scores and credit cost. Imagery is
 acquired from the Digital Earth Africa open data cube \citep{dea}. This section
 describes the mineral pipeline in detail, because it is the one whose outputs a
 surveyor acts on in the field, and shows the workbench as it renders a completed run
@@ -1289,7 +1304,8 @@ map'' with ``we can prove a file'' would overstate both.
 
 Everything above is mechanism. This section is the interface, walked in the order a
 first working day would use it. The screenshots are the production web bundle rendered
-offline against a fixture transport. A seeded dummy workspace, ``Moyo Geomatics'', a
+offline against a fixture transport. The fixtures live only in the offline tour harness; the
+production database ships empty. A fixture workspace, ``Moyo Geomatics'', a
 sole-practitioner account held by ``Tendai Moyo'', supplies the projects, files, anchor
 operations, chat history, listings and billing rows; the real repositories, parsers and
 components run against them unchanged. Nothing live is contacted: no database, no
@@ -1324,7 +1340,9 @@ them sit today's schedule with start and end times, an equipment snapshot whose 
 carry calibration and deployment state, and the recent-project table. The storage meter
 on the right reads the same usage figure the database trigger enforces, so the number a
 surveyor sees and the number that refuses an upload cannot drift apart. Billings and
-invoices roll up beneath for the financial half of the practice.
+invoices roll up beneath for the financial half of the practice, and a notifications
+inbox with filters and mark-all-as-read sits alongside, so actionable alerts land where
+the day plan is read.
 
 \begin{figure}[H]
   \centering
@@ -1405,8 +1423,9 @@ photograph, the hire price per day or sale price once, specification badges, the
 card, and the Request Hire or Request Purchase action beside the cart. A deployed asset
 cannot be requested: the dialog substitutes a disabled ``Currently In Use'' state, so
 the interface never offers a hire the asset's own status forbids. Requests move through
-the same pending--accepted--paid state machine as other payments. Browsing charges
-nothing.
+the same pending--accepted--paid state machine as other payments. Listings carry
+community reactions (likes), and saved searches can alert when a new listing matches.
+Browsing charges nothing.
 
 \begin{figure}[H]
   \centering
@@ -1451,8 +1470,9 @@ of Section~\ref{sec:payments}; the capture initiates no payment.
 
 The fixtures stop at the edges of the offline transport, and those edges are worth
 naming. No wallet is connected, so nothing is signed or broadcast; the devnet
-signatures in the figures are placeholders. No fiat or stablecoin payment is initiated
-and the gateway stays in sandbox. The business-account and mobile shells are not
+signatures in the figures are placeholders. No fiat or stablecoin payment is initiated in the
+figures; on the live deployment fiat capture runs through the production gateway, while
+the on-chain figures remain devnet placeholders that do not resolve on mainnet. The business-account and mobile shells are not
 exercised here, and the product labels the mobile shell a placeholder
 (Section~\ref{sec:limits}). Basemap tiles are omitted throughout for licensing clarity.
 What the walkthrough does show is the behaviour of the real components against
@@ -1467,7 +1487,7 @@ by continuous engineering checks:
 
 \begin{itemize}
   \item TypeScript project checks and a strict lint pass over the web application;
-  \item 911 automated TypeScript tests and 109 edge-function test cases,
+  \item 1,097 automated TypeScript tests and 147 edge-function test cases,
         including the service-key gate, agent workspace scoping (with injection
         attempts that try to widen the tenant predicate), the payment state
         machine and the anchoring state machine;
@@ -1476,7 +1496,7 @@ by continuous engineering checks:
   \item deterministic evaluation scripts for the agent: tool-shape consistency,
         memory behaviour, model allowlists and round budgets, pinned by 53
         model-contract checks;
-  \item the Python engine test suite (200 tests) plus the offline evaluation
+  \item the Python engine test suite (176 test functions) plus the offline evaluation
         harness of Section~\ref{sec:eo-eval}: weight sensitivity,
         synthetic-truth screening validation and a wall-clock benchmark of
         the real engine, all run against the engine's own scorer;
@@ -1484,7 +1504,7 @@ by continuous engineering checks:
 
 \end{itemize}
 
-Web and edge-function counts above are taken at commit \texttt{753d6f2};
+Web and edge-function counts above are taken at commit \texttt{42c0a1e};
 the engine counts are taken at the current main branch. These are
 engineering checks, not a user study. No claim is made here about
 productivity, accuracy of the geospatial screening against ground truth, or usability
@@ -1508,9 +1528,11 @@ Each claim above stops somewhere. These are the stopping points:
         and read-back verification reduce the failure surface; they do not guarantee
         that every agent statement is true, which is why writes are verified and
         deletes confirmed.
-  \item \textbf{Sandbox defaults.} Committed defaults point at a development cluster
-        and a sandbox fiat gateway. Production settlement is an explicit deployment
-        decision, and the interface distinguishes pending, sandbox and settled states.
+  \item \textbf{Development-cluster defaults.} Committed defaults point the on-chain
+        rail at the Solana development cluster; the live deployment additionally runs
+        fiat capture on the production PesePay gateway. The interface distinguishes
+        pending, sandbox/devnet and settled states, so unconfirmed settlement is never
+        presented as settled.
   \item \textbf{Policy is the perimeter.} Tenant isolation rests on row-level security.
         A missing or wrong policy is a vulnerability; the deployment checklist and
         tests target this class of error but cannot prove its absence.
@@ -1528,9 +1550,9 @@ The implementation is released under the MIT licence at
 \url{https://github.com/ConsoleMangena/sitesurveyor-framework}. Releases are archived
 on Zenodo, which mints a version DOI under a stable concept DOI, and the repository
 carries citation metadata so that a release can be cited without consulting this
-paper. The manuscript describes the v2.0 release line of the code and the subsequent
-commits on \texttt{main}; every count quoted in this paper is taken at commit
-\texttt{753d6f2}. The manuscript itself is deposited on Zenodo as a preprint and carries its own
+paper. The manuscript describes the release line of the code on \texttt{main}; every count
+quoted in this paper is taken at commit
+\texttt{42c0a1e}. The manuscript itself is deposited on Zenodo as a preprint and carries its own
 DOI, linked to the software record. The repository does not ship a shared hosted
 instance: an adopter supplies their own database project, Earth-observation token and
 provider keys, and the documentation states which configuration values are public.

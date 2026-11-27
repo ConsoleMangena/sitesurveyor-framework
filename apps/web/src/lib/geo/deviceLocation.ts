@@ -1,3 +1,5 @@
+import { isTauri } from "../desktop/tauri.ts";
+import { readGnssFix } from "../desktop/gnss.ts";
 /**
  * Device location: one place that asks the browser for a GPS fix and keeps it.
  *
@@ -16,6 +18,9 @@ export interface DeviceLocation {
   accuracy: number | null;
   /** Milliseconds since the fix was taken — callers can label it "just now". */
   takenAt: number;
+  /** Where the fix came from: an external GNSS receiver in the desktop shell,
+   *  else the browser. */
+  source?: "gnss" | "browser";
 }
 
 /** A cached fix older than this is stale: shown as "from last visit" and never
@@ -140,6 +145,22 @@ export function requestDeviceLocation(
 ): Promise<DeviceLocation> {
   const { maximumAge = 0, timeout = 20_000 } = options;
   return new Promise((resolve, reject) => {
+    // Desktop shell: prefer an external GNSS receiver over Wi-Fi/IP geolocation.
+    if (isTauri()) {
+      void readGnssFix().then((fix) => {
+        if (fix) {
+          const location: DeviceLocation = {
+            lat: fix.lat,
+            lng: fix.lng,
+            accuracy: fix.accuracy,
+            takenAt: fix.takenAt,
+            source: "gnss",
+          };
+          cacheDeviceLocation(location);
+          resolve(location);
+        }
+      });
+    }
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       reject({
         status: "unavailable" as const,
@@ -158,6 +179,7 @@ export function requestDeviceLocation(
               ? Math.round(rawAccuracy)
               : null,
           takenAt: Date.now(),
+          source: "browser",
         };
         cacheDeviceLocation(location);
         resolve(location);

@@ -25,9 +25,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+use tauri::menu::{Menu, MenuItemBuilder};
+use tauri::tray::TrayIconBuilder;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 /// Window label. The capability file grants permissions to this label only.
@@ -202,6 +205,81 @@ fn watch_deep_links(app: &AppHandle) {
     }
 }
 
+/// Store a secret (e.g. a Supabase session token) in the OS keychain.
+#[tauri::command]
+fn keychain_store(key: String, value: String) -> Result<(), String> {
+    let entry = keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
+    entry.set_password(&value).map_err(|e| e.to_string())
+}
+
+/// Load a secret from the OS keychain; `Ok(None)` when absent.
+#[tauri::command]
+fn keychain_load(key: String) -> Result<Option<String>, String> {
+    let entry = keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
+    match entry.get_password() {
+        Ok(value) => Ok(Some(value)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Delete a secret from the OS keychain.
+#[tauri::command]
+fn keychain_delete(key: String) -> Result<(), String> {
+    let entry = keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
+    match entry.delete_credential() {
+        Ok(()) => Ok(()),
+        Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Show an OS notification from the frontend.
+#[tauri::command]
+fn show_notification(app: AppHandle, title: String, body: String) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
+}
+
+/// Build the system-tray icon with its menu.
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItemBuilder::with_id("open", "Open SiteSurveyor").build(app)?,
+            &MenuItemBuilder::with_id("update", "Check for updates").build(app)?,
+            &MenuItemBuilder::with_id("quit", "Quit").build(app)?,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::new().menu(&menu);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => {
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+            "update" => {
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                    let _ = window.emit("desktop://check-update", ());
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -213,6 +291,20 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::Builder::new().build())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_log::Builder::default().build())
+        .plugin(tauri_plugin_serialport::init())
+        .plugin(tauri_plugin_updater::Builder::default().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![
+            keychain_store,
+            keychain_load,
+            keychain_delete,
+            show_notification
+        ])
         .setup(|app| {
             app.manage(DeepLinkState::default());
 
@@ -257,6 +349,7 @@ pub fn run() {
             }
 
             watch_deep_links(&handle);
+            build_tray(&handle)?;
 
             Ok(())
         })

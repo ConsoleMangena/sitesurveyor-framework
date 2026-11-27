@@ -1,3 +1,4 @@
+import { canSaveNatively, saveBlobNatively } from "../desktop/saveFile.ts";
 import {
   PDFDocument,
   StandardFonts,
@@ -284,8 +285,18 @@ export function detectOptimalQuality(requestedDpr?: number): OptimalQuality {
   return { dpr: 2.0, dpi: 192, label: "192 DPI (Standard Crisp Quality)" };
 }
 
-/** Trigger browser download for a Blob */
+/** Trigger browser download for a Blob (OS save dialog in the desktop shell). */
 export function downloadBlob(blob: Blob, filename: string): void {
+  if (canSaveNatively()) {
+    void saveBlobNatively(blob, filename).then((saved) => {
+      if (!saved) browserDownloadBlob(blob, filename);
+    });
+    return;
+  }
+  browserDownloadBlob(blob, filename);
+}
+
+function browserDownloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

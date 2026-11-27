@@ -59,8 +59,10 @@ export default function GettingStartedCard({
   const steps = stepsForAccount(isBusiness);
   const progress = summarizeOnboarding(steps, stats, manual ?? []);
 
-  // Still loading, dismissed, or everything done → render nothing.
-  if (manual === null || dismissed === null || dismissed || progress.allDone) return null;
+  // Dismissed or everything done → render nothing. While the persisted state
+  // is still loading, keep the card mounted with a skeleton so it doesn't
+  // pop in and shift the dashboard layout once the fetch resolves.
+  if (dismissed === true || (manual !== null && progress.allDone)) return null;
 
   const persist = async (nextManual: string[], nextDismissed: boolean) => {
     setSaving(true);

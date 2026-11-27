@@ -36,6 +36,41 @@ npm --prefix apps/desktop run dev
 rebuilds the Rust side on change. From the repository root, `npm run dev:desktop` does the
 same thing.
 
+
+## Native capabilities
+
+Beyond the window and installers, the shell now provides (all granted in
+`src-tauri/capabilities/default.json`, all no-ops in the browser build):
+
+- **In-app updates** — `tauri-plugin-updater` checks signed GitHub releases on
+  start and from the tray menu ("Check for updates"); the public key is in
+  `tauri.conf.json`, the private key must live in the `TAURI_SIGNING_PRIVATE_KEY`
+  GitHub secret (never in the repo).
+- **OS save/open dialogs** — exports (PDF survey reports, map sheets, CSV/JSON
+  data, GeoTIFF/KMZ) go through the native save dialog instead of the browser
+  download bar.
+- **OS notifications + tray** — survey/deposit/update events surface as system
+  notifications; the tray has Open / Check for updates / Quit.
+- **OS keychain for session tokens** — in the desktop shell, Supabase auth
+  storage is backed by the OS credential manager (shell commands
+  `keychain_store` / `keychain_load` / `keychain_delete`) instead of
+  localStorage.
+- **Offline outbox** — when offline, attachment uploads are staged under the
+  app data dir and flushed automatically when connectivity returns (the
+  offline banner shows the queued count).
+- **Offline basemap tile cache** — Leaflet tiles are cached under the app
+  cache dir, so a visited area keeps its basemap offline.
+- **Serial/Bluetooth GNSS** — `tauri-plugin-serialport` reads NMEA from an
+  external receiver; "find my location" prefers the GNSS fix over Wi-Fi/IP
+  geolocation in the desktop app.
+- **Deep links** — `sitesurveyor://app/…` URLs route into the SPA
+  (`/payment/return` → billing, `/projects`, `/surveys`, …).
+- **Logging** — `tauri-plugin-log` writes a desktop log file for diagnostics.
+
+Releases are built and signed by `.github/workflows/desktop-release.yml`
+(tauri-action, minisign-signed updater payloads, `latest.json` on the GitHub
+release).
+
 ## Build installers
 
 ```bash

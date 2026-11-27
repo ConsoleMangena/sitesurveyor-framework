@@ -4,6 +4,8 @@
  * to buttons.
  */
 
+import { canSaveNatively, saveTextNatively } from "../desktop/saveFile.ts";
+
 function icsEscape(text: string): string {
   return text
     .replace(/\\/g, "\\\\")
@@ -74,7 +76,19 @@ export function mailtoLink(to: string | null | undefined, subject: string, body:
 
 /** Triggers a browser download of a text file. */
 export function downloadTextFile(filename: string, contents: string, mime = "text/plain;charset=utf-8;"): void {
-  const blob = new Blob([contents], { type: mime });
+  // In the desktop shell, offer the OS "save as" dialog instead of the
+  // browser download bar; fall back to the download when the dialog is
+  // cancelled or unavailable.
+  if (canSaveNatively()) {
+    void saveTextNatively(filename, contents, mime).then((saved) => {
+      if (!saved) browserDownload(new Blob([contents], { type: mime }), filename);
+    });
+    return;
+  }
+  browserDownload(new Blob([contents], { type: mime }), filename);
+}
+
+function browserDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

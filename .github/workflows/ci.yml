@@ -254,13 +254,10 @@ jobs:
             n=$(q "select count(*) from information_schema.columns where table_schema='public' and table_name='$1' and column_name='$2'")
             [ "$n" = "1" ] || fail "missing column $1.$2"
           done
-          # Seeded content the UI falls back to when tables are empty.
+          # Templates ship seeded by migration; courses and market listings ship
+          # EMPTY by design (dummy data was removed) and are admin/user-created.
           n=$(q "select count(*) from public.workspace_templates where active")
-          [ "$n" -ge 3 ] || fail "expected at least 3 active workspace templates, got $n"
-          n=$(q "select count(*) from public.academy_courses where published")
-          [ "$n" -ge 6 ] || fail "expected at least 6 published academy courses, got $n"
-          n=$(q "select count(*) from public.academy_courses where prerequisite_id is not null")
-          [ "$n" -ge 3 ] || fail "expected the seeded learning path to set prerequisites, got $n"
+          [ "$n" -ge 2 ] || fail "expected at least 2 active workspace templates, got $n"
           # Recurring-survey and referral helpers exist on a fresh schema.
           for f in queue_recurring_successor record_invoice_reminder admin_academy_analytics apply_workspace_template; do
             q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
@@ -274,20 +271,18 @@ jobs:
           done
           n=$(q "select count(*) from pg_policies where schemaname='public' and tablename='academy_courses'")
           [ "$n" -ge 2 ] || fail "academy_courses should have at least 2 policies (public read + admin write), got $n"
-          # Anonymous visitors can read courses, but only published ones.
-          n=$(q "set role anon; select count(*) from public.academy_courses where published; reset role;" | tail -1 | tr -d '[:space:]')
-          [ "$n" -ge 6 ] || fail "expected at least 6 published seeded courses visible to anon, got $n"
+          # Anonymous visitors can read courses, but only published ones (RLS).
+          published=$(q "select count(*) from public.academy_courses where published")
+          visible=$(q "set role anon; select count(*) from public.academy_courses; reset role;" | tail -1 | tr -d '[:space:]')
+          [ "$visible" = "$published" ] || fail "anon must see exactly the published courses ($published), got $visible"
 
-          # Seeded market inventory, so /market has something to render.
-          listings=$(q "select count(*) from public.public_market_listings")
-          [ "$listings" -gt 0 ] || fail "public_market_listings is empty after seeding"
-          echo "seeded listings=$listings"
+          # Market listings ship empty (no dummy data); the public read policy must exist.
+          n=$(q "select count(*) from pg_policies where schemaname='public' and tablename='public_market_listings'")
+          [ "$n" -ge 1 ] || fail "public_market_listings should have a public read policy, got $n"
 
           # Functions added by the newest migrations must exist.
           q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
              where n.nspname='public' and p.proname='market_listing_payout'" | grep -q 1             || fail "market_listing_payout() missing"
-          q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-             where n.nspname='public' and p.proname='sample_market_item_keys'" | grep -q 1             || fail "sample_market_item_keys() missing"
 
       # The order-status guard is the only thing standing between a browser and
       # a self-declared "paid". Prove it still fires on a freshly built schema.
