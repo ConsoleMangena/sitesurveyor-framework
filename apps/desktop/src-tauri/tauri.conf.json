@@ -4,9 +4,9 @@
   "version": "2.1.0",
   "identifier": "tech.sitesurveyor.desktop",
   "build": {
-    "beforeDevCommand": "npm --prefix ../web run dev",
+    "beforeDevCommand": "npm --prefix apps/web run dev",
     "devUrl": "http://localhost:5174",
-    "beforeBuildCommand": "npm --prefix ../web run build",
+    "beforeBuildCommand": "npm --prefix apps/web run build",
     "frontendDist": "../../web/dist"
   },
   "app": {

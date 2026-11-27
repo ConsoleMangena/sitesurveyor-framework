@@ -208,14 +208,16 @@ fn watch_deep_links(app: &AppHandle) {
 /// Store a secret (e.g. a Supabase session token) in the OS keychain.
 #[tauri::command]
 fn keychain_store(key: String, value: String) -> Result<(), String> {
-    let entry = keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
+    let entry =
+        keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
     entry.set_password(&value).map_err(|e| e.to_string())
 }
 
 /// Load a secret from the OS keychain; `Ok(None)` when absent.
 #[tauri::command]
 fn keychain_load(key: String) -> Result<Option<String>, String> {
-    let entry = keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
+    let entry =
+        keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
     match entry.get_password() {
         Ok(value) => Ok(Some(value)),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -226,7 +228,8 @@ fn keychain_load(key: String) -> Result<Option<String>, String> {
 /// Delete a secret from the OS keychain.
 #[tauri::command]
 fn keychain_delete(key: String) -> Result<(), String> {
-    let entry = keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
+    let entry =
+        keyring::Entry::new("tech.sitesurveyor.desktop", &key).map_err(|e| e.to_string())?;
     match entry.delete_credential() {
         Ok(()) => Ok(()),
         Err(keyring::Error::NoEntry) => Ok(()),
@@ -259,8 +262,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
-    tray
-        .show_menu_on_left_click(false)
+    tray.show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => {
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
