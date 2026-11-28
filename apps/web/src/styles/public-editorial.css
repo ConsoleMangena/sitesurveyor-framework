@@ -14,6 +14,9 @@
     gap: clamp(2.5rem, 6vw, 6rem);
   }
 
+  /* Text-only opening (no hero photo): the copy takes the full measure. */
+  .public-editorial-grid--text { grid-template-columns: minmax(0, 1fr); }
+
   .public-editorial-copy h1 {
     max-width: 19ch;
     margin: 0;

@@ -7,20 +7,21 @@ interface PublicHeroProps {
   id: string;
   title: string;
   description: string;
-  image: SurveyPhotoKey;
+  /** Optional field photography beside the copy; omit it for a text-only opening. */
+  image?: SurveyPhotoKey;
   children?: ReactNode;
 }
 
-/** A shared editorial opening: concise orientation beside purposeful field photography. */
+/** A shared editorial opening: concise orientation, optionally beside purposeful field photography. */
 export function PublicHero({ id, title, description, image, children }: PublicHeroProps) {
   return (
     <PublicSection aria-labelledby={id} className="public-editorial-hero">
-      <div className="public-editorial-grid">
+      <div className={image ? "public-editorial-grid" : "public-editorial-grid public-editorial-grid--text"}>
         <div className="public-editorial-copy">
           <h1 id={id}>{title}</h1>
           <p>{description}</p>
         </div>
-        <SurveyPhoto image={image} className="public-editorial-photo" eager />
+        {image ? <SurveyPhoto image={image} className="public-editorial-photo" eager /> : null}
       </div>
       {children ? <div className="public-editorial-extra">{children}</div> : null}
     </PublicSection>

@@ -983,7 +983,7 @@
     width: 30px;
     height: 11px;
     border-radius: 50%;
-    background: radial-gradient(ellipse at center, var(--ring-color, #059669) 0%, transparent 70%);
+    background: radial-gradient(ellipse at center, var(--ring-color, var(--sem-success)) 0%, transparent 70%);
     opacity: 0.7;
     pointer-events: none;
     animation: transport-radar 2s infinite ease-out;
@@ -1028,8 +1028,8 @@
      Leaflet's presentation attributes) owns the colors so they follow the
      theme — class rules beat presentation attributes in the cascade. */
   .leaflet-container .market-accuracy-circle {
-    stroke: #3b82f6;
-    fill: #3b82f6;
+    stroke: var(--sem-info);
+    fill: var(--sem-info);
   }
 
   .leaflet-container .transport-accuracy-circle {

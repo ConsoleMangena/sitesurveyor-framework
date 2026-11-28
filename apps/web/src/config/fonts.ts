@@ -14,4 +14,4 @@
  * 3. Add `--font-<name>` to the `@theme inline` block in `src/index.css`.
  * 4. Add a `html.font-<name> { --font-app: var(--font-<name>) }` override there.
  */
-export const fonts = ["plex", "inter", "manrope", "system"] as const;
+export const fonts = ["manrope", "plex", "inter", "system"] as const;

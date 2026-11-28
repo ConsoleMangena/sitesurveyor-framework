@@ -547,8 +547,8 @@
   width: 26px;
   height: 26px;
   border-radius: 9999px;
-  border: 2px solid #fff;
-  color: #fff;
+  border: 2px solid var(--primary-foreground);
+  color: var(--primary-foreground);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 10px;
   font-weight: 800;
@@ -585,12 +585,6 @@
   -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.12);
   transition: all 0.15s ease;
-}
-
-.dark .sw-chip {
-  background: rgb(18 18 20 / 0.84);
-  border-color: rgb(63 63 70 / 0.6);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.4);
 }
 
 .sw-chip b {
@@ -750,12 +744,11 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 10px;
   font-weight: 700;
-  color: #fff;
+  color: var(--primary-foreground);
 }
 
-/* Score bands. The hue is the meaning, and both themes get their own values so a
-   "High" card says the same thing on paper as it does on slate. The app's default is
-   light and dark arrives as `.dark` / `[data-theme="dark"]`. */
+/* Score bands. The hue is the meaning; values come from the global semantic
+   tokens, so both themes say the same thing automatically. */
 .sw-band {
   font-size: 9.5px;
   font-weight: 700;
@@ -771,48 +764,27 @@
 }
 
 .sw-band--high {
-  color: #065f46;
-  background: rgb(16 185 129 / 0.14);
-  border-color: rgb(16 185 129 / 0.35);
+  color: var(--sw-band-high-fg);
+  background: color-mix(in oklab, var(--sem-success) 14%, transparent);
+  border-color: color-mix(in oklab, var(--sem-success) 35%, transparent);
 }
 
 .sw-band--mid {
-  color: #92400e;
-  background: rgb(245 158 11 / 0.16);
-  border-color: rgb(245 158 11 / 0.4);
+  color: var(--sw-band-mid-fg);
+  background: color-mix(in oklab, var(--sem-warning) 16%, transparent);
+  border-color: color-mix(in oklab, var(--sem-warning) 40%, transparent);
 }
 
 .sw-band--low {
-  color: #b91c1c;
-  background: rgb(239 68 68 / 0.12);
-  border-color: rgb(239 68 68 / 0.35);
+  color: var(--sw-band-low-fg);
+  background: color-mix(in oklab, var(--destructive) 12%, transparent);
+  border-color: color-mix(in oklab, var(--destructive) 35%, transparent);
 }
 
 .sw-band--none {
   color: var(--muted-foreground);
   background: var(--muted);
   border-color: var(--border);
-}
-
-.dark .sw-band--high,
-[data-theme="dark"] .sw-band--high {
-  color: #34d399;
-  background: rgb(16 185 129 / 0.15);
-  border-color: rgb(16 185 129 / 0.3);
-}
-
-.dark .sw-band--mid,
-[data-theme="dark"] .sw-band--mid {
-  color: #fbbf24;
-  background: rgb(245 158 11 / 0.15);
-  border-color: rgb(245 158 11 / 0.3);
-}
-
-.dark .sw-band--low,
-[data-theme="dark"] .sw-band--low {
-  color: #f87171;
-  background: rgb(239 68 68 / 0.15);
-  border-color: rgb(239 68 68 / 0.3);
 }
 
 .sw-legend-band {
@@ -856,7 +828,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--primary), #f59e0b);
+  background: linear-gradient(90deg, var(--brand), var(--sem-warning));
 }
 
 .sw-kv dd {
@@ -994,8 +966,8 @@
 }
 
 .sw-swatch--aoi {
-  background: color-mix(in oklab, #d14141 18%, transparent);
-  border: 1.5px dashed #d14141;
+  background: color-mix(in oklab, var(--destructive) 18%, transparent);
+  border: 1.5px dashed var(--destructive);
 }
 
 /* What the workbench thinks is happening to this workspace's queue right now. It reports
@@ -1022,19 +994,15 @@
 }
 
 .sw-pill[data-state="running"] {
-  color: #92400e;
-  border-color: rgb(245 158 11 / 0.4);
-  background: rgb(245 158 11 / 0.12);
+  color: var(--sem-warning);
+  border-color: color-mix(in oklab, var(--sem-warning) 40%, transparent);
+  background: color-mix(in oklab, var(--sem-warning) 12%, transparent);
 }
 
 .sw-pill[data-state="error"] {
   color: var(--destructive);
   border-color: color-mix(in oklab, var(--destructive) 40%, var(--border));
   background: color-mix(in oklab, var(--destructive) 10%, transparent);
-}
-
-.dark .sw-pill[data-state="running"] {
-  color: #fbbf24;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -1152,112 +1120,33 @@
 
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   ArcGIS-Pro skin for the EO console, the export dialog and the new-survey form.
-   The workbench is a desktop GIS, so its chrome keeps the Pro recipe — squared
-   corners, 1px seams, ArcGIS blue accent — but it follows the app theme now:
-   the base block below is the light workstation palette, and the .dark /
-   [data-theme="dark"] block underneath is the dark one. Everything is scoped
-   to .sw-console / .sw-export / .sw-setup: the token overrides re-theme every
-   Tailwind/shadcn surface inside, and the rules after them restyle the ribbon,
-   panels, status bar, map furniture and Leaflet controls into the Pro look.
+   Workbench chrome for the EO console, the export dialog and the new-survey
+   form. Styling is global: every standard token (colour, radius, ring, focus)
+   inherits from :root / .dark, so the app-wide design system governs these
+   surfaces exactly like every other page — light and dark included. Only the
+   Pro chrome pieces that have no shadcn token of their own are declared here,
+   and they are derived from the global tokens, never hardcoded.
    ───────────────────────────────────────────────────────────────────────────── */
 
 .sw-console,
 .sw-export,
 .sw-setup {
-  color-scheme: light;
-  --radius: 3px;
-
-  /* window + canvas */
-  --background: #f2f4f6;
-  --foreground: #21272e;
-  /* panels */
-  --card: #ffffff;
-  --card-foreground: #21272e;
-  /* raised surfaces: popovers */
-  --popover: #ffffff;
-  --popover-foreground: #21272e;
-  /* ArcGIS blue accent */
-  --primary: #007ac2;
-  --primary-foreground: #ffffff;
-  --ring: #0f8ad8;
-  --secondary: #e4e9ed;
-  --secondary-foreground: #21272e;
-  --muted: #e9edf0;
-  --muted-foreground: #5c6770;
-  --accent: #dde4e9;
-  --accent-foreground: #21272e;
-  --border: #d2d9de;
-  --input: #b9c2c9;
-  --destructive: #d64545;
-  --destructive-foreground: #ffffff;
-
-  /* Pro chrome pieces that have no shadcn token of their own */
-  --sw-chrome: #e7ebee;
-  --sw-ribbon: #f7f9fa;
-  --sw-panel-head: #eef1f4;
-  --sw-strong: #171b1f;
-  --sw-text-2: #414b54;
-  --sw-dim: #6b7680;
-  --sw-edge: #dfe4e8;
-  --sw-hover: #e2e7eb;
-  --sw-accent-fg: #005f9e;
-  --sw-map-canvas: #dfe3e7;
-  --sw-chip-bg: rgb(255 255 255 / 0.9);
-  --sw-chip-fg: #4b5560;
-  --sw-band-high-fg: #157347;
-  --sw-band-mid-fg: #8a6a1a;
-  --sw-band-low-fg: #c23a3a;
-  --sw-danger-fg: #c23a3a;
-
-  background: var(--background);
-  color: var(--foreground);
-}
-
-.dark .sw-console,
-.dark .sw-export,
-.dark .sw-setup,
-[data-theme="dark"] .sw-console,
-[data-theme="dark"] .sw-export,
-[data-theme="dark"] .sw-setup {
-  color-scheme: dark;
-
-  --background: #1e1e1e;
-  --foreground: #e8e8e8;
-  --card: #2b2b2b;
-  --card-foreground: #e8e8e8;
-  --popover: #333333;
-  --popover-foreground: #e8e8e8;
-  --primary: #007ac2;
-  --primary-foreground: #ffffff;
-  --ring: #0f8ad8;
-  --secondary: #3c3c3c;
-  --secondary-foreground: #e8e8e8;
-  --muted: #333333;
-  --muted-foreground: #a3a3a3;
-  --accent: #3d3d3d;
-  --accent-foreground: #ffffff;
-  --border: #484848;
-  --input: #555555;
-  --destructive: #e05252;
-  --destructive-foreground: #ffffff;
-
-  --sw-chrome: #262626;
-  --sw-ribbon: #2f2f2f;
-  --sw-panel-head: #333333;
-  --sw-strong: #f0f0f0;
-  --sw-text-2: #d4d4d4;
-  --sw-dim: #a3a3a3;
-  --sw-edge: #454545;
-  --sw-hover: #383838;
-  --sw-accent-fg: #7cc4ee;
-  --sw-map-canvas: #161616;
-  --sw-chip-bg: rgb(24 24 24 / 0.88);
-  --sw-chip-fg: #b5b5b5;
-  --sw-band-high-fg: #7ee2a0;
-  --sw-band-mid-fg: #f0c268;
-  --sw-band-low-fg: #f09a9a;
-  --sw-danger-fg: #f09a9a;
+  --sw-chrome: var(--secondary);
+  --sw-ribbon: var(--muted);
+  --sw-panel-head: var(--muted);
+  --sw-strong: var(--foreground);
+  --sw-text-2: color-mix(in oklab, var(--foreground) 76%, var(--background));
+  --sw-dim: var(--muted-foreground);
+  --sw-edge: var(--border);
+  --sw-hover: var(--accent);
+  --sw-accent-fg: var(--brand-text);
+  --sw-map-canvas: var(--muted);
+  --sw-chip-bg: color-mix(in oklab, var(--popover) 88%, transparent);
+  --sw-chip-fg: color-mix(in oklab, var(--foreground) 72%, var(--background));
+  --sw-band-high-fg: var(--sem-success);
+  --sw-band-mid-fg: var(--sem-warning);
+  --sw-band-low-fg: var(--destructive);
+  --sw-danger-fg: var(--destructive);
 
   background: var(--background);
   color: var(--foreground);

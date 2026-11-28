@@ -1,7 +1,7 @@
 /* The moving-blocks animation shown in the auth plat column.
    Selectors are scoped to .auth-blocks and keyframes prefixed ab- so the
    sheet never leaks into the rest of the app. The column background follows
-   the theme: white in light, the pen's dark in dark. */
+   the global theme tokens. */
 
 .auth-blocks {
   position: absolute;
@@ -10,12 +10,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: #ffffff;
-}
-
-.dark .auth-blocks,
-[data-theme="dark"] .auth-blocks {
-  background: #0c0019;
+  background: var(--background);
 }
 
 .auth-blocks svg {
