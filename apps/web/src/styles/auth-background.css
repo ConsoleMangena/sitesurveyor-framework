@@ -77,26 +77,6 @@
   background-position: 0 0, 0 0;
 }
 
-/* ── Contours ──────────────────────────────────────────────────
-   Long, flat topographic curves. They drift a fraction of a percent over
-   minutes; the motion is atmosphere, never a pull on attention. */
-.auth-bg-contours {
-  position: absolute;
-  inset: -6% -3%;
-  width: 106%;
-  height: 112%;
-  color: var(--auth-board-ink);
-  animation: auth-bg-drift 150s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-.auth-bg-contours path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.1;
-  opacity: 0.085;
-}
-
 /* ── Corner registration marks ─────────────────────────────── */
 .auth-bg-tick {
   position: absolute;
@@ -138,18 +118,8 @@
   );
 }
 
-@keyframes auth-bg-drift {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-1.4%, 1.1%, 0);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .auth-background,
-  .auth-bg-contours {
+  .auth-background {
     animation: none !important;
   }
 }

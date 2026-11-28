@@ -113,8 +113,8 @@
     height: 2px;
     background: linear-gradient(
       90deg,
-      var(--accent) 0 46px,
-      color-mix(in oklab, var(--accent) 14%, transparent) 46px 100%
+      var(--brand) 0 46px,
+      color-mix(in oklab, var(--brand) 14%, transparent) 46px 100%
     );
   }
 
@@ -201,11 +201,11 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    border: 1px solid color-mix(in oklab, var(--accent) 22%, transparent);
+    border: 1px solid color-mix(in oklab, var(--brand) 22%, transparent);
     border-radius: 10px;
     background: color-mix(in oklab, var(--primary) 12%, transparent);
-    color: var(--accent);
-    box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 45%, transparent);
+    color: var(--brand);
+    box-shadow: inset 0 1px 0 color-mix(in oklab, var(--primary-foreground) 45%, transparent);
   }
 
   /* Muted advisory text that sits opposite the actions. */
@@ -304,8 +304,8 @@
     width: 2px;
     background: linear-gradient(
       180deg,
-      var(--accent) 0 46px,
-      color-mix(in oklab, var(--accent) 14%, transparent) 46px 100%
+      var(--brand) 0 46px,
+      color-mix(in oklab, var(--brand) 14%, transparent) 46px 100%
     );
     pointer-events: none;
   }
@@ -321,8 +321,8 @@
     height: 2px;
     background: linear-gradient(
       90deg,
-      var(--accent) 0 46px,
-      color-mix(in oklab, var(--accent) 14%, transparent) 46px 100%
+      var(--brand) 0 46px,
+      color-mix(in oklab, var(--brand) 14%, transparent) 46px 100%
     );
   }
 

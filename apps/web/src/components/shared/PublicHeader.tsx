@@ -49,7 +49,6 @@ export function PublicHeader({ section, actions, account, showSkipLink = true }:
         <div className="public-site-header-left">
           <Link to="/" aria-label="SiteSurveyor home" className="web3-brand">
             <img src="/logo.svg" alt="" className="web3-brand-logo" aria-hidden="true" />
-            <span className="web3-brand-name">SiteSurveyor</span>
             {section ? <span className="sr-only">: {section}</span> : null}
           </Link>
           <PublicNavLinks />

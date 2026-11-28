@@ -86,9 +86,9 @@ const COLLAPSIBLE_OPTIONS: { value: Collapsible; label: string; icon: React.Elem
 
 /** Each option is drawn in its own face, so the button is the specimen. */
 const FONT_OPTIONS: { value: Font; label: string; className: string }[] = [
+  { value: "manrope", label: "Manrope", className: "font-manrope" },
   { value: "plex", label: "Plex Sans", className: "font-plex" },
   { value: "inter", label: "Inter", className: "font-inter" },
-  { value: "manrope", label: "Manrope", className: "font-manrope" },
   { value: "system", label: "System", className: "font-system" },
 ];
 

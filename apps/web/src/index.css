@@ -15,45 +15,46 @@
    Light (default) + dark (`.dark`, `[data-theme="dark"]`)
    ───────────────────────────────────────────────────────────── */
 
-/* ── shadcn-admin theme (slate) ── */
+/* ── Airbnb design-system theme (Rausch / Cereal voice) ── */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  /* Brand red is the accent: primary actions, live state, market highlights.
-     Everything structural stays the template's slate neutral. */
-  --primary: oklch(0.576 0.208 29.6);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
+  --background: #ffffff;
+  --foreground: #222222; /* DLS ink */
+  --card: #ffffff;
+  --card-foreground: #222222;
+  --popover: #ffffff;
+  --popover-foreground: #222222;
+  /* Rausch is the accent: primary actions, live state, market highlights.
+     Everything structural stays white / foggy neutral. */
+  --primary: #ff385c; /* Rausch */
+  --primary-foreground: #ffffff;
+  --primary-hover: #e31c5f; /* pressed/hover Rausch */
+  --secondary: #f7f7f7;
+  --secondary-foreground: #222222;
+  --muted: #f7f7f7;
+  --muted-foreground: #767676; /* Foggy */
+  --accent: #f7f7f7;
+  --accent-foreground: #222222;
   /* Darker and browner than the brand red, so "delete" never reads as "save". */
   --destructive: oklch(0.45 0.19 20);
   --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.576 0.208 29.6);
+  --border: #ebebeb; /* hairline */
+  --input: #dddddd;
+  --ring: #ff385c;
   --brand: var(--primary);
   --brand-foreground: var(--primary-foreground);
-  --brand-hover: oklch(0.512 0.19 29.6);
-  --brand-text: oklch(0.512 0.19 29.6);
-  --brand-muted: oklch(0.576 0.208 29.6 / 0.12);
-  --brand-border: oklch(0.576 0.208 29.6 / 0.32);
+  --brand-hover: #e31c5f;
+  --brand-text: #d70466; /* dark Rausch — 4.5:1+ as text on white */
+  --brand-muted: rgb(255 56 92 / 0.12);
+  --brand-border: rgb(255 56 92 / 0.32);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --chart-1: oklch(0.576 0.208 29.6);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.55 0.22 295);
+  --chart-1: #ff385c; /* Rausch */
+  --chart-2: #00a699; /* Babu */
+  --chart-3: #fc642d; /* Arches */
+  --chart-4: #ffb400; /* Sunshine */
+  --chart-5: #767676; /* Foggy */
   --sidebar: var(--background);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
@@ -73,9 +74,9 @@
   --muted-foreground: var(--muted-foreground);
   --code-bg: var(--surface-muted);
 
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
-  --shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.04);
-  --shadow-hover: 0 8px 24px rgb(0 0 0 / 0.1);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+  --shadow-hover: 0 6px 16px rgb(0 0 0 / 0.12);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--brand) 55%, transparent);
 
   /* Motion curve. dialog.css is the only consumer left, but an undefined
@@ -107,7 +108,7 @@
   --sem-accent-purple: oklch(0.45 0.2 300);
   --accent-purple: var(--sem-accent-purple);
 
-  --radius: 0.625rem;
+  --radius: 0.75rem; /* soft 12px corners; pills are for small controls */
   --panel-pad: 16px;
   --panel-pad-lg: 20px;
   --control-target-min: 24px;
@@ -115,7 +116,9 @@
   --table-head-bg: var(--surface-muted);
   --table-row-hover-bg: var(--surface-muted);
 
-  --font-app: var(--font-plex);
+  /* Manrope is the default face: the closest open proxy for Airbnb Cereal's
+     round geometric voice. Plex/Inter/system stay in the appearance drawer. */
+  --font-app: var(--font-manrope);
   --sans: var(--font-app);
   --heading: var(--font-app);
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
@@ -149,33 +152,34 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.14 0.04 259.21);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.576 0.208 29.6);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
+  --background: #1a1a1a;
+  --foreground: #f7f7f7;
+  --card: #222222;
+  --card-foreground: #f7f7f7;
+  --popover: #2a2a2a;
+  --popover-foreground: #f7f7f7;
+  --primary: #ff385c; /* Rausch pops on dark as-is */
+  --primary-foreground: #ffffff;
+  --primary-hover: #ff5a5f;
+  --secondary: #262626;
+  --secondary-foreground: #f7f7f7;
+  --muted: #262626;
+  --muted-foreground: #b0b0b0;
+  --accent: #2e2e2e;
+  --accent-foreground: #f7f7f7;
   /* Light destructive on a dark ground needs dark text, not white. */
   --destructive: oklch(0.7 0.19 22);
   --destructive-foreground: oklch(0.145 0.03 22);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.68 0.17 29.6);
-  --brand-hover: oklch(0.62 0.19 29.6);
-  --brand-text: oklch(0.72 0.15 29.6);
-  --chart-1: oklch(0.7 0.17 29.6);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.7 0.14 250);
+  --border: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 16%);
+  --ring: #ff385c;
+  --brand-hover: #ff5a5f;
+  --brand-text: #ff8da1; /* light Rausch — readable as text on dark */
+  --chart-1: #ff5a5f;
+  --chart-2: #00a699;
+  --chart-3: #fc642d;
+  --chart-4: #ffb400;
+  --chart-5: #b0b0b0;
   --sidebar: var(--background);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
@@ -291,7 +295,7 @@ body {
 @media (pointer: coarse), (max-width: 767px) {
   :where(button, [role="button"], input, select, textarea, .auth-escape,
     .public-site-tool, .public-site-nav-link, .public-sign-in-link,
-    .public-nav-more-link, .public-nav-more-toggle, .public-header-cta, .public-home-primary,
+    .public-header-cta, .public-home-primary,
     .public-home-secondary, .public-feature a, .public-site-footer-group a,
     .market-assistant-launcher, a.inline-flex,
     label:has(input[type="checkbox"], input[type="radio"])) {
@@ -346,13 +350,13 @@ body {
 
 @keyframes ui-pulse-dot {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 42%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 42%, transparent);
   }
   70% {
-    box-shadow: 0 0 0 6px color-mix(in oklab, var(--accent) 0%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--brand) 0%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 0%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 0%, transparent);
   }
 }
 
@@ -480,7 +484,7 @@ textarea {
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--accent) 24%, transparent);
+  background: color-mix(in oklab, var(--brand) 24%, transparent);
   color: var(--text-h);
 }
 

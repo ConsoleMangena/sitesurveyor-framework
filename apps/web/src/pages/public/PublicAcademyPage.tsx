@@ -28,7 +28,6 @@ export default function PublicAcademyPage() {
         id="academy-heading"
         title="SiteSurveyor Academy"
         description="Free, hands-on training that empowers you to master SiteSurveyor's modern tools. A quiz in every module, and a verifiable certificate when you finish the curriculum."
-        image="receiver"
       />
       <PublicSection>
         <AcademyExperience userName={user ? user.name : null} />

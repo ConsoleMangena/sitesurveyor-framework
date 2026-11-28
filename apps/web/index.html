@@ -43,8 +43,8 @@
           // Same treatment for the UI typeface: the choice lives in a `font`
           // cookie and the class must exist before the first paint, or a saved
           // choice flashes the default. Unknown values fall back to the default
-          // (IBM Plex Sans, the app face that pairs with the Plex Mono plates).
-          var font = "plex";
+          // (Manrope, the open stand-in for the Airbnb Cereal voice).
+          var font = "manrope";
           try {
             var match = document.cookie.match(/(?:^|; )font=([^;]*)/);
             var saved = match ? decodeURIComponent(match[1]) : "";

@@ -6,10 +6,10 @@
 */
 
 @theme inline {
-  /* IBM Plex Sans is the app face: it pairs with the IBM Plex Mono plate
-     lettering (--mono-plate) so the UI and the drafting annotations speak one
-     technical-documentation voice, and its engineering heritage fits a
-     surveying OS. Inter/Manrope stay available in the appearance drawer. */
+  /* Manrope is the default app face: the closest open proxy for Airbnb
+     Cereal's round geometric voice (Airbnb Cereal itself is proprietary).
+     Plex Sans stays available in the appearance drawer — it pairs with the
+     IBM Plex Mono plate lettering (--mono-plate) for the drafting voice. */
   --font-plex: 'IBM Plex Sans', 'Inter', 'sans-serif';
   --font-inter: 'Inter', 'sans-serif';
   --font-manrope: 'Manrope', 'sans-serif';
