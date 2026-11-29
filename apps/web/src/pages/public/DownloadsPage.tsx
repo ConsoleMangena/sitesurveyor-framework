@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Apple, Download, HardDriveDownload, Monitor, Terminal } from "lucide-react";
+import { Apple, Download, Monitor, Terminal } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PublicPage } from "../../components/shared/PublicPage.tsx";
 import { PublicHero } from "../../components/shared/PublicHero.tsx";
 import { usePublicMeta } from "../../hooks/usePublicMeta.ts";
 import {
+  RELEASES_ALL_URL,
   RELEASES_PAGE_URL,
-  useLatestRelease,
+  useReleases,
   type ReleaseAsset,
+  type ReleaseInfo,
 } from "../../hooks/useLatestRelease.ts";
 import { breadcrumbJsonLd } from "../../lib/seo/meta.ts";
 import { useAuthStore } from "../../lib/auth/auth-store.ts";
@@ -32,10 +34,35 @@ function findAsset(assets: ReleaseAsset[], suffix: string): ReleaseAsset | undef
   return assets.find((asset) => asset.name.toLowerCase().endsWith(suffix));
 }
 
-/** Honest per-platform copy: only Windows ships an installer today. */
+/** Desktop installers only: signatures, checksums and the web bundle stay on the release page. */
+function isDesktopAsset(name: string): boolean {
+  return /\.(exe|msi|dmg|deb|appimage|rpm|app\.tar\.gz)$/i.test(name);
+}
+
+function platformOf(name: string): "Windows" | "macOS" | "Linux" {
+  const n = name.toLowerCase();
+  if (n.endsWith(".exe") || n.endsWith(".msi")) return "Windows";
+  if (n.endsWith(".dmg") || n.endsWith(".app.tar.gz")) return "macOS";
+  return "Linux";
+}
+
+/** `SiteSurveyor_2.1.2_aarch64.dmg` → `ARM64 DMG`. */
+function assetLabel(name: string): string {
+  const n = name.toLowerCase();
+  const arch = n.includes("aarch64") || n.includes("arm64") ? "ARM64" : "x64";
+  if (n.endsWith("-setup.exe")) return `${arch} installer (.exe)`;
+  if (n.endsWith(".msi")) return `${arch} MSI`;
+  if (n.endsWith(".dmg")) return `${arch} DMG`;
+  if (n.endsWith(".appimage")) return `${arch} AppImage`;
+  if (n.endsWith(".deb")) return `${arch} DEB`;
+  if (n.endsWith(".rpm")) return `${arch} RPM`;
+  if (n.endsWith(".app.tar.gz")) return `${arch} app bundle`;
+  return name;
+}
+
 const PLATFORMS: Array<{
   icon: LucideIcon;
-  name: string;
+  name: "Windows" | "macOS" | "Linux";
   requires: string;
 }> = [
   {
@@ -46,14 +73,29 @@ const PLATFORMS: Array<{
   {
     icon: Apple,
     name: "macOS",
-    requires: "No packaged installer yet. Run the same shell from source until one ships.",
+    requires: "Signed DMG and app bundle, Intel and Apple silicon.",
   },
   {
     icon: Terminal,
     name: "Linux",
-    requires: "No packaged installer yet. Run the same shell from source until one ships.",
+    requires: "DEB, AppImage and RPM packages for 64-bit and ARM64.",
   },
 ];
+
+/** Compact installer link — never a full-width button. */
+function AssetLink({ asset }: { asset: ReleaseAsset }) {
+  return (
+    <a
+      href={asset.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="web3-mono inline-flex items-center gap-1.5 text-xs text-foreground underline underline-offset-4 hover:no-underline"
+    >
+      {assetLabel(asset.name)}
+      <span className="text-muted-foreground">· {formatSize(asset.size)}</span>
+    </a>
+  );
+}
 
 function DownloadButton({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -61,11 +103,27 @@ function DownloadButton({ href, children }: { href: string; children: ReactNode 
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="web3-btn web3-btn-primary inline-flex items-center gap-2 px-4 text-sm"
+      className="web3-btn web3-btn-primary inline-flex h-8 items-center gap-2 px-3 text-xs"
     >
-      <Download className="size-4" aria-hidden="true" />
+      <Download className="size-3.5" aria-hidden="true" />
       {children}
     </a>
+  );
+}
+
+function ReleaseAssets({ release, platform }: { release: ReleaseInfo; platform: "Windows" | "macOS" | "Linux" }) {
+  const assets = release.assets.filter(
+    (asset) => isDesktopAsset(asset.name) && platformOf(asset.name) === platform,
+  );
+  if (assets.length === 0) return null;
+  return (
+    <ul className="mt-3 flex flex-col items-start gap-1.5">
+      {assets.map((asset) => (
+        <li key={asset.name}>
+          <AssetLink asset={asset} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -78,9 +136,10 @@ export default function DownloadsPage() {
       ]),
   });
   const user = useAuthStore((state) => state.user);
-  const latest = useLatestRelease();
+  const all = useReleases();
 
-  const release = latest.state === "ready" ? latest.release : null;
+  const releases = all.state === "ready" ? all.releases : [];
+  const release = releases[0] ?? null;
   const setup = release ? findAsset(release.assets, "-setup.exe") : undefined;
   const msi = release ? findAsset(release.assets, ".msi") : undefined;
 
@@ -101,51 +160,32 @@ export default function DownloadsPage() {
                 </div>
                 <div className="web3-panel-body">
                   <p className="web3-tile-note leading-relaxed">{requires}</p>
-                  {name === "Windows" ? (
-                    <div className="mt-3 flex flex-col items-start gap-2">
-                      {setup && msi ? (
-                        <>
-                          <DownloadButton href={setup.url}>
-                            Download installer (.exe) · {formatSize(setup.size)}
-                          </DownloadButton>
-                          <a
-                            href={msi.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="web3-mono text-xs text-foreground underline underline-offset-4 hover:no-underline"
-                          >
-                            MSI for managed fleets ({formatSize(msi.size)})
-                          </a>
-                        </>
-                      ) : latest.state === "loading" ? (
-                        <button
-                          type="button"
-                          disabled
-                          className="web3-btn web3-btn-primary inline-flex items-center gap-2 px-4 text-sm"
-                        >
-                          <HardDriveDownload className="size-4" aria-hidden="true" />
-                          Checking the latest release…
-                        </button>
-                      ) : (
-                        <DownloadButton href={RELEASES_PAGE_URL}>
-                          Download from the releases page
+                  {release ? (
+                    name === "Windows" && setup ? (
+                      <div className="mt-3 flex flex-col items-start gap-2">
+                        <DownloadButton href={setup.url}>
+                          Download installer · {formatSize(setup.size)}
                         </DownloadButton>
-                      )}
-                    </div>
-                  ) : (
+                        {msi ? <AssetLink asset={msi} /> : null}
+                      </div>
+                    ) : (
+                      <ReleaseAssets release={release} platform={name} />
+                    )
+                  ) : all.state === "loading" ? (
+                    <p className="web3-tile-note mt-3">Checking the latest release…</p>
+                  ) : null}
+                  {!release || (name !== "Windows" && !release.assets.some((a) => isDesktopAsset(a.name) && platformOf(a.name) === name)) ? (
                     <a
                       href="#build-heading"
                       className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-primary underline underline-offset-4 hover:no-underline"
                     >
                       Build it from source
                     </a>
-                  )}
+                  ) : null}
                 </div>
                 <div className="web3-panel-foot">
                   <span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                    {name === "Windows"
-                      ? "Signed installers from GitHub Releases"
-                      : "Same account as the web app"}
+                    Signed installers from GitHub Releases
                   </span>
                 </div>
               </li>
@@ -155,32 +195,102 @@ export default function DownloadsPage() {
             <span className="web3-status-inline">
               <span className="web3-live-dot" aria-hidden="true" />
               {release
-                ? `Latest release ${release.tag} · ${formatDate(release.publishedAt)} · every installer and the web bundle on the releases page`
-                : latest.state === "loading"
+                ? `Latest release ${release.tag} · ${formatDate(release.publishedAt)}`
+                : all.state === "loading"
                   ? "Checking the latest release…"
                   : "Installers live on the GitHub releases page"}
             </span>
-            {release ? (
-              <a
-                href={release.pageUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-4 hover:no-underline"
-              >
-                View the release
-              </a>
-            ) : (
-              <a
-                href={RELEASES_PAGE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline underline-offset-4 hover:no-underline"
-              >
-                View all releases
-              </a>
-            )}
+            <a
+              href={release ? release.pageUrl : RELEASES_PAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:no-underline"
+            >
+              Latest release
+            </a>
+            <a
+              href={RELEASES_ALL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:no-underline"
+            >
+              All releases
+            </a>
           </p>
         </PublicHero>
+
+        {/* ── All versions ──────────────────────────────────────────── */}
+        <section
+          aria-labelledby="versions-heading"
+          className="mx-auto w-full max-w-5xl px-4 pb-12 sm:px-6"
+        >
+          <h2 id="versions-heading" className="market-section-title text-balance text-foreground">
+            All desktop versions
+          </h2>
+          <p className="mt-3 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
+            Every published release with its signed installers. Sizes are the asset
+            sizes; signatures and checksums sit next to each file on its release page.
+          </p>
+          {all.state === "loading" ? (
+            <p className="mt-6 text-sm text-muted-foreground">Loading releases…</p>
+          ) : all.state === "unavailable" ? (
+            <p className="mt-6 text-sm text-muted-foreground">
+              Releases could not be loaded right now —{" "}
+              <a href={RELEASES_ALL_URL} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4 hover:no-underline">
+                browse them on GitHub
+              </a>
+              .
+            </p>
+          ) : (
+            <div className="mt-6 grid gap-4">
+              {releases.map((rel) => {
+                const assets = rel.assets.filter((asset) => isDesktopAsset(asset.name));
+                return (
+                  <article key={rel.tag} className="web3-panel p-4 sm:p-5">
+                    <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <h3 className="web3-mono text-sm font-semibold text-foreground">{rel.tag}</h3>
+                      <span className="text-xs text-muted-foreground">
+                        {formatDate(rel.publishedAt)} ·{" "}
+                        <a
+                          href={rel.pageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline underline-offset-4 hover:no-underline"
+                        >
+                          release page
+                        </a>
+                      </span>
+                    </header>
+                    {assets.length > 0 ? (
+                      <div className="mt-4 grid gap-x-6 gap-y-4 sm:grid-cols-3">
+                        {(["Windows", "macOS", "Linux"] as const).map((platform) => {
+                          const list = assets.filter((asset) => platformOf(asset.name) === platform);
+                          if (list.length === 0) return null;
+                          return (
+                            <div key={platform}>
+                              <p className="text-xs font-semibold text-foreground">{platform}</p>
+                              <ul className="mt-1.5 flex flex-col items-start gap-1">
+                                {list.map((asset) => (
+                                  <li key={asset.name}>
+                                    <AssetLink asset={asset} />
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        No desktop installers attached to this release.
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* ── Build from source ─────────────────────────────────────── */}
         <section
@@ -191,8 +301,7 @@ export default function DownloadsPage() {
             Build it yourself
           </h2>
           <p className="mt-3 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
-            Two commands from the repository root produce installers for the machine you are on,
-            including the macOS and Linux bundles that are not packaged for download yet.
+            Two commands from the repository root produce installers for the machine you are on.
             Prerequisites and the full platform matrix are in{" "}
             <span className="web3-mono text-foreground">apps/desktop/README.md</span>.
           </p>
@@ -207,10 +316,10 @@ npm --prefix apps/desktop install && npm --prefix apps/desktop run build`}</code
           </p>
 
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link to={user ? "/workspace" : "/signup"} className="web3-btn web3-btn-primary px-5">
+            <Link to={user ? "/workspace" : "/signup"} className="web3-btn web3-btn-primary h-9 px-4 text-sm">
               {user ? "Open your workspace" : "Create an account"}
             </Link>
-            <Link to="/market" className="web3-btn px-5">
+            <Link to="/market" className="web3-btn h-9 px-4 text-sm">
               Use it on the web
             </Link>
           </div>
