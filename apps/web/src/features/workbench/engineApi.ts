@@ -54,6 +54,11 @@ export async function connectEngine(onLog: (line: string) => void): Promise<Engi
     void (async () => {
       const { listen } = await loadEvent();
 
+      // The ready event fires once, the moment the child binds — which can
+      // happen while this window is still booting, before any listener
+      // exists. Listening alone would miss it forever, so after attaching
+      // the listeners the shell is polled once more: a port that arrived
+      // in the gap is caught by the poll instead of being lost.
       const unbindReady = await listen<{ port: number }>("engine://ready", (event) => {
         void unbindReady();
         void unbindExited();
@@ -66,6 +71,13 @@ export async function connectEngine(onLog: (line: string) => void): Promise<Engi
         for (const line of event.payload.stderr.slice(-5)) onLog(`engine: ${line}`);
         finish(null);
       });
+
+      const afterAttach = await invokeShell<ShellEngineStatus>("engine_status");
+      if (afterAttach?.running && afterAttach.port > 0) {
+        void unbindReady();
+        void unbindExited();
+        finish(afterAttach.port);
+      }
     })().catch(() => finish(null));
 
     // The sidecar binds in well under a second when healthy; anything past
