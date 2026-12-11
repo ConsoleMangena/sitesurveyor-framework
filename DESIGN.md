@@ -101,11 +101,12 @@ keyboard-operable controls, visible focus, labelled fields, field-associated err
 survive 390 px.
 
 The seven auth surfaces (`/login`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`,
-`/auth/callback`, `/account/security`) share `AuthShell` and `apps/web/src/styles/auth-plat.css`: a
-drafting plate beside a working column, split 44/56 above 1024 px, one `--auth-measure` for the
-working column, and a full-bleed column on phones. Each page owns only its form state, validation and
-copy, which is why the screens stay identical. The plate is decorative (`aria-hidden`) and states
-that its digests are a specimen.
+`/auth/callback`, `/account/security`) share `AuthShell` and `apps/web/src/styles/auth-plat.css`: one
+calm page, not a pane — a slim top bar (market escape, theme toggle), a single centred measure
+(`--auth-measure`, 28rem; 34rem for the wider screens), a centred brand moment above the working
+column, and a footer band. The document scrolls naturally; there is no boxed sheet with its own
+scroller. Each page owns only its form state, validation and copy, which is why the screens stay
+identical. The drafting-board grid backdrop is decorative (`aria-hidden`).
 
 ## 4.1 Desktop shell
 
