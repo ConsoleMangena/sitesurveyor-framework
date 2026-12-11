@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  FlaskConical,
   Loader,
   Plus,
   Satellite,
@@ -281,8 +282,26 @@ export default function EarthObservationSetupForm({
           <div className="sw-setup__notice">
             <p className="text-sm font-semibold text-foreground">Open Earth Observation from a project</p>
             <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-              Surveys and their results stay with the project they belong to.
+              Guided surveys run in the cloud and are billed to the project they belong to — its
+              files, credits and results stay together.
             </p>
+            {isTauri() ? (
+              <div className="mt-4 flex flex-col items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => void openSandbox()}
+                >
+                  <FlaskConical className="size-3.5" />
+                  Open Sandbox
+                </Button>
+                <p className="max-w-md text-xs text-muted-foreground">
+                  Or analyse this machine locally: the Python engine workbench needs no project —
+                  fetch layers, run the surveys and read the maps yourself.
+                </p>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : (
