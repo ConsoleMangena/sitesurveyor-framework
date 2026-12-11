@@ -156,6 +156,9 @@ pub fn engine_start(app: AppHandle) -> Result<serde_json::Value, String> {
     std::thread::spawn(move || {
         let reader = BufReader::new(stdout);
         for line in reader.lines().map_while(Result::ok) {
+            // Teed to the dev log: a sidecar that never reaches READY is
+            // diagnosable from where its output stopped.
+            eprintln!("engine: {line}");
             if let Some(port_str) = line.strip_prefix(READY_PREFIX) {
                 if let Ok(port) = port_str.trim().parse::<u16>() {
                     let state = ready_handle.state::<EngineState>();
@@ -178,6 +181,7 @@ pub fn engine_start(app: AppHandle) -> Result<serde_json::Value, String> {
         std::thread::spawn(move || {
             let reader = BufReader::new(stderr);
             for line in reader.lines().map_while(Result::ok) {
+                eprintln!("engine stderr: {line}");
                 let mut tail = tail.lock().unwrap();
                 if tail.len() >= STDERR_TAIL {
                     tail.remove(0);

@@ -9,6 +9,7 @@ and `src/config` already do.
 from __future__ import annotations
 
 import csv
+import faulthandler
 import importlib
 import os
 import sys
@@ -71,6 +72,9 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         manager.start()
+        # The server is bound: retire the startup watchdog (see
+        # `__main__.py`) so a healthy sidecar is never killed by it.
+        faulthandler.cancel_dump_traceback_later()
         # Tauri waits for this line on the child's stdout; the port is the
         # one it told us to use via ENGINE_API_PORT. No line ⇒ bind failed.
         print(f"ENGINE_API_READY port={os.environ.get('ENGINE_API_PORT', '')}", flush=True)
