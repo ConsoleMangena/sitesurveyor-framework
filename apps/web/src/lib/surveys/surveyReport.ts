@@ -65,8 +65,6 @@ export interface SurveyReportModel {
     areaBand: string;
   }>;
   targets: SurveyTarget[];
-  quotedCredits: number | null;
-  creditQuote: Record<string, unknown> | null;
   provenance: { selectable: Record<string, { coverage: string; label: string }>; fixed: Record<string, string> } | null;
   deliverableKinds: string[];
   /** Field ground-truth points saved on the run, and the confusion matrix they
@@ -112,8 +110,6 @@ export function buildSurveyReportModel(detail: SurveyRunDetail): SurveyReportMod
       areaBand: c.areaBand,
     })),
     targets: [...targets].sort((a, b) => a.rank - b.rank),
-    quotedCredits: run.quotedCredits,
-    creditQuote: run.creditQuote ?? null,
     provenance: result
       ? {
           selectable: Object.fromEntries(
@@ -394,11 +390,11 @@ export function generateSurveyReportHtml(
     <tbody>${targetRows || `<tr><td colspan="6" class="muted">No targets were published for this run.</td></tr>`}</tbody>
   </table>
 
-  <h2>Cost</h2>
+  <h2>Survey sheet</h2>
   <div class="credits">
-    <div><span class="k">Credits charged</span><span class="v">${model.quotedCredits !== null ? model.quotedCredits.toLocaleString() : "—"}</span></div>
     <div><span class="k">Ground covered</span><span class="v">${model.surfaceAreaKm2 !== null ? `${Number(model.surfaceAreaKm2).toFixed(2)} km²` : "—"}</span></div>
     <div><span class="k">Deliverable files</span><span class="v">${model.deliverableKinds.length > 0 ? esc(model.deliverableKinds.join(", ")) : "—"}</span></div>
+    <div><span class="k">Charged</span><span class="v">Free</span></div>
   </div>
 
   ${confusionSection}

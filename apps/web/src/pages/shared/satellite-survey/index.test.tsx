@@ -19,9 +19,7 @@ vi.mock("../../../lib/repositories/satelliteSurveys.ts", () => ({
   retrySurveyRun: vi.fn().mockResolvedValue(undefined),
   setSurveyRunShareToken: vi.fn().mockResolvedValue(undefined),
   setSurveyRunGroundTruth: vi.fn().mockResolvedValue(undefined),
-  monthlyCreditSpend: vi.fn().mockResolvedValue(0),
   getSharedSurveyRun: vi.fn(), getSharedSurveyRunDetail: vi.fn(),
-  InsufficientCreditsError: class extends Error {},
 }));
 vi.mock("../../../lib/repositories/workspaceSettings.ts", () => ({
   getWorkspaceSettings: vi.fn().mockResolvedValue(null),
@@ -35,10 +33,9 @@ vi.mock("../../../lib/hooks/useSatelliteSurveys.ts", () => ({
 vi.mock("../../../lib/hooks/useProjects.ts", () => ({
   useProjects: () => ({ projects: [{ id: "project-a", name: "Project A" }, { id: "project-b", name: "Project B" }], loading: false, error: null, refresh: mocks.refresh }),
 }));
-vi.mock("../../../lib/hooks/useSurveyQuote.ts", () => ({
-  useSurveyQuote: () => ({ quote: null, loading: false }),
+vi.mock("../../../lib/hooks/useSurveyFootprint.ts", () => ({
+  useSurveyFootprint: () => ({ footprint: null, loading: false }),
 }));
-vi.mock("../../../lib/repositories/pesepay.ts", () => ({ getAiCreditBalance: vi.fn().mockResolvedValue(100) }));
 vi.mock("@/components/surveys/SurveyMap.tsx", () => ({ default: () => <div data-testid="map" /> }));
 vi.mock("@/components/surveys/MapExportModal.tsx", () => ({ default: () => null }));
 vi.mock("@/components/surveys/IndicatorsPanel.tsx", () => ({ default: () => null }));
@@ -62,10 +59,10 @@ function job(id: string, projectId: string | null): JobWithProject {
 function run(id: string, jobId: string, projectId: string | null, active = false): SurveyRun {
   return { id, workspaceId: "workspace", jobId, projectId, active, status: active ? "queued" : "succeeded",
     stage: null, progress: 0, latitude: -17.8, longitude: 31, halfDeg: 0.06, categories: ["water"],
-    clientName: jobId, address: null, estimatedMinutes: 4, quotedCredits: null, surfaceAreaKm2: null,
+    clientName: jobId, address: null, estimatedMinutes: 4, surfaceAreaKm2: null,
     errorMessage: null, logs: [], shareToken: null, groundTruth: [], dataSources: {},
     createdAt: "2026-11-10T00:00:00Z", completedAt: null, result: null,
-    batchId: null, recurrence: "none", creditQuote: null };
+    batchId: null, recurrence: "none" };
 }
 function RouteProbe() {
   const [params] = useSearchParams();

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  InsufficientCreditsError,
   parseSurveyResult,
   startSurvey,
   surveyTilesSource,
@@ -278,26 +277,22 @@ describe("startSurvey", () => {
 
   it("returns the row the platform queued", async () => {
     invokeMock.mockResolvedValue({
-      data: { run: runRow({ status: "queued" }), creditsCharged: 20, remainingBalance: 180 },
+      data: { run: runRow({ status: "queued" }) },
       error: null,
     } as never);
 
     const outcome = await startSurvey(input as never);
 
     expect(outcome.run.status).toBe("queued");
-    expect(outcome.creditsCharged).toBe(20);
-    expect(outcome.remainingBalance).toBe(180);
   });
 
-  it("turns a refusal into something only Billing can answer", async () => {
+  it("surfaces the platform's refusal with its own wording", async () => {
     invokeMock.mockResolvedValue({
       data: null,
-      error: { message: "Failed to fetch", context: { status: 402 } },
+      error: { message: "Failed to fetch", context: { status: 403 } },
     } as never);
 
-    await expect(startSurvey(input as never)).rejects.toBeInstanceOf(
-      InsufficientCreditsError,
-    );
+    await expect(startSurvey(input as never)).rejects.toThrow();
   });
 
   it("carries the reason the platform gave", async () => {

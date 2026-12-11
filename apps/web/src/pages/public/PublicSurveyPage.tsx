@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { Coins, MapPin, Satellite, ShieldCheck } from "lucide-react";
+import { MapPin, Satellite, ShieldCheck } from "lucide-react";
 
 import { PublicPage } from "../../components/shared/PublicPage.tsx";
 import { PublicSection } from "../../components/shared/PublicSection.tsx";
@@ -148,13 +148,6 @@ export default function PublicSurveyPage() {
                 <div className="rounded-lg border border-border p-3">
                   <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Coordinate system</span>
                   <span className="mt-0.5 block font-mono text-xs text-foreground">{run.result?.target?.crs ?? "—"}</span>
-                </div>
-                <div className="rounded-lg border border-border p-3">
-                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Credits charged</span>
-                  <span className="mt-0.5 flex items-center gap-1 font-mono text-xs tabular-nums text-foreground">
-                    <Coins className="size-3 text-primary" aria-hidden="true" />
-                    {run.quotedCredits !== null ? run.quotedCredits.toLocaleString() : "—"}
-                  </span>
                 </div>
               </section>
 

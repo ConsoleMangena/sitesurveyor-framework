@@ -129,7 +129,6 @@ export function SurveyRunsCard({
                     ? `${run.surfaceAreaKm2.toFixed(2)} km² · `
                     : ""}
                   {format(parseISO(run.createdAt), "d MMM yyyy")}
-                  {run.quotedCredits != null ? ` · ${run.quotedCredits} cr` : ""}
                 </p>
                 {active ? (
                   <div

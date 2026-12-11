@@ -37,8 +37,7 @@ import {
   windowOptions,
   yearOptions,
 } from "../../../lib/surveys/sources.ts";
-import { canAfford, areaText, type SurveyQuote } from "../../../lib/surveys/pricing.ts";
-import CreditCostPanel from "../../../components/surveys/CreditCostPanel.tsx";
+import { areaText, type SurveyFootprint } from "../../../lib/surveys/footprint.ts";
 import type { SurveyFormValues } from "./model.ts";
 
 const fieldClass =
@@ -62,14 +61,9 @@ interface TargetFormProps {
   problems: string[];
   refused: string | null;
   onSubmit: () => void;
-  /** What the platform prices this job at, from its survey type and its ground. */
-  quote: SurveyQuote | null;
-  quoteLoading: boolean;
-  /** The workspace's credit balance, or null when it has not been reported. */
-  balance: number | null;
-  /** Workspace id, so the cost panel can show the monthly credit budget. */
-  workspaceId?: string;
-  onNavigateBilling?: () => void;
+  /** The ground this job covers, measured by the platform from its extent. */
+  footprint: SurveyFootprint | null;
+  footprintLoading: boolean;
 }
 
 export default function TargetForm({
@@ -85,11 +79,8 @@ export default function TargetForm({
   problems,
   refused,
   onSubmit,
-  quote,
-  quoteLoading,
-  balance,
-  workspaceId,
-  onNavigateBilling,
+  footprint,
+  footprintLoading,
 }: TargetFormProps) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
@@ -114,9 +105,6 @@ export default function TargetForm({
   }
 
   const activeCategory = values.categories[0] ?? "water";
-
-  /** Whether the workspace can pay for the job as it is currently specified. */
-  const affordable = canAfford(quote, balance);
 
   return (
     <form
@@ -396,12 +384,12 @@ export default function TargetForm({
               ))}
             </SelectContent>
           </Select>
-          {quote ? (
+          {footprint ? (
             <p className="text-[11.5px] sm:text-[10.5px] text-muted-foreground">
               Ground covered:{" "}
-              <span className="font-medium text-foreground">{areaText(quote)}</span>
+              <span className="font-medium text-foreground">{areaText(footprint)}</span>
             </p>
-          ) : null}
+          ) : footprintLoading ? null : null}
           {latitude !== null && longitude !== null ? (
             <p className="text-[11.5px] sm:text-[10.5px] font-mono tabular-nums text-muted-foreground">
               Centre {latitude.toFixed(5)}, {longitude.toFixed(5)}
@@ -410,37 +398,18 @@ export default function TargetForm({
         </div>
       </section>
 
-      {/* ── STEP 5: Credit cost ─────────────────────────────────────────── */}
-      <CreditCostPanel
-        quote={quote}
-        loading={quoteLoading}
-        balance={balance}
-        workspaceId={workspaceId}
-        onNavigateBilling={onNavigateBilling}
-      />
+      <p className="text-[11.5px] sm:text-[10.5px] text-muted-foreground">
+        Earth Observation analysis is free — running this screening costs nothing.
+      </p>
 
       {/* ── Submit Action ────────────────────────────────────────────────── */}
       <Button
         type="submit"
         className="mt-2 h-10 sm:h-9 w-full justify-center gap-2 text-[13.5px] sm:text-[12.5px] font-semibold"
-        disabled={queueing || busy || !affordable}
-        title={
-          affordable
-            ? undefined
-            : "This workspace does not have enough credits for this survey."
-        }
+        disabled={queueing || busy}
       >
         {queueing || busy ? <Loader className="size-3.5 animate-spin shrink-0" aria-hidden="true" /> : <Sparkles className="size-3.5 shrink-0" />}
-        {busy ? (
-          "Observation in progress…"
-        ) : quote ? (
-          <>
-            <span>Run Screening</span>
-            <span>· {quote.credits} credit{quote.credits === 1 ? "" : "s"}</span>
-          </>
-        ) : (
-          <span>Run Screening</span>
-        )}
+        {busy ? "Observation in progress…" : <span>Run Screening</span>}
       </Button>
 
       {progress !== null ? (

@@ -64,7 +64,6 @@ import {
   type WorkspaceSettingsRow,
 } from "../../lib/repositories/workspaceSettings.ts";
 
-import { monthlyCreditSpend } from "../../lib/repositories/satelliteSurveys.ts";
 
 import { getMyWorkspaceMembership } from "../../lib/repositories/workspaces.ts";
 
@@ -187,7 +186,6 @@ export default function WorkspaceSettingsPage({
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [prefSaving, setPrefSaving] = useState<WorkspacePreferenceKey | null>(null);
-  const [monthlySpend, setMonthlySpend] = useState<number | null>(null);
   const [fieldSaving, setFieldSaving] = useState(false);
   const [canManage, setCanManage] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -235,14 +233,6 @@ export default function WorkspaceSettingsPage({
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
-
-  // Credits debited this calendar month, shown next to the monthly budget cap.
-  useEffect(() => {
-    if (isPlatformAdmin) return;
-    void monthlyCreditSpend(workspaceId)
-      .then(setMonthlySpend)
-      .catch(() => setMonthlySpend(null));
-  }, [workspaceId, isPlatformAdmin]);
 
   const togglePreference = async (key: WorkspacePreferenceKey, value: boolean) => {
     if (!canManage || prefSaving) return;
@@ -540,34 +530,6 @@ export default function WorkspaceSettingsPage({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="ws-credit-budget">Monthly credit budget (credits)</Label>
-              <Input
-                id="ws-credit-budget"
-                key={`cb-${settingsLoaded}-${String(readSettingsValue(settingsRow, "credit_budget") ?? "")}`}
-                type="number"
-                min={0}
-                step="1"
-                inputMode="numeric"
-                placeholder="No cap"
-                defaultValue={String(readSettingsValue(settingsRow, "credit_budget") ?? "")}
-                disabled={!settingsLoaded || !canManage || fieldSaving}
-                onBlur={(event) => {
-                  const raw = event.target.value.trim();
-                  if (String(readSettingsValue(settingsRow, "credit_budget") ?? "") === raw) return;
-                  if (raw !== "" && (!Number.isFinite(Number(raw)) || Number(raw) <= 0)) {
-                    setSettingsError("The monthly credit budget must be a positive number of credits, or empty for no cap.");
-                    return;
-                  }
-                  void changeSettingsValue("credit_budget", raw === "" ? null : Number(raw));
-                }}
-              />
-              <p className="text-xs text-muted-foreground">
-                Earth Observation surveys are refused once this month&apos;s spend plus a
-                survey&apos;s quote would pass the cap.
-                {monthlySpend !== null ? ` Spent this month: ${monthlySpend.toLocaleString()} credits.` : ""}
-              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="ws-webhook-url">Survey status webhook URL</Label>

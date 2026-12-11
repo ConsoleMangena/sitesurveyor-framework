@@ -3,7 +3,6 @@ import {
   getAdminPricingConfiguration,
   updateBillingOperationRate,
   updateBillingPackage,
-  updateSurveyCreditRate,
 } from "./adminPricing.ts";
 import { supabase } from "../supabase/client.ts";
 
@@ -16,12 +15,11 @@ describe("admin pricing repository", () => {
     rpc.mockReset();
   });
 
-  it("loads the complete configuration and converts numeric JSON values", async () => {
+  it("loads the packages and operation rates and converts numeric JSON values", async () => {
     rpc.mockResolvedValue({
       data: {
         packages: [{ id: "credits-100", amount: "5.00", credits: "100", storage_mb: null }],
         operations: [{ operation: "ai.chat", credits: "2", estimated_cost: "0.02" }],
-        surveys: [{ category: "water", base_credits: "4", per_hectare_credits: "0.00018", minimum_credits: "10", estimated_cost: "0.17" }],
       },
       error: null,
     } as never);
@@ -29,8 +27,14 @@ describe("admin pricing repository", () => {
     const config = await getAdminPricingConfiguration();
     expect(config.packages[0]).toMatchObject({ amount: 5, credits: 100 });
     expect(config.operations[0]).toMatchObject({ credits: 2, estimated_cost: 0.02 });
-    expect(config.surveys[0]).toMatchObject({ base_credits: 4, per_hectare_credits: 0.00018 });
     expect(rpc).toHaveBeenCalledWith("admin_get_pricing_configuration");
+  });
+
+  it("reads empty lists when the configuration has no rows", async () => {
+    rpc.mockResolvedValue({ data: null, error: null } as never);
+
+    const config = await getAdminPricingConfiguration();
+    expect(config).toEqual({ packages: [], operations: [] });
   });
 
   it("sends every editable package setting to its fixed RPC", async () => {
@@ -63,24 +67,15 @@ describe("admin pricing repository", () => {
     });
   });
 
-  it("updates operation and survey rates, including fractional hectare values", async () => {
+  it("sends every editable operation setting to its fixed RPC, including a fractional cost", async () => {
     rpc.mockResolvedValue({ data: {}, error: null } as never);
-    await updateBillingOperationRate("ai.chat", { credits: 3, estimated_cost: 0.04, active: true });
-    await updateSurveyCreditRate("minerals", {
-      label: "Minerals",
-      base_credits: 7,
-      per_hectare_credits: 0.00024001,
-      minimum_credits: 14,
-      estimated_cost: 0.24,
+    await updateBillingOperationRate("ai.chat", {
+      credits: 3,
+      estimated_cost: 0.035,
       active: false,
     });
-    expect(rpc).toHaveBeenNthCalledWith(1, "admin_update_billing_operation_rate", {
-      p_operation: "ai.chat", p_credits: 3, p_estimated_cost: 0.04, p_active: true,
-    });
-    expect(rpc).toHaveBeenNthCalledWith(2, "admin_update_survey_credit_rate", {
-      p_category: "minerals", p_label: "Minerals", p_base_credits: 7,
-      p_per_hectare_credits: 0.00024001, p_minimum_credits: 14,
-      p_estimated_cost: 0.24, p_active: false,
+    expect(rpc).toHaveBeenCalledWith("admin_update_billing_operation_rate", {
+      p_operation: "ai.chat", p_credits: 3, p_estimated_cost: 0.035, p_active: false,
     });
   });
 

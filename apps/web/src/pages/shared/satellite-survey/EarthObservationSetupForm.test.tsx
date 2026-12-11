@@ -5,17 +5,11 @@ import EarthObservationSetupForm from "./EarthObservationSetupForm.tsx";
 import { initialForm } from "./model.ts";
 import { buildZip, syntheticShp } from "../../../test-support/shapefileZip.ts";
 
-const quoteSurvey = vi.fn();
+const surveySurfaceAreaKm2 = vi.fn();
 const createJob = vi.fn();
 
 vi.mock("../../../lib/repositories/satelliteSurveys.ts", () => ({
-  quoteSurvey: (...args: unknown[]) => quoteSurvey(...args),
-  monthlyCreditSpend: vi.fn().mockResolvedValue(0),
-}));
-
-vi.mock("../../../lib/repositories/workspaceSettings.ts", () => ({
-  getWorkspaceSettings: vi.fn().mockResolvedValue(null),
-  readSettingsValue: () => undefined,
+  surveySurfaceAreaKm2: (...args: unknown[]) => surveySurfaceAreaKm2(...args),
 }));
 
 
@@ -23,15 +17,7 @@ vi.mock("../../../lib/repositories/jobs.ts", () => ({
   createJob: (...args: unknown[]) => createJob(...args),
 }));
 
-const priced = {
-  credits: 17,
-  surfaceAreaKm2: 668.4,
-  surfaceAreaHa: 66840,
-  halfDeg: 0.12,
-  latitude: -19.5,
-  categories: ["water" as const],
-  lines: [],
-};
+const MEASURED_KM2 = 668.4;
 
 function renderForm(props: Partial<React.ComponentProps<typeof EarthObservationSetupForm>> = {}) {
   return render(
@@ -44,9 +30,8 @@ function renderForm(props: Partial<React.ComponentProps<typeof EarthObservationS
       projectName="Project One"
       busy={false}
       queueing={false}
-      quote={null}
-      quoteLoading={false}
-      balance={500}
+      footprint={null}
+      footprintLoading={false}
       {...props}
     />,
   );
@@ -54,8 +39,8 @@ function renderForm(props: Partial<React.ComponentProps<typeof EarthObservationS
 
 describe("Earth Observation survey creation", () => {
   beforeEach(() => {
-    quoteSurvey.mockReset();
-    quoteSurvey.mockResolvedValue(priced);
+    surveySurfaceAreaKm2.mockReset();
+    surveySurfaceAreaKm2.mockResolvedValue(MEASURED_KM2);
     createJob.mockReset();
     createJob.mockResolvedValue({
       id: "survey-1",
@@ -82,10 +67,16 @@ describe("Earth Observation survey creation", () => {
     expect(screen.queryByRole("button", { name: /select job/i })).not.toBeInTheDocument();
   });
 
-  it("shows what the specification costs before the survey is created", async () => {
+  it("shows how much ground the specification covers, and that it is free", async () => {
     renderForm();
-    await waitFor(() => expect(screen.getByRole("button", { name: /create & open survey · 17 credits/i })).toBeInTheDocument());
-    expect(screen.getByText(/for 668 km² \(66,840 ha\) of ground/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText(/668 km² \(66,840 ha\)/)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/Earth Observation analysis is free/i)).toBeInTheDocument();
+    // The create button carries no price, because a survey has none.
+    expect(
+      screen.getByRole("button", { name: /^create & open survey$/i }),
+    ).toBeInTheDocument();
   });
 
   it("records the specification on the survey it creates", async () => {

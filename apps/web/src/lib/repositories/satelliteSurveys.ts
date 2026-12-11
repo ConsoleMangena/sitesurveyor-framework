@@ -1,6 +1,5 @@
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from "../supabase/client.ts";
 import type { Tables } from "../supabase/types.ts";
-import { parseQuote, type SurveyQuote } from "../surveys/pricing.ts";
 
 export type SurveyRunRow = Tables<"survey_runs">;
 export type SurveyTargetRow = Tables<"survey_targets">;
@@ -148,11 +147,6 @@ export interface SurveyRun {
   clientName: string;
   address: string | null;
   estimatedMinutes: number | null;
-  /** What the run was charged, priced from the survey it ran. Null on runs queued
-   *  before the credit pricing existed. */
-  quotedCredits: number | null;
-  /** The price breakdown the platform charged, kept on the run for reporting. */
-  creditQuote: Record<string, unknown> | null;
   /** The ground the run analysed, in square kilometres. */
   surfaceAreaKm2: number | null;
   errorMessage: string | null;
@@ -222,18 +216,6 @@ export interface StartSurveyInput {
   extraTargets?: Array<{ latitude: number; longitude: number }>;
   /** Queue priority: higher claims first, ties stay FIFO. -100..100, 0 = normal. */
   priority: number;
-}
-
-/** Raised when the workspace has run out of credits.
- *
- * Its own class because the page must not offer "try again" on it: resubmitting the same
- * survey cannot work, and the only honest next step is Billing.
- */
-export class InsufficientCreditsError extends Error {
-  constructor() {
-    super("This workspace has run out of SiteSurveyor credits. Buy more from Billing to survey again.");
-    this.name = "InsufficientCreditsError";
-  }
 }
 
 function num(value: unknown): number {
@@ -448,8 +430,6 @@ export function toSurveyRun(row: SurveyRunRow): SurveyRun {
     clientName: row.client_name,
     address: row.address,
     estimatedMinutes: row.estimated_minutes,
-    quotedCredits: row.quoted_credits === null ? null : num(row.quoted_credits),
-    creditQuote: (row.credit_quote ?? null) as Record<string, unknown> | null,
     surfaceAreaKm2: row.surface_area_km2 === null ? null : num(row.surface_area_km2),
     errorMessage: row.error_message,
     logs: Array.isArray(row.logs) ? (row.logs as string[]) : [],
@@ -541,43 +521,39 @@ export async function getSurveyRunDetail(runId: string): Promise<SurveyRunDetail
 
 export interface StartSurveyOutcome {
   run: SurveyRun;
-  creditsCharged: number;
-  remainingBalance: number | null;
-  /** The price the platform charged, broken down. The same quote the form showed. */
-  quote: SurveyQuote | null;
 }
 
-export interface SurveyQuoteRequest {
-  categories: SurveyCategory[];
+export interface SurveyFootprintRequest {
   halfDeg: number;
   latitude: number;
 }
 
 /**
- * What this job would cost, without queueing it.
+ * How much ground a survey covers, without queueing it.
  *
- * The price is computed by the platform from the survey types and the ground they
- * cover, so the number shown here is the number that will be charged -- there is no
- * second, browser-side calculation that could disagree with it. A quote that cannot be
- * read comes back as null: the form then says it cannot show a price rather than
- * inventing one.
+ * Measured by the platform with the same box the engine labels its own extents with, so
+ * the form describes the survey the worker will actually run. A measurement that cannot
+ * be read comes back as null: the form then says it cannot say how much ground is
+ * covered rather than inventing a number. Surveying is free, so there is nothing to
+ * price here.
  */
-export async function quoteSurvey(request: SurveyQuoteRequest): Promise<SurveyQuote | null> {
-  const { data, error } = await supabase.rpc("price_satellite_survey", {
-    p_categories: request.categories,
+export async function surveySurfaceAreaKm2(
+  request: SurveyFootprintRequest,
+): Promise<number | null> {
+  const { data, error } = await supabase.rpc("survey_surface_area_km2", {
     p_half_deg: request.halfDeg,
     p_latitude: request.latitude,
   });
   if (error) return null;
-  return parseQuote(data);
+  const area = Number(data);
+  return Number.isFinite(area) && area > 0 ? area : null;
 }
 
 /** Queue a survey through the platform, never against the engine.
  *
- * The call that charges is the only privileged one, so it goes through the edge function
- * and its error codes are mapped here rather than translated at every call site: a 402
- * has to arrive as something the page can only resolve in Billing, and a validation
- * failure has to arrive with every problem the form caused at once.
+ * Queueing is the privileged step, so it goes through the edge function and the refusal
+ * arrives with every problem the form caused at once. Nothing is charged: Earth
+ * Observation analysis is free.
  */
 export async function startSurvey(input: StartSurveyInput): Promise<StartSurveyOutcome> {
   const { data, error } = await supabase.functions.invoke("satellite-survey", {
@@ -607,22 +583,11 @@ export async function startSurvey(input: StartSurveyInput): Promise<StartSurveyO
     } catch {
       payload = null;
     }
-    if (response?.status === 402) throw new InsufficientCreditsError();
     throw new Error(payload?.error ?? error.message);
   }
 
-  const outcome = data as {
-    run: SurveyRunRow;
-    creditsCharged: number;
-    remainingBalance: number | null;
-    quote?: unknown;
-  };
-  return {
-    run: toSurveyRun(outcome.run),
-    creditsCharged: outcome.creditsCharged ?? 0,
-    remainingBalance: outcome.remainingBalance === null ? null : num(outcome.remainingBalance),
-    quote: parseQuote(outcome.quote ?? null),
-  };
+  const outcome = data as { run: SurveyRunRow };
+  return { run: toSurveyRun(outcome.run) };
 }
 
 /**
@@ -761,20 +726,6 @@ export async function setSurveyRunGroundTruth(runId: string, points: unknown[]):
   if (error) throw error;
 }
 
-/** Credits spent (usage debits) in the current calendar month — for the budget cap. */
-export async function monthlyCreditSpend(workspaceId: string): Promise<number> {
-  const monthStart = new Date();
-  monthStart.setUTCDate(1);
-  monthStart.setUTCHours(0, 0, 0, 0);
-  const { data, error } = await supabase
-    .from("workspace_ai_credit_transactions")
-    .select("credits_delta")
-    .eq("workspace_id", workspaceId)
-    .eq("kind", "usage")
-    .gte("created_at", monthStart.toISOString());
-  if (error) throw error;
-  return (data ?? []).reduce((sum, row) => sum + Math.abs(Number(row.credits_delta ?? 0)), 0);
-}
 
 /** Reads one run anonymously through its share token — for the public /survey/:token page. */
 export async function getSharedSurveyRun(token: string): Promise<SurveyRun | null> {

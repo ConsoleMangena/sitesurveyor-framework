@@ -18,14 +18,11 @@ import {
   getAdminPricingConfiguration,
   updateBillingOperationRate,
   updateBillingPackage,
-  updateSurveyCreditRate,
   type AdminPricingConfiguration,
   type BillingOperationRate,
   type BillingPackage,
   type OperationEditorValues,
   type PackageEditorValues,
-  type SurveyCreditRate,
-  type SurveyEditorValues,
 } from "../../lib/repositories/adminPricing";
 
 interface AdminPricingPageProps {
@@ -34,8 +31,7 @@ interface AdminPricingPageProps {
 
 type Editor =
   | { kind: "package"; row: BillingPackage }
-  | { kind: "operation"; row: BillingOperationRate }
-  | { kind: "survey"; row: SurveyCreditRate };
+  | { kind: "operation"; row: BillingOperationRate };
 
 const money = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -316,7 +312,6 @@ function OperationForm({
   const [credits, setCredits] = useState(row.credits.toString());
   const [estimatedCost, setEstimatedCost] = useState(row.estimated_cost.toString());
   const [active, setActive] = useState(row.active);
-  const isComputedSurvey = row.operation === "satellite.survey";
 
   return (
     <EditorDialog
@@ -338,97 +333,11 @@ function OperationForm({
         }
       }}
     >
-      {isComputedSurvey ? (
-        <ErrorNotice tone="info" title="Survey quotes use the formula rate card">
-          This entry enables the survey operation for the credit ledger. Its fixed credit value does
-          not override the base, hectare and minimum rates in Survey formulas.
-        </ErrorNotice>
-      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
-        <NumberField
-          id="operation-credits"
-          label={isComputedSurvey ? "Ledger registration credits" : "Credits per operation"}
-          value={credits}
-          onChange={setCredits}
-        />
+        <NumberField id="operation-credits" label="Credits per operation" value={credits} onChange={setCredits} />
         <NumberField id="operation-cost" label="Estimated cost (USD)" value={estimatedCost} onChange={setEstimatedCost} />
       </div>
       <AvailabilityField id="operation-active" checked={active} onChange={setActive} />
-    </EditorDialog>
-  );
-}
-
-function SurveyForm({
-  row,
-  saving,
-  onCancel,
-  onSave,
-}: {
-  row: SurveyCreditRate;
-  saving: boolean;
-  onCancel: () => void;
-  onSave: (
-    values: SurveyEditorValues,
-    setError: (message: string) => void,
-  ) => Promise<void>;
-}) {
-  const [values, setValues] = useState({
-    label: row.label,
-    base_credits: row.base_credits.toString(),
-    per_hectare_credits: row.per_hectare_credits.toString(),
-    minimum_credits: row.minimum_credits.toString(),
-    estimated_cost: row.estimated_cost.toString(),
-  });
-  const [active, setActive] = useState(row.active);
-  const patch = (field: keyof typeof values) => (value: string) =>
-    setValues((current) => ({ ...current, [field]: value }));
-
-  return (
-    <EditorDialog
-      open
-      title={row.label}
-      description={`${row.category} · Area-based survey formula`}
-      saving={saving}
-      onCancel={onCancel}
-      onSave={(setError) => {
-        try {
-          if (!values.label.trim()) throw new Error("Enter a survey name.");
-          return onSave({
-            label: values.label.trim(),
-            base_credits: numberFrom(values.base_credits, "Base credits", { whole: true }),
-            per_hectare_credits: numberFrom(values.per_hectare_credits, "Credits per hectare"),
-            minimum_credits: numberFrom(values.minimum_credits, "Minimum credits", { whole: true }),
-            estimated_cost: numberFrom(values.estimated_cost, "Estimated cost"),
-            active,
-          }, setError);
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : "Check the entered values.");
-          return Promise.resolve();
-        }
-      }}
-    >
-      <Field id="survey-label" label="Survey name">
-        <Input id="survey-label" value={values.label} onChange={(e) => patch("label")(e.target.value)} />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <NumberField id="survey-base" label="Base credits" value={values.base_credits} onChange={patch("base_credits")} />
-        <NumberField
-          id="survey-hectare"
-          label="Credits per hectare"
-          value={values.per_hectare_credits}
-          onChange={patch("per_hectare_credits")}
-          hint="Small fractions are allowed, up to 8 decimal places."
-        />
-        <NumberField id="survey-minimum" label="Minimum credits" value={values.minimum_credits} onChange={patch("minimum_credits")} />
-      </div>
-      <div className="rounded-lg border bg-muted/30 px-3 py-3 text-sm">
-        <span className="font-medium">Quote formula</span>
-        <p className="mt-1 text-muted-foreground">
-          max(minimum credits, ceil(base credits + credits per hectare × area))
-        </p>
-      </div>
-      <NumberField id="survey-cost" label="Estimated cost (USD)" value={values.estimated_cost} onChange={patch("estimated_cost")} />
-      <AvailabilityField id="survey-active" checked={active} onChange={setActive} />
     </EditorDialog>
   );
 }
@@ -468,7 +377,6 @@ export default function AdminPricingPage({ isPlatformAdmin }: AdminPricingPagePr
   const [config, setConfig] = useState<AdminPricingConfiguration>({
     packages: [],
     operations: [],
-    surveys: [],
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -517,7 +425,7 @@ export default function AdminPricingPage({ isPlatformAdmin }: AdminPricingPagePr
         title="Pricing"
         subtitle="Control the platform rate card used by future purchases and quotes."
         badge={<Badge variant="secondary">Platform admin</Badge>}
-        meta={`${config.packages.length + config.operations.length + config.surveys.length} configured entries`}
+        meta={`${config.packages.length + config.operations.length} configured entries`}
         actions={
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} className="gap-2">
             {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
@@ -531,7 +439,7 @@ export default function AdminPricingPage({ isPlatformAdmin }: AdminPricingPagePr
       </p>
 
       {error ? <ErrorNotice>{error}</ErrorNotice> : null}
-      {loading && config.packages.length + config.operations.length + config.surveys.length === 0 ? (
+      {loading && config.packages.length + config.operations.length === 0 ? (
         <div className="space-y-3" role="status" aria-label="Loading pricing">
           <Skeleton className="h-10 w-full max-w-xl" />
           <Skeleton className="h-72 w-full" />
@@ -541,7 +449,6 @@ export default function AdminPricingPage({ isPlatformAdmin }: AdminPricingPagePr
           <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto sm:w-fit">
             <TabsTrigger value="packages">Packages ({config.packages.length})</TabsTrigger>
             <TabsTrigger value="operations">AI operations ({config.operations.length})</TabsTrigger>
-            <TabsTrigger value="surveys">Survey formulas ({config.surveys.length})</TabsTrigger>
           </TabsList>
           <TabsContent value="packages">
             <section aria-label="Credit and storage packages" className="divide-y rounded-lg border px-5 py-0">
@@ -586,26 +493,6 @@ export default function AdminPricingPage({ isPlatformAdmin }: AdminPricingPagePr
               ))}
             </section>
           </TabsContent>
-          <TabsContent value="surveys">
-            <p className="mb-3 max-w-[70ch] text-sm text-muted-foreground">
-              Each quote is the greater of its minimum or the rounded base plus area charge.
-            </p>
-            <section aria-label="Survey credit formulas" className="divide-y rounded-lg border px-5 py-0">
-              {config.surveys.map((row) => (
-                <RateRow
-                  key={row.category}
-                  title={row.label}
-                  identifier={row.category}
-                  active={row.active}
-                  onEdit={() => setEditor({ kind: "survey", row })}
-                >
-                  <span className="tabular-nums">{row.base_credits} base credits</span>
-                  <span className="tabular-nums">{row.per_hectare_credits} credits / ha</span>
-                  <span className="text-muted-foreground tabular-nums">Minimum {row.minimum_credits} credits</span>
-                </RateRow>
-              ))}
-            </section>
-          </TabsContent>
         </Tabs>
       )}
 
@@ -631,19 +518,6 @@ export default function AdminPricingPage({ isPlatformAdmin }: AdminPricingPagePr
           onSave={(values, setError) => save(
             () => updateBillingOperationRate(editor.row.operation, values),
             editor.row.operation,
-            setError,
-          )}
-        />
-      ) : null}
-      {editor?.kind === "survey" ? (
-        <SurveyForm
-          key={editor.row.category}
-          row={editor.row}
-          saving={saving}
-          onCancel={() => setEditor(null)}
-          onSave={(values, setError) => save(
-            () => updateSurveyCreditRate(editor.row.category, values),
-            editor.row.label,
             setError,
           )}
         />

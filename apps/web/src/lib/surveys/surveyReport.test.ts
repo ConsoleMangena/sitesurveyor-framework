@@ -105,7 +105,6 @@ describe("buildSurveyReportModel", () => {
     expect(model.clientName).toBe('Acme "Civils" <Ltd>');
     expect(model.scores).toHaveLength(2);
     expect(model.targets.map((t) => t.rank)).toEqual([1, 2]);
-    expect(model.quotedCredits).toBe(42);
     expect(model.crs).toBe("EPSG:32736");
     expect(model.provenance?.selectable.optical.label).toBe("Sentinel-2 L2A");
     expect(model.deliverableKinds).toEqual(["map-pdf"]);
@@ -133,10 +132,10 @@ describe("generateSurveyReportHtml", () => {
     expect(html).toContain("Detected categories");
     expect(html).toContain("Ranked targets");
     expect(html).toContain("Borehole candidate");
-    expect(html).toContain("Credits charged");
+    expect(html).toContain("Survey sheet");
     expect(html).toContain("Data provenance");
     expect(html).toContain("Map sheet");
-    expect(html).toContain("42"); // credits
+    expect(html).toContain("Free"); // surveying is free
     expect(html).toContain("120.50 km²");
     // No map image passed -> the SVG overview is drawn instead.
     expect(html).toContain("<svg");
@@ -151,7 +150,7 @@ describe("generateSurveyReportHtml", () => {
   });
 
   it("handles a run without a result", () => {
-    const d = detail({ result: null, status: "queued", quotedCredits: null });
+    const d = detail({ result: null, status: "queued" });
     d.targets = [];
     const html = generateSurveyReportHtml(buildSurveyReportModel(d));
     expect(html).toContain("No category scores were published");

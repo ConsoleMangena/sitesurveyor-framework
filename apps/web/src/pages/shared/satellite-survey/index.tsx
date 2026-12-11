@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useProjects } from "../../../lib/hooks/useProjects.ts";
-import { CheckCircle2, ChevronLeft, Coins, ScrollText } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ScrollText } from "lucide-react";
 import { cn } from "@/lib/utils.ts";
 import { useThemeMode } from "@/hooks/use-theme.ts";
 import type { Map as LeafletMap } from "leaflet";
@@ -40,7 +40,6 @@ import {
 } from "@/components/surveys/WorkbenchBar.tsx";
 
 import {
-  InsufficientCreditsError,
   cancelSurveyRun,
   deliverableUrl,
   getSurveyRunDetail,
@@ -58,7 +57,6 @@ import { targetsToGeoJsonText } from "../../../lib/surveys/geojson.ts";
 import { downloadTextFile } from "../../../lib/share/shareLinks.ts";
 
 import { toast } from "sonner";
-import { getAiCreditBalance } from "../../../lib/repositories/pesepay.ts";
 import {
   listJobs,
   deleteJob,
@@ -66,7 +64,7 @@ import {
   type JobWithProject,
 } from "../../../lib/repositories/jobs.ts";
 import { useSurveyDetail, useSurveyRuns } from "../../../lib/hooks/useSatelliteSurveys.ts";
-import { useSurveyQuote } from "../../../lib/hooks/useSurveyQuote.ts";
+import { useSurveyFootprint } from "../../../lib/hooks/useSurveyFootprint.ts";
 import {
   CATEGORY_EXPORTS,
   CATEGORY_LABELS,
@@ -83,7 +81,6 @@ import {
   getJobCategory,
   toDossierCategory,
 } from "../../../lib/surveys/labels.ts";
-import { canAfford } from "../../../lib/surveys/pricing.ts";
 import {
   jobSpecFrom,
   parseJobSpec,
@@ -239,17 +236,6 @@ function SurveyWorkbench({
    */
   const [rasterOverride, setRasterOverride] = useState<boolean | null>(null);
   const [rasterOpacity, setRasterOpacity] = useState(0.65);
-
-  /**
-   * The price of the job as it stands, and the balance it would be taken from.
-   *
-   * The quote is keyed by what it was priced for, so changing the extent or the survey
-   * type cannot leave the previous price on screen for a frame -- and a quote that
-   * failed to load is not shown as a price of zero.
-   */
-  const [balance, setBalance] = useState<number | null>(null);
-  /** What the last queued survey was charged, and what was left afterwards. */
-  const [charged, setCharged] = useState<{ credits: number; remaining: number | null } | null>(null);
 
   function restoreJob(job: JobWithProject) {
     const spec = parseJobSpec(job.description);
@@ -477,32 +463,17 @@ function SurveyWorkbench({
   const jobDossierCategory = toDossierCategory(jobCategory);
 
   /**
-   * The price of the job the form currently describes.
+   * The ground the job the form currently describes covers.
    *
-   * Asked of the platform rather than worked out here: the platform is what charges, so
-   * the number on screen and the number on the ledger are the same computation.
+   * Asked of the platform rather than worked out here: the engine measures its box the
+   * same way, so the area on screen describes the survey the worker will run. Nothing is
+   * priced, because surveying is free.
    */
-  const { quote, loading: quoteLoading } = useSurveyQuote(
+  const { footprint, loading: footprintLoading } = useSurveyFootprint(
     typedLat !== null && values.categories.length
       ? { categories: values.categories, halfDeg: values.halfDeg, latitude: typedLat }
       : null,
   );
-
-  useEffect(() => {
-    let active = true;
-    void getAiCreditBalance(workspaceId)
-      .then((next) => {
-        if (active) setBalance(next);
-      })
-      .catch(() => {
-        // An unreadable balance is not a balance of zero: the form then says it does
-        // not know the balance rather than refusing a survey the workspace can afford.
-        if (active) setBalance(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [workspaceId]);
 
   const candidates = useMemo(
     () => mapCandidates(detail?.targets ?? [], undefined, [jobDossierCategory]),
@@ -904,7 +875,7 @@ function SurveyWorkbench({
   }
 
   /** Builds and prints the automated per-run survey report (AOI, categories,
-   *  scores, targets, credits, provenance and the map sheet). */
+   *  scores, targets, provenance and the map sheet). */
   async function handleExportReport() {
     if (!selected || !detail || detail.run.id !== selected.id) return;
     setReportBusy(true);
@@ -941,17 +912,6 @@ function SurveyWorkbench({
     setProblems(checked.problems);
     if (!checked.draft) return;
 
-    // The platform refuses a survey the workspace cannot pay for, but a refusal after
-    // the click is a worse experience than saying so before it. The balance on screen
-    // may be stale, so this is a courtesy, not the rule -- the platform is the rule.
-    if (quote && !canAfford(quote, balance)) {
-      setRefused(
-        `This workspace has ${balance?.toLocaleString()} SiteSurveyor credits and this survey costs ` +
-          `${quote.credits}. Buy more credits before running it.`,
-      );
-      return;
-    }
-
     setQueueing(true);
     setRefused(null);
     try {
@@ -975,8 +935,6 @@ function SurveyWorkbench({
       adopt(outcome.run);
       selectRun(outcome.run.id);
       setQueuedThisSession(outcome.run.id);
-      let totalCharged = outcome.creditsCharged;
-      let remaining: number | null = outcome.remainingBalance;
       // Queue each extra AOI as its own run in the same batch. A failure part-way
       // leaves the earlier runs queued — reported, never silently dropped.
       for (const [index, target] of extraTargets.entries()) {
@@ -994,8 +952,6 @@ function SurveyWorkbench({
             projectId: openedJob.project_id,
           });
           adopt(extra.run);
-          totalCharged += extra.creditsCharged;
-          remaining = extra.remainingBalance;
         } catch (err) {
           setRefused(
             `Area ${index + 2} could not be queued (${err instanceof Error ? err.message : "unknown error"}). The other ${index + 1} area${index === 0 ? " was" : "s were"} queued.`,
@@ -1003,16 +959,8 @@ function SurveyWorkbench({
           break;
         }
       }
-      setCharged({ credits: totalCharged, remaining });
-      if (remaining !== null) setBalance(remaining);
     } catch (err) {
-      setRefused(
-        err instanceof InsufficientCreditsError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : "The platform refused the survey.",
-      );
+      setRefused(err instanceof Error ? err.message : "The platform refused the survey.");
     } finally {
       setQueueing(false);
       void refresh();
@@ -1073,10 +1021,6 @@ function SurveyWorkbench({
       void refresh();
     }
   }
-
-  // Any refusal that mentions credits is a credits refusal, whatever wording
-  // the server or database used for the pool's name.
-  const outOfCredits = refused !== null && /credits/i.test(refused);
 
   const contextError = jobsError || projectsError ||
     (!projectsLoading && jobProjectContext && !project ? "This project is unavailable in this workspace." : null) ||
@@ -1163,10 +1107,8 @@ function SurveyWorkbench({
           projectContextId={jobProjectContext}
           busy={running !== null}
           queueing={queueing}
-          quote={quote}
-          quoteLoading={quoteLoading}
-          balance={balance}
-          onNavigateBilling={() => onNavigate?.("billing")}
+          footprint={footprint}
+          footprintLoading={footprintLoading}
           onNavigate={onNavigate}
         />
       </DashboardShell>
@@ -1219,7 +1161,7 @@ function SurveyWorkbench({
         publicShared={Boolean(shareUrl)}
       />
 
-      {listError || refused || charged ? (
+      {listError || refused ? (
         <div className="flex flex-col gap-1.5 border-b border-border bg-background px-3 py-2">
           {listError ? (
             <ErrorNotice tone="warning" title="The survey queue could not be read">
@@ -1229,50 +1171,21 @@ function SurveyWorkbench({
 
           {refused ? (
             <ErrorNotice
-              tone={outOfCredits ? "warning" : "danger"}
-              title={outOfCredits ? "This workspace is out of credits" : "The survey was refused"}
+              tone="danger"
+              title="The survey was refused"
               action={
-                outOfCredits ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onNavigate?.("billing")}
-                  >
-                    Open Billing
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setRefused(null)}
-                  >
-                    Dismiss
-                  </Button>
-                )
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRefused(null)}
+                >
+                  Dismiss
+                </Button>
               }
             >
               {refused}
             </ErrorNotice>
-          ) : null}
-
-          {charged ? (
-            <div
-              role="status"
-              className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/35 bg-primary/8 px-3 py-2 text-xs"
-            >
-              <Coins className="size-3.5 text-primary" aria-hidden="true" />
-              <span className="text-foreground">
-                {charged.credits.toLocaleString()} credit{charged.credits === 1 ? "" : "s"} charged
-                for this survey
-              </span>
-              {charged.remaining !== null ? (
-                <span className="text-muted-foreground">
-                  · {charged.remaining.toLocaleString()} remaining
-                </span>
-              ) : null}
-            </div>
           ) : null}
         </div>
       ) : null}
@@ -1428,13 +1341,10 @@ function SurveyWorkbench({
               progress={running ? running.progress : null}
               elapsed={elapsed}
               problems={problems}
-              refused={!outOfCredits ? refused : null}
+              refused={refused}
               onSubmit={() => void submit()}
-              quote={quote}
-              quoteLoading={quoteLoading}
-              balance={balance}
-              onNavigateBilling={() => onNavigate?.("billing")}
-              workspaceId={workspaceId}
+              footprint={footprint}
+              footprintLoading={footprintLoading}
             />
 
             {selected ? (

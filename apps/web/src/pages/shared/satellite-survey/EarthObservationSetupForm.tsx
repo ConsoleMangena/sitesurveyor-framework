@@ -37,15 +37,14 @@ import {
   windowOptions,
   yearOptions,
 } from "../../../lib/surveys/sources.ts";
-import { areaText, type SurveyQuote } from "../../../lib/surveys/pricing.ts";
-import { useSurveyQuote } from "../../../lib/hooks/useSurveyQuote.ts";
+import { areaText, type SurveyFootprint } from "../../../lib/surveys/footprint.ts";
+import { useSurveyFootprint } from "../../../lib/hooks/useSurveyFootprint.ts";
 import { invokeShell, isTauri } from "@/lib/desktop/tauri";
 import {
   jobSpecFrom,
   jobSpecProblems,
   serializeJobSpec,
 } from "../../../lib/surveys/jobSpec.ts";
-import CreditCostPanel from "../../../components/surveys/CreditCostPanel.tsx";
 import SurveyTypePicker from "../../../components/surveys/SurveyTypePicker.tsx";
 import {
   GEODETIC_OVERLAYS,
@@ -74,10 +73,8 @@ interface EarthObservationSetupFormProps {
   projectContextId?: string | null;
   busy: boolean;
   queueing: boolean;
-  quote: SurveyQuote | null;
-  quoteLoading: boolean;
-  balance: number | null;
-  onNavigateBilling?: () => void;
+  footprint: SurveyFootprint | null;
+  footprintLoading: boolean;
   onNavigate?: (view: string, context?: Record<string, string>) => void;
 }
 
@@ -91,8 +88,6 @@ export default function EarthObservationSetupForm({
   projectName,
   busy,
   queueing,
-  balance,
-  onNavigateBilling,
   onNavigate,
 }: EarthObservationSetupFormProps) {
   const [surveyName, setSurveyName] = useState("");
@@ -127,7 +122,7 @@ export default function EarthObservationSetupForm({
 
   const parsedLatitude = parseCoordinate(latitude);
   const parsedLongitude = parseCoordinate(longitude);
-  const draftQuote = useSurveyQuote(
+  const draftFootprint = useSurveyFootprint(
     parsedLatitude === null
       ? null
       : { categories: [category], halfDeg, latitude: parsedLatitude },
@@ -282,8 +277,8 @@ export default function EarthObservationSetupForm({
           <div className="sw-setup__notice">
             <p className="text-sm font-semibold text-foreground">Open Earth Observation from a project</p>
             <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-              Guided surveys run in the cloud and are billed to the project they belong to — its
-              files, credits and results stay together.
+              Guided surveys run in the cloud and are filed under the project they belong to —
+              its files and results stay together.
             </p>
             {isTauri() ? (
               <div className="mt-4 flex flex-col items-center gap-2">
@@ -402,7 +397,7 @@ export default function EarthObservationSetupForm({
                 <select id="eo-new-extent" className={`w-full ${fieldClass}`} value={halfDeg} disabled={saving} onChange={(event) => setHalfDeg(Number(event.target.value))}>
                   {AOI_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
                 </select>
-                {draftQuote.quote ? <p className="text-[12px] sm:text-[11px] text-muted-foreground">Ground covered: <span className="font-medium text-foreground">{areaText(draftQuote.quote)}</span></p> : null}
+                {draftFootprint.footprint ? <p className="text-[12px] sm:text-[11px] text-muted-foreground">Ground covered: <span className="font-medium text-foreground">{areaText(draftFootprint.footprint)}</span></p> : null}
                 {parsedLatitude !== null && parsedLongitude !== null ? (
                   <p className="text-[12px] sm:text-[11px] font-mono tabular-nums text-muted-foreground">
                     Centre {parsedLatitude.toFixed(5)}, {parsedLongitude.toFixed(5)}
@@ -445,9 +440,9 @@ export default function EarthObservationSetupForm({
                       </p>
                     </div>
                   ) : null}
-                  {draftQuote.quote ? (
+                  {draftFootprint.footprint ? (
                     <p className="text-[12px] sm:text-[11px] text-muted-foreground">
-                      Ground covered: <span className="font-medium text-foreground">{areaText(draftQuote.quote)}</span>
+                      Ground covered: <span className="font-medium text-foreground">{areaText(draftFootprint.footprint)}</span>
                     </p>
                   ) : null}
                   <p className="text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
@@ -478,7 +473,8 @@ export default function EarthObservationSetupForm({
                   <option value="monthly">Monthly — monitoring</option>
                 </select>
                 <p className="text-[12px] sm:text-[11px] text-muted-foreground">
-                  A recurring survey queues the next run automatically when this one completes — each occurrence is charged like a normal run, and the chain stops if credits run out.
+                  A recurring survey queues the next run automatically when this one completes —
+                  each occurrence runs free, like the first.
                 </p>
               </div>
               <div className="space-y-1.5">
@@ -553,11 +549,8 @@ export default function EarthObservationSetupForm({
                 </Button>
                 {values.extraTargets.length > 0 ? (
                   <p className="text-[12px] sm:text-[11px] text-muted-foreground">
-                    {values.extraTargets.length + 1} areas in one batch — each area gets its own run and its own quote
-                    {draftQuote.quote
-                      ? ` (about ${draftQuote.quote.credits} credits each, ${(values.extraTargets.length + 1) * draftQuote.quote.credits} total)`
-                      : ""}
-                    .
+                    {values.extraTargets.length + 1} areas in one batch — each area gets its own run and its
+                    own footprint, all free.
                   </p>
                 ) : null}
               </div>
@@ -624,7 +617,7 @@ export default function EarthObservationSetupForm({
                     })}
                   </div>
                   <div className="space-y-1.5">
-                    <Label className={labelClass}>Geodetic overlays — free public data, no extra credits</Label>
+                    <Label className={labelClass}>Geodetic overlays — free public data</Label>
                     <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                       {GEODETIC_OVERLAYS.map((overlay) => {
                         const ticked = overlays.includes(overlay.id);
@@ -674,7 +667,9 @@ export default function EarthObservationSetupForm({
             </CardContent>
           </Card>
 
-            <CreditCostPanel quote={draftQuote.quote} loading={draftQuote.loading} balance={balance} workspaceId={workspaceId} onNavigateBilling={onNavigateBilling} />
+            <p className="text-[12px] sm:text-[11px] text-muted-foreground">
+              Earth Observation analysis is free — no credits are charged, however many surveys you run.
+            </p>
             </div>
           </div>
 
@@ -682,7 +677,7 @@ export default function EarthObservationSetupForm({
             <div className="sw-setup__alerts">
               {problems.length > 0 ? (
                 <div role="alert" className="sw-setup__alert">
-                  <p className="mb-1 font-semibold">This survey cannot be priced yet:</p>
+                  <p className="mb-1 font-semibold">This survey cannot be started yet:</p>
                   <ul className="list-disc space-y-0.5 pl-4">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
                 </div>
               ) : null}
@@ -694,7 +689,7 @@ export default function EarthObservationSetupForm({
             {onNavigate ? <Button type="button" variant="outline" className="h-9 text-xs" onClick={() => onNavigate("projects", { projectId: projectContextId, tab: "earthObservation" })}>Cancel</Button> : null}
             <Button type="button" className="h-9 gap-1.5 text-xs font-semibold" disabled={saving || queueing} onClick={() => void handleCreateSurvey()}>
               {saving ? <Loader className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
-              {saving ? "Creating Survey…" : draftQuote.quote ? `Create & Open Survey · ${draftQuote.quote.credits} credit${draftQuote.quote.credits === 1 ? "" : "s"}` : "Create & Open Survey"}
+              {saving ? "Creating Survey…" : "Create & Open Survey"}
             </Button>
           </div>
         </>

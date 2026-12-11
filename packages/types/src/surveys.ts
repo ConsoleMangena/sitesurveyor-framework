@@ -35,7 +35,6 @@ export interface SurveyJobDescriptor {
   category: SurveyCategory;
   bbox: BoundingBox;
   status: SurveyRunStatus;
-  creditCost: number;
   createdAt: string;
   updatedAt?: string;
 }

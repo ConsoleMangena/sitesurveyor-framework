@@ -554,7 +554,7 @@ function DataBrowser({
             ))}
           </ul>
           <p className="mt-1.5 text-[11px] sm:text-[10px] leading-snug text-muted-foreground">
-            Free public geodetic data — no extra credits. Cross-check agreement appears in the
+            Free public geodetic data. Cross-check agreement appears in the
             survey report when the engine publishes readings for these sources.
           </p>
         </section>
