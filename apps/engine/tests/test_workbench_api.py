@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import math
 import time
+from pathlib import Path
 
 # Import config FIRST, before rasterio/pyproj: config points PROJ_DATA at
 # pyproj's database, and a rasterio that initialises first cannot find proj.db.
@@ -249,6 +250,87 @@ def test_dossier_job_completes(client):
     assert job["status"] == "done", job.get("error")
     listing = client.get("/files").json()
     assert any(f["name"] == "master_site_dossier.json" for f in listing)
+
+
+def _wait_for_job(client, job_id, timeout=90):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        job = client.get(f"/jobs/{job_id}").json()
+        if job["status"] not in ("queued", "running"):
+            return job
+        time.sleep(0.1)
+    raise AssertionError(f"job {job_id} did not finish")
+
+
+def _job_events(client, job_id):
+    import json as jsonlib
+
+    text = client.get(f"/jobs/{job_id}/events").text
+    return [
+        jsonlib.loads(line[len("data: ") :])
+        for line in text.splitlines()
+        if line.startswith("data: ")
+    ]
+
+
+def test_exec_runs_code_and_streams_its_output(client):
+    submit = client.post("/exec", json={"code": "print('console says: hello')\n"})
+    assert submit.status_code == 200
+    job = _wait_for_job(client, submit.json()["job_id"])
+    assert job["status"] == "done", job.get("error")
+
+    events = _job_events(client, submit.json()["job_id"])
+    logs = [e["line"] for e in events if e["type"] == "log"]
+    assert any("console says: hello" in line for line in logs)
+
+
+def test_exec_reports_errors_from_user_code(client):
+    submit = client.post("/exec", json={"code": "raise ValueError('deliberate')\n"})
+    job = _wait_for_job(client, submit.json()["job_id"])
+    assert job["status"] == "error"
+    assert "code 1" in (job["error"] or "")
+
+    events = _job_events(client, submit.json()["job_id"])
+    logs = [e["line"] for e in events if e["type"] == "log"]
+    assert any("ValueError: deliberate" in line for line in logs)
+
+
+def test_exec_kills_code_that_exceeds_its_timeout(client):
+    submit = client.post("/exec", json={"code": "import time\ntime.sleep(30)\n", "timeout_seconds": 2})
+    job = _wait_for_job(client, submit.json()["job_id"], timeout=30)
+    assert job["status"] == "error"
+    assert "killed after exceeding 2s" in (job["error"] or "")
+
+
+def test_exec_rejects_empty_code(client):
+    assert client.post("/exec", json={"code": "   "}).status_code == 400
+
+
+def test_exec_sees_the_engine_environment(client):
+    """Console code runs in the real engine env: cfg is importable and its
+    OUT dir is where artifacts belong. The sidecar's test isolation does not
+    leak into the child — that is the contract, so the artifact lands in the
+    real outputs dir and the test cleans up after itself."""
+    import os as oslib
+
+    code = (
+        "import src.config as cfg\n"
+        "print('OUT_DIR', cfg.OUT)\n"
+        "(cfg.OUT / 'console_selftest.txt').write_text('ok', encoding='utf-8')\n"
+    )
+    submit = client.post("/exec", json={"code": code})
+    job = _wait_for_job(client, submit.json()["job_id"])
+    assert job["status"] == "done", job.get("error")
+
+    events = _job_events(client, submit.json()["job_id"])
+    logs = [e["line"] for e in events if e["type"] == "log"]
+    out_dir = next(line.split(" ", 1)[1] for line in logs if line.startswith("OUT_DIR "))
+    artifact = Path(out_dir) / "console_selftest.txt"
+    try:
+        assert artifact.exists()
+        assert artifact.read_text(encoding="utf-8") == "ok"
+    finally:
+        oslib.remove(artifact)
 
 
 def test_inventory_find_rejects_groupless_ids(client):

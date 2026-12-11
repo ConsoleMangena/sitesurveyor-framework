@@ -11,6 +11,7 @@ import { Crosshair, Loader2, RefreshCw, Satellite, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { invokeShell, isTauri, loadWindow } from "@/lib/desktop/tauri";
+import ConsoleTab from "./ConsoleTab";
 import LayerTree from "./LayerTree";
 import LogConsole from "./LogConsole";
 import RunPanel from "./RunPanel";
@@ -19,7 +20,7 @@ import FilesPanel from "./FilesPanel";
 import WorkbenchMap from "./WorkbenchMap";
 import { useWorkbenchStore } from "./workbench-store";
 
-type BottomTab = "log" | "sites" | "files";
+type BottomTab = "log" | "sites" | "files" | "console";
 
 function Offline() {
   return (
@@ -133,6 +134,7 @@ export default function WorkbenchPage() {
                 {(
                   [
                     ["log", "Log"],
+                    ["console", "Console"],
                     ["sites", "Sites"],
                     ["files", "Artifacts"],
                   ] as [BottomTab, string][]
@@ -154,6 +156,7 @@ export default function WorkbenchPage() {
               </div>
               <div className="h-[calc(100%-2rem)]">
                 {tab === "log" && <LogConsole />}
+                {tab === "console" && <ConsoleTab />}
                 {tab === "sites" && <SitesTable />}
                 {tab === "files" && <FilesPanel />}
               </div>

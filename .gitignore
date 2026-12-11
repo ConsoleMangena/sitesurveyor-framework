@@ -121,3 +121,6 @@ apps/engine/reports/
 
 # Engine local run artifacts (maps, tables, dossiers the engines write)
 apps/engine/outputs/
+
+# Engine satellite layer cache (fetched DE Africa rasters, per AOI)
+apps/engine/data/raw/
