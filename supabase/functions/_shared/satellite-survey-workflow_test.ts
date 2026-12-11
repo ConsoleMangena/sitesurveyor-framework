@@ -10,7 +10,11 @@
  */
 
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { getSatelliteSurveyResult, launchSatelliteSurvey } from "./satellite-survey-workflow.ts";
+import {
+  getSatelliteSurveyResult,
+  launchSatelliteSurvey,
+  quoteSatelliteSurvey,
+} from "./satellite-survey-workflow.ts";
 import type { CallOpts, Db } from "./workflows.ts";
 import { executeTool } from "./ai-agent.ts";
 
@@ -119,7 +123,6 @@ function freshStore(): Store {
         longitude: 29.8,
         half_deg: 0.06,
         surface_area_km2: 169,
-        quoted_credits: 40,
         result: RESULT_BLOB,
         error_message: null,
         created_at: "2026-11-07T10:00:00Z",
@@ -172,6 +175,8 @@ Deno.test("the dossier carries scores, mineral systems, water depth and targets"
     await getSatelliteSurveyResult(db, OPTS, { run_id: OWN_RUN }),
   ) as {
     status: string;
+    cost: string;
+    surface_area_km2: number;
     claim_ceiling: string;
     scores: Record<string, { score: number; class: string }>;
     mineral_commodities: {
@@ -189,6 +194,8 @@ Deno.test("the dossier carries scores, mineral systems, water depth and targets"
   };
 
   assertEquals(result.status, "succeeded");
+  assertEquals(result.cost, "free", "the dossier reports the run as free, not as credits spent");
+  assertEquals(result.surface_area_km2, 169, "the dossier carries the ground the run covered");
   assertStringIncludes(result.claim_ceiling, "investigation priority");
   assertEquals(result.scores.minerals.score, 78);
   assertEquals(result.scores.hazard_safety.score, 62, "hazard reads the safety score");
@@ -318,10 +325,11 @@ Deno.test("executeTool routes get_satellite_survey_result inside the workspace",
 // inserted survey_runs with no job, so the survey never appeared under the
 // workspace's jobs and could not be opened in the workbench. These tests pin
 // the job into existence and the run's job_id to it. Per the attach-first
-// policy they also pin the project: the launch resolves a project BEFORE any
-// credits are charged — explicit argument, then the session's project, then a
-// single-project workspace — and refuses ambiguity instead of guessing or
-// leaving the job unassigned.
+// policy they also pin the project: the launch resolves a project BEFORE
+// anything is measured or queued — explicit argument, then the session's
+// project, then a single-project workspace — and refuses ambiguity instead of
+// guessing or leaving the job unassigned. Surveying is free, so no credit is
+// charged, refunded or read on any of these paths.
 
 interface LaunchCall {
   method: string;
@@ -329,11 +337,28 @@ interface LaunchCall {
   body?: unknown;
 }
 
-/** POST-aware stub: no run in flight, a successful charge, and controllable
- *  job/run insert outcomes so the refund paths can be exercised. The project
- *  fixture drives the attach-first resolution paths. */
+/** Every request that would move or read AI credits. A free survey reaches
+ *  none of them: the area measurement is the only RPC it may call. */
+function creditTouches(calls: LaunchCall[]): string[] {
+  return calls
+    .map((call) => call.path)
+    .filter((path) =>
+      path.startsWith("workspace_ai_credit") ||
+      (path.startsWith("rpc/") && path !== "rpc/survey_surface_area_km2")
+    );
+}
+
+/** POST-aware stub: no run in flight, a measured surface area, and
+ *  controllable measure/job/run outcomes so the failure paths can be
+ *  exercised. The project fixture drives the attach-first resolution paths. */
 function launchDb(
-  opts: { failJobInsert?: boolean; failRunInsert?: boolean; projects?: Row[] } = {},
+  opts: {
+    failJobInsert?: boolean;
+    failRunInsert?: boolean;
+    failArea?: boolean;
+    areaKm2?: number;
+    projects?: Row[];
+  } = {},
 ): { db: Db; calls: LaunchCall[] } {
   const calls: LaunchCall[] = [];
   const projects = opts.projects ?? [
@@ -356,13 +381,13 @@ function launchDb(
         );
         return Promise.resolve({ ok: true, status: 200, json: rows, count: rows.length });
       }
-      if (o.method === "POST" && table === "rpc/charge_satellite_survey") {
-        return Promise.resolve({
-          ok: true,
-          status: 200,
-          json: [{ credits_charged: 40, remaining_balance: 60, quote: { surface_area_km2: 169 } }],
-          count: 1,
-        });
+      if (o.method === "POST" && table === "rpc/survey_surface_area_km2") {
+        // The platform measures the ground the run will analyse. This is the
+        // only RPC a free survey reaches.
+        if (opts.failArea) {
+          return Promise.resolve({ ok: false, status: 500, json: null, count: 0 });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: opts.areaKm2 ?? 169, count: 1 });
       }
       if (o.method === "POST" && table === "jobs") {
         return Promise.resolve({ ok: !opts.failJobInsert, status: opts.failJobInsert ? 500 : 201, json: [], count: 0 });
@@ -393,7 +418,7 @@ Deno.test("launch creates a job and links the run to it and to the workspace's p
   const result = JSON.parse(
     await launchSatelliteSurvey(db, OPTS, "user-1", LAUNCH_ARGS),
   ) as {
-    success: boolean; job_id: string; run_id: string;
+    success: boolean; job_id: string; run_id: string; cost: string;
     project_id: string; project_name: string; reply_instructions: string;
   };
 
@@ -421,6 +446,11 @@ Deno.test("launch creates a job and links the run to it and to the workspace's p
   assertEquals(run.job_id, job.id);
   assertEquals(run.project_id, PROJECT, "the run carries the project too");
   assertEquals(run.workspace_id, "ws-1");
+  // The run records the ground it covers, and the launch reports it as free.
+  assertEquals(run.surface_area_km2, 169, "the measured area travels with the run");
+  assertEquals(run.quoted_credits ?? null, null);
+  assertEquals(run.credit_quote ?? null, null);
+  assertEquals(result.cost, "free");
   assertEquals(result.job_id, job.id);
   assertEquals(result.project_id, PROJECT);
   assertEquals(result.project_name, "Gweru South Grid");
@@ -429,10 +459,25 @@ Deno.test("launch creates a job and links the run to it and to the workspace's p
     result.reply_instructions,
     `[WORKBENCH runId=${result.run_id} jobId=${result.job_id} projectId=${PROJECT}]`,
   );
-  // Project resolution happens BEFORE any credits move.
+  // The project resolves BEFORE the run is queued, and before the ground is
+  // measured: no run is ever filed under a guessed or missing project.
   const projectRead = calls.findIndex((c) => c.method === "GET" && c.path.startsWith("projects?"));
-  const charge = calls.findIndex((c) => c.path === "rpc/charge_satellite_survey");
-  assert(projectRead >= 0 && charge >= 0 && projectRead < charge, "the project must resolve before the charge");
+  const areaMeasure = calls.findIndex((c) => c.path === "rpc/survey_surface_area_km2");
+  const runInsert = calls.findIndex((c) => c.method === "POST" && c.path === "survey_runs");
+  assert(
+    projectRead >= 0 && areaMeasure >= 0 && runInsert >= 0,
+    "the launch reads the project, measures the ground, then queues the run",
+  );
+  assert(
+    projectRead < areaMeasure && areaMeasure < runInsert,
+    "the project must resolve before the run is queued",
+  );
+  // Surveying is free: no credit is charged, refunded or read as a balance.
+  assertEquals(
+    creditTouches(calls),
+    [],
+    "the area measurement is the only RPC a free launch reaches",
+  );
 });
 
 Deno.test("an explicit project_id wins over every other signal", async () => {
@@ -464,16 +509,22 @@ Deno.test("an explicit project_name resolves case-insensitively", async () => {
   assertEquals(result.project_name, "Gweru South Grid");
 });
 
-Deno.test("an unknown project id refuses before any credits are charged", async () => {
+Deno.test("an unknown project id refuses before the ground is measured or queued", async () => {
   const { db, calls } = launchDb();
   const result = JSON.parse(
     await launchSatelliteSurvey(db, OPTS, "user-1", { ...LAUNCH_ARGS, project_id: "bbbbbbbb-0000-4000-8000-000000000009" }),
   ) as { error: string };
 
   assertEquals(result.error, "PROJECT_NOT_FOUND");
-  assert(
-    !calls.some((c) => c.path === "rpc/charge_satellite_survey"),
-    "a refused project must not reach the charge",
+  assertEquals(
+    creditTouches(calls),
+    [],
+    "a refused project must not reach a credit RPC",
+  );
+  assertEquals(
+    calls.filter((c) => c.method === "POST"),
+    [],
+    "a refused project must not measure, create a job or queue a run",
   );
 });
 
@@ -489,7 +540,11 @@ Deno.test("a project name matching several rows refuses instead of guessing", as
   ) as { error: string };
 
   assertEquals(result.error, "PROJECT_AMBIGUOUS");
-  assert(!calls.some((c) => c.path === "rpc/charge_satellite_survey"));
+  assertEquals(creditTouches(calls), [], "an ambiguous name must not reach a credit RPC");
+  assert(
+    !calls.some((c) => c.method === "POST"),
+    "an ambiguous name must not measure or queue anything",
+  );
 });
 
 Deno.test("several projects and no signal ask the operator instead of picking one", async () => {
@@ -506,7 +561,7 @@ Deno.test("several projects and no signal ask the operator instead of picking on
   assertEquals(result.error, "PROJECT_REQUIRED");
   assertStringIncludes(result.message, "Gweru South Grid");
   assertStringIncludes(result.message, "Kwekwe North");
-  assert(!calls.some((c) => c.path === "rpc/charge_satellite_survey"));
+  assertEquals(creditTouches(calls), [], "an unfiled survey must not reach a credit RPC");
   assert(
     !calls.some((c) => c.method === "POST" && c.path === "jobs"),
     "no job may be created for an unfiled survey",
@@ -543,7 +598,11 @@ Deno.test("a stale session project falls through to the operator question", asyn
   ) as { error: string };
 
   assertEquals(result.error, "PROJECT_REQUIRED");
-  assert(!calls.some((c) => c.path === "rpc/charge_satellite_survey"));
+  assertEquals(creditTouches(calls), [], "a stale session project must not reach a credit RPC");
+  assert(
+    !calls.some((c) => c.method === "POST"),
+    "a stale session project must not measure or queue anything",
+  );
 });
 
 Deno.test("a workspace with no projects cannot file a survey", async () => {
@@ -553,26 +612,31 @@ Deno.test("a workspace with no projects cannot file a survey", async () => {
   ) as { error: string };
 
   assertEquals(result.error, "NO_PROJECT");
-  assert(!calls.some((c) => c.path === "rpc/charge_satellite_survey"));
+  assertEquals(creditTouches(calls), [], "a survey with nowhere to file must not reach a credit RPC");
+  assert(
+    !calls.some((c) => c.method === "POST"),
+    "a survey with nowhere to file must not measure or queue anything",
+  );
 });
 
-Deno.test("a failed run insert refunds credits and removes the orphaned job", async () => {
+Deno.test("a failed run insert removes the orphaned job and refunds nothing", async () => {
   const { db, calls } = launchDb({ failRunInsert: true });
   const result = JSON.parse(
     await launchSatelliteSurvey(db, OPTS, "user-1", LAUNCH_ARGS),
   ) as { error: string };
 
   assertEquals(result.error, "QUEUE_INSERT_FAILED");
-  assert(
-    calls.some((c) => c.path === "rpc/refund_workspace_ai_credits"),
-    "credits must be refunded when the run cannot be queued",
-  );
   const jobDelete = calls.find((c) => c.method === "PATCH" && c.path.startsWith("jobs?"));
   assert(jobDelete, "the job created for the failed queue must be removed");
   assertEquals((jobDelete.body as Row)._deleted, true);
+  assertEquals(
+    creditTouches(calls),
+    [],
+    "nothing was charged, so a failed queue refunds nothing",
+  );
 });
 
-Deno.test("a failed job insert refunds before any run is queued", async () => {
+Deno.test("a failed job insert queues nothing and refunds nothing", async () => {
   const { db, calls } = launchDb({ failJobInsert: true });
   const result = JSON.parse(
     await launchSatelliteSurvey(db, OPTS, "user-1", LAUNCH_ARGS),
@@ -580,11 +644,68 @@ Deno.test("a failed job insert refunds before any run is queued", async () => {
 
   assertEquals(result.error, "JOB_INSERT_FAILED");
   assert(
-    calls.some((c) => c.path === "rpc/refund_workspace_ai_credits"),
-    "credits must be refunded when the job cannot be created",
-  );
-  assert(
     !calls.some((c) => c.method === "POST" && c.path === "survey_runs"),
     "no run may be queued when the job insert failed",
   );
+  assertEquals(
+    creditTouches(calls),
+    [],
+    "nothing was charged, so a failed job insert refunds nothing",
+  );
+});
+
+// ── Free surveying: the quote describes the survey, it does not price it ────
+//
+// The quote used to read the workspace's credit balance and price the run. It
+// now measures the ground the run will cover and reports the survey as free,
+// so an operator confirms a specification rather than a cost.
+
+Deno.test("a quote measures the ground and prices nothing", async () => {
+  const { db, calls } = launchDb({ areaKm2: 668.4 });
+  const result = JSON.parse(
+    await quoteSatelliteSurvey(db, OPTS, {
+      category: "water",
+      latitude: -19.5,
+      longitude: 29.8,
+      half_deg: 0.06,
+    }),
+  ) as {
+    can_run: boolean;
+    surface_area_km2: number;
+    surface_area_ha: number;
+    cost: string;
+    message: string;
+  };
+
+  assertEquals(result.can_run, true);
+  assertEquals(result.surface_area_km2, 668.4);
+  assertEquals(result.surface_area_ha, 66840, "hectares are the square kilometres times one hundred");
+  assertEquals(result.cost, "free");
+  assertStringIncludes(result.message, "free");
+  const areaCall = calls.find((c) => c.path === "rpc/survey_surface_area_km2");
+  assert(areaCall, "the quote measures the ground it describes");
+  assertEquals((areaCall.body as Row).p_latitude, -19.5);
+  assertEquals((areaCall.body as Row).p_half_deg, 0.06);
+  assertEquals(creditTouches(calls), [], "a quote must not touch a credit RPC or account");
+});
+
+Deno.test("a quote still runs when the ground cannot be measured", async () => {
+  const { db, calls } = launchDb({ failArea: true });
+  const result = JSON.parse(
+    await quoteSatelliteSurvey(db, OPTS, { category: "water", latitude: -19.5, longitude: 29.8 }),
+  ) as {
+    can_run: boolean;
+    surface_area_km2: number | null;
+    surface_area_ha: number | null;
+    cost: string;
+    message: string;
+  };
+
+  // A measurement is a description, not a gate: the survey is still free to run.
+  assertEquals(result.can_run, true);
+  assertEquals(result.surface_area_km2, null);
+  assertEquals(result.surface_area_ha, null);
+  assertEquals(result.cost, "free");
+  assertStringIncludes(result.message, "unmeasured area");
+  assertEquals(creditTouches(calls), [], "a failed measurement must not fall back to credits");
 });

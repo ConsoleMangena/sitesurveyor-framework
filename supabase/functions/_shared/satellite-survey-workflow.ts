@@ -3,8 +3,8 @@
 // Enforces two strict business policies:
 // 1. One survey at a time: exactly one domain category per run, and no concurrent
 //    runs while another survey is actively in progress for the workspace.
-// 2. Strict credit protocol: server-side quote -> balance check -> user confirmation
-//    -> atomic server-side credit deduction via charge_satellite_survey.
+// 2. Surveying is free: no credits are quoted, checked, charged or refunded, so a
+//    launch only needs the operator's confirmation that the specification is right.
 
 import { scopeWrite, workspaceParam } from "./scoping.ts";
 import type { Db, CallOpts } from "./workflows.ts";
@@ -32,23 +32,9 @@ interface ActiveRunRow {
   created_at: string;
 }
 
-interface QuoteLine {
-  category: string;
-  label: string;
-  base_credits: number;
-  area_credits: number;
-  credits: number;
-  minimum_credits: number;
-}
-
-interface PriceQuoteResult {
-  credits: number;
-  surface_area_km2: number;
-  surface_area_ha: number;
-  half_deg: number;
-  latitude: number;
-  categories: string[];
-  lines: QuoteLine[];
+/** The ground a run will analyse, measured by the platform. */
+interface AreaResult {
+  surfaceAreaKm2: number | null;
 }
 
 /** Check if this workspace has any survey currently in flight. */
@@ -76,12 +62,13 @@ export async function getActiveSurveyRun(
 }
 
 /**
- * 1. Quote an Earth Observation survey:
+ * 1. Check an Earth Observation survey before it runs:
  *    - Validates single-domain category
  *    - Checks for active in-progress survey lock
  *    - Validates African bounding box coverage
- *    - Fetches official credit price from price_satellite_survey RPC
- *    - Checks workspace credit balance
+ *    - Measures the ground the run will analyse
+ *
+ * Nothing is priced and no balance is read: surveying is free.
  */
 export async function quoteSatelliteSurvey(
   db: Db,
@@ -154,68 +141,43 @@ export async function quoteSatelliteSurvey(
     0.5,
   );
 
-  // 4. Call server-side pricing function
-  const priceRes = await db.supabaseFetch({
-    ...opts,
-    method: "POST",
-    path: "rpc/price_satellite_survey",
-    body: {
-      p_categories: [category],
-      p_half_deg: halfDeg,
-      p_latitude: lat,
-    },
-  });
-
-  if (!priceRes.ok || !priceRes.json) {
-    return JSON.stringify({
-      can_run: false,
-      error: "PRICING_FAILED",
-      message: "Could not calculate survey pricing. Please check database migrations.",
-    });
-  }
-
-  const quote = priceRes.json as PriceQuoteResult;
-  const creditsRequired = quote.credits;
-
-  // 5. Query workspace AI credit balance
-  const balanceRes = await db.supabaseFetch({
-    ...opts,
-    method: "GET",
-    path: `workspace_ai_credit_accounts?select=balance&${workspaceParam(
-      owner.workspaceId,
-    )}&limit=1`,
-  });
-
-  let currentBalance = 0;
-  if (
-    balanceRes.ok &&
-    Array.isArray(balanceRes.json) &&
-    balanceRes.json.length > 0
-  ) {
-    currentBalance = Number((balanceRes.json[0] as { balance?: number }).balance) || 0;
-  }
-
-  const balanceSufficient = currentBalance >= creditsRequired;
-  const balanceAfter = balanceSufficient ? currentBalance - creditsRequired : currentBalance;
+  // 4. Measure the ground, so the assistant can describe the survey it is about to run
+  const area = await measureAreaKm2(db, opts, halfDeg, lat);
 
   return JSON.stringify({
-    can_run: balanceSufficient,
+    can_run: true,
     category,
     category_label: categoryLabel,
     latitude: lat,
     longitude: lon,
     half_deg: halfDeg,
-    surface_area_km2: quote.surface_area_km2,
-    surface_area_ha: quote.surface_area_ha,
-    credits_required: creditsRequired,
-    current_balance: currentBalance,
-    balance_sufficient: balanceSufficient,
-    balance_after: balanceAfter,
-    credits_deficit: balanceSufficient ? 0 : creditsRequired - currentBalance,
+    surface_area_km2: area.surfaceAreaKm2,
+    surface_area_ha: area.surfaceAreaKm2 === null ? null : area.surfaceAreaKm2 * 100,
+    cost: "free",
     estimated_minutes: 4,
     notes: args.notes || null,
-    quote_breakdown: quote.lines,
+    message: `${categoryLabel} survey at ${lat}, ${lon} covers ${
+      area.surfaceAreaKm2 === null ? "an unmeasured area" : `${area.surfaceAreaKm2} km²`
+    }. Surveying is free — confirm the specification to launch it.`,
   });
+}
+
+/** Ground covered by a run, as the platform measures it. */
+async function measureAreaKm2(
+  db: Db,
+  opts: CallOpts,
+  halfDeg: number,
+  latitude: number,
+): Promise<AreaResult> {
+  const res = await db.supabaseFetch({
+    ...opts,
+    method: "POST",
+    path: "rpc/survey_surface_area_km2",
+    body: { p_half_deg: halfDeg, p_latitude: latitude },
+  });
+  if (!res.ok || res.json === null || res.json === undefined) return { surfaceAreaKm2: null };
+  const value = Number(res.json);
+  return { surfaceAreaKm2: Number.isFinite(value) && value > 0 ? value : null };
 }
 
 /**
@@ -248,8 +210,8 @@ function workbenchHandoff(run: {
   };
 }
 
-/** Resolve the project an AI-launched survey belongs to, BEFORE any credits
- *  are charged, per the attach-first policy: Earth Observation jobs live
+/** Resolve the project an AI-launched survey belongs to, BEFORE anything is
+ *  queued, per the attach-first policy: Earth Observation jobs live
  *  inside projects. Explicit arguments win, then the project the chat
  *  session is anchored to, then the workspace's only active project.
  *  Anything ambiguous is refused so the assistant can ask the operator —
@@ -367,9 +329,10 @@ async function resolveLaunchProject(
  *    - Validates user confirmation
  *    - Re-checks active survey lock
  *    - Resolves the owning project (attach-first: never unassigned, never guessed)
- *    - Debits credits atomically using charge_satellite_survey RPC
+ *    - Measures the ground the run will analyse
  *    - Inserts row into survey_runs table
- *    - Refunds credits automatically if queue insert fails
+ *
+ * Nothing is charged: surveying is free.
  */
 export async function launchSatelliteSurvey(
   db: Db,
@@ -397,7 +360,7 @@ export async function launchSatelliteSurvey(
     return JSON.stringify({
       status: "pending_confirmation",
       message:
-        "Satellite surveys require explicit user confirmation because credits will be deducted from your workspace ledger.",
+        "Satellite surveys require explicit user confirmation that the specification — type, target and extent — is the survey you want. They are free to run.",
     });
   }
 
@@ -431,77 +394,22 @@ export async function launchSatelliteSurvey(
   const clientName = (args.client_name || "Site Survey").trim().slice(0, 160);
   const runId = crypto.randomUUID();
 
-  // 3.5. File the survey under a project before anything is charged. A refusal
-  //      here costs nothing: the assistant asks the operator and relaunches.
+  // 3.5. File the survey under a project before anything is queued. A refusal
+  //      here leaves nothing behind: the assistant asks the operator and relaunches.
   const project = await resolveLaunchProject(db, opts, owner.workspaceId, args, sessionProjectId);
   if (!project.ok) return project.refusal;
   const projectId = project.id;
 
-  // 4. Charge credits atomically via Postgres RPC
-  const chargeRes = await db.supabaseFetch({
-    ...opts,
-    method: "POST",
-    path: "rpc/charge_satellite_survey",
-    body: {
-      p_workspace_id: owner.workspaceId,
-      p_user_id: userId || null,
-      p_operation_id: runId,
-      p_description: `Satellite ${categoryLabel} survey`,
-      p_categories: [category],
-      p_half_deg: halfDeg,
-      p_latitude: lat,
-    },
-  });
-
-  if (!chargeRes.ok) {
-    const details = chargeRes.json as { message?: string } | null;
-    const msg = details?.message || "";
-    if (msg.includes("INSUFFICIENT_AI_CREDITS")) {
-      return JSON.stringify({
-        error: "INSUFFICIENT_CREDITS",
-        message: "Your workspace has insufficient SiteSurveyor credits for this survey. Top up credits in Billing to proceed.",
-      });
-    }
-    return JSON.stringify({
-      error: `Credit charge failed (HTTP ${chargeRes.status}): ${msg}`,
-    });
-  }
-
-  const chargeData = (
-    Array.isArray(chargeRes.json) ? chargeRes.json[0] : chargeRes.json
-  ) as
-    | {
-        credits_charged: number;
-        remaining_balance: number;
-        quote: PriceQuoteResult | null;
-      }
-    | undefined;
-
-  const creditsCharged = chargeData?.credits_charged ?? 0;
-  const remainingBalance = chargeData?.remaining_balance ?? 0;
-  const quote = chargeData?.quote ?? null;
+  // 4. Measure the ground this run will analyse
+  const area = await measureAreaKm2(db, opts, halfDeg, lat);
+  const surfaceAreaKm2 = area.surfaceAreaKm2;
   const locationNote = (args.notes || args.address || "").trim() || null;
-
-  // Credits are already debited against runId; every failure below gives them back.
-  const refund = async (reason: string): Promise<void> => {
-    await db.supabaseFetch({
-      ...opts,
-      method: "POST",
-      path: "rpc/refund_workspace_ai_credits",
-      body: {
-        p_workspace_id: owner.workspaceId,
-        p_user_id: userId || null,
-        p_operation_id: runId,
-        p_reason: reason,
-      },
-    });
-  };
 
   // 5. Create the job this survey belongs to, mirroring the workbench's "new job"
   //    flow. The specification travels in description as JSON so opening the job
   //    restores the category, point and extent it was launched for. Without it the
-  //    run is orphaned: it charges and processes, but never appears under the
-  //    workspace's jobs and cannot be opened in the workbench.
+  //    run is orphaned: it processes, but never appears under the workspace's jobs
+  //    and cannot be opened in the workbench.
   const jobId = crypto.randomUUID();
   const jobRes = await db.supabaseFetch({
     ...opts,
@@ -521,10 +429,9 @@ export async function launchSatelliteSurvey(
   });
 
   if (!jobRes.ok) {
-    await refund("Satellite survey job insert failed");
     return JSON.stringify({
       error: "JOB_INSERT_FAILED",
-      message: "Could not create the survey job. Your credits have been refunded.",
+      message: "Could not create the survey job. Nothing was queued.",
     });
   }
 
@@ -549,14 +456,11 @@ export async function launchSatelliteSurvey(
       client_name: clientName,
       address: locationNote,
       estimated_minutes: 4,
-      quoted_credits: creditsCharged,
-      surface_area_km2: quote?.surface_area_km2 ?? null,
-      credit_quote: quote,
+      surface_area_km2: surfaceAreaKm2,
     },
   });
 
   if (!insertRes.ok) {
-    await refund("Satellite survey run insert failed");
     // Remove the job just created so a failed queue leaves no orphan behind.
     await db.supabaseFetch({
       ...opts,
@@ -566,7 +470,7 @@ export async function launchSatelliteSurvey(
     });
     return JSON.stringify({
       error: "QUEUE_INSERT_FAILED",
-      message: "Could not queue the survey job. Your credits have been refunded.",
+      message: "Could not queue the survey job. Nothing was queued.",
     });
   }
 
@@ -581,13 +485,12 @@ export async function launchSatelliteSurvey(
     category_label: categoryLabel,
     latitude: lat,
     longitude: lon,
-    surface_area_km2: quote?.surface_area_km2,
-    credits_charged: creditsCharged,
-    remaining_balance: remainingBalance,
+    surface_area_km2: surfaceAreaKm2,
+    cost: "free",
     status: "queued",
     stage: "Queued for a survey worker",
     estimated_minutes: 4,
-    message: `🛰️ ${categoryLabel} survey successfully launched and debited (${creditsCharged} credits). Filed under project "${project.name ?? projectId}" as job "${clientName}"; the worker is processing satellite rasters.`,
+    message: `🛰️ ${categoryLabel} survey launched, free of charge. Filed under project "${project.name ?? projectId}" as job "${clientName}"; the worker is processing satellite rasters.`,
     ...workbenchHandoff({ id: runId, job_id: jobId, project_id: projectId }),
   });
 }
@@ -613,7 +516,7 @@ export async function getSatelliteSurveyStatus(
   const runRes = await db.supabaseFetch({
     ...opts,
     method: "GET",
-    path: `survey_runs?select=id,job_id,project_id,status,stage,progress,categories,client_name,latitude,longitude,quoted_credits,surface_area_km2,result,error_message,created_at,completed_at&${workspaceParam(
+    path: `survey_runs?select=id,job_id,project_id,status,stage,progress,categories,client_name,latitude,longitude,surface_area_km2,result,error_message,created_at,completed_at&${workspaceParam(
       owner.workspaceId,
     )}&${filter}&order=created_at.desc&limit=1`,
   });
@@ -638,7 +541,6 @@ export async function getSatelliteSurveyStatus(
     client_name: string;
     latitude: number;
     longitude: number;
-    quoted_credits: number | null;
     surface_area_km2: number | null;
     result: Record<string, unknown> | null;
     error_message: string | null;
@@ -754,7 +656,7 @@ export async function getSatelliteSurveyResult(
   const runRes = await db.supabaseFetch({
     ...opts,
     method: "GET",
-    path: `survey_runs?select=id,job_id,project_id,status,stage,progress,categories,client_name,latitude,longitude,half_deg,surface_area_km2,quoted_credits,result,error_message,created_at,completed_at&${workspaceParam(
+    path: `survey_runs?select=id,job_id,project_id,status,stage,progress,categories,client_name,latitude,longitude,half_deg,surface_area_km2,result,error_message,created_at,completed_at&${workspaceParam(
       owner.workspaceId,
     )}&${filter}order=created_at.desc&limit=1`,
   });
@@ -781,7 +683,6 @@ export async function getSatelliteSurveyResult(
     longitude: number;
     half_deg: number;
     surface_area_km2: number | null;
-    quoted_credits: number | null;
     result: Record<string, unknown> | null;
     error_message: string | null;
     created_at: string;
@@ -802,7 +703,7 @@ export async function getSatelliteSurveyResult(
     longitude: run.longitude,
     half_deg: run.half_deg,
     surface_area_km2: run.surface_area_km2,
-    credits_charged: run.quoted_credits,
+    cost: "free",
     created_at: run.created_at,
     completed_at: run.completed_at,
     ...workbenchHandoff(run),

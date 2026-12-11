@@ -14,9 +14,6 @@ values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Fencing Test', 'fencing-test', 
         'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
 insert into public.workspace_members (workspace_id, user_id, role, status)
 values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'owner', 'active');
-insert into public.workspace_ai_credit_accounts (workspace_id, balance)
-values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 100);
-
 insert into public.survey_runs (id, workspace_id, created_by, latitude, longitude, status)
 values
   ('cccccccc-cccc-cccc-cccc-ccccccccccc1', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
@@ -32,12 +29,6 @@ update public.survey_runs set created_at = now() - interval '2 minutes'
 where id = 'cccccccc-cccc-cccc-cccc-ccccccccccc2';
 update public.survey_runs set created_at = now() - interval '1 minute'
 where id = 'cccccccc-cccc-cccc-cccc-ccccccccccc3';
-
--- Charge run 1 so a stale failure can be checked for an erroneous refund as well.
-select public.charge_satellite_survey(
-  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-  'cccccccc-cccc-cccc-cccc-ccccccccccc1', 'Fencing test', array['water'], 0.12, -19.5
-);
 
 select ok((select worker_id = 'worker-a' and status = 'acquiring' from public.survey_runs
            where id = 'cccccccc-cccc-cccc-cccc-ccccccccccc1'),
@@ -83,9 +74,9 @@ select ok((select status = 'acquiring' and progress = 0 and stage = 'Claimed by 
 select ok((select count(*) = 1 and min(readout) = 'new owner result'
            from public.survey_targets where run_id = 'cccccccc-cccc-cccc-cccc-ccccccccccc1'),
           'a stale publish does not delete the new owner children');
-select ok((select balance from public.workspace_ai_credit_accounts
-           where workspace_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb') < 100,
-          'a stale failure does not refund the run');
+select ok(not exists (select 1 from public.workspace_ai_credit_transactions
+                      where related_id = 'cccccccc-cccc-cccc-cccc-ccccccccccc1'),
+          'a stale failure writes nothing to the credit ledger');
 
 -- Queued and terminal runs are not active claims, even with a matching token.
 select throws_ok(

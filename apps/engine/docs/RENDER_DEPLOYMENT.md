@@ -7,8 +7,7 @@ A survey reaches it as a row in `survey_runs`.
 ```
 member opens Satellite Survey
   -> POST /functions/v1/satellite-survey   (authenticated; membership checked)
-       -> charge_satellite_survey(categories, halfDeg, lat/lon)   [priced from survey_credit_rates;
-          billing_operation_rates['satellite.survey'] = 10 credits is the floor, not the price]
+       -> survey_surface_area_km2(halfDeg, lat/lon)   [measures the ground; nothing is priced]
        -> insert survey_runs row (status = 'queued')
   -> this worker claims the row (FOR UPDATE SKIP LOCKED)
        -> runs the same raster pipeline it always ran
@@ -17,8 +16,8 @@ member opens Satellite Survey
   -> the app polls its own rows and mints a 30-minute signed URL per download
 ```
 
-If the run fails, `fail_survey_run` marks it failed **and refunds the credits** in the same
-call, so a workspace never pays for a survey the worker could not finish.
+Surveys are free, so nothing is charged when a run is queued and nothing is refunded when it
+fails: `fail_survey_run` marks the run failed and leaves the ledger alone.
 
 ---
 
@@ -29,13 +28,13 @@ The worker is useless before these exist, and it says so in its logs rather than
 1. **Schema** — `npm run db:push` applies `supabase/migrations/20261106150000_satellite_surveys.sql`,
    which creates `survey_runs`, `survey_targets`, `survey_deliverables`, the survey RPCs,
    the private `survey-deliverables` bucket with its read policies, and the
-   `satellite.survey` rate row. Apply `20261107120000_survey_credit_pricing.sql` too: it adds
-   `survey_credit_rates` and the `price_satellite_survey` / `charge_satellite_survey` pair the
-   edge function calls, and lowers `billing_operation_rates['satellite.survey']` to the floor.
+   `survey_surface_area_km2` measurement. The survey rate card and the
+   `price_satellite_survey` / `charge_satellite_survey` pair were removed by
+   `20261229000000_free_earth_observation.sql`: surveying is free.
 2. **Edge functions** — `npx supabase functions deploy satellite-survey`, then
    `npx supabase functions deploy deliverable-file`. The first is the only entry
-   point that starts a survey: it authenticates the caller and charges the
-   credits. The second is what keeps the workbench's zoomable tile map readable:
+   point that starts a survey: it authenticates the caller and validates the request.
+   The second is what keeps the workbench's zoomable tile map readable:
    the PMTiles archive is fetched as byte slices through it, so range requests
    never depend on signed-URL range support, and it re-proves workspace ownership
    per request before streaming a slice.
