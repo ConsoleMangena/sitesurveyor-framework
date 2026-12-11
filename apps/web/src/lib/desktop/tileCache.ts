@@ -47,7 +47,7 @@ export async function cachedTileUrl(url: string): Promise<string> {
 
 /**
  * Patch Leaflet's tile creation once so every tile layer (market globe,
- * transport map, EO workbench) is served through the cache in the desktop app.
+ * EO workbench) is served through the cache in the desktop app.
  */
 export function installTileCache(): void {
   if (!isTauri() || installed) return;

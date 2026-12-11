@@ -80,7 +80,7 @@ export async function setWorkspaceSettingsValue(
   const settings: Record<string, unknown> = { ...settingsRecord(current) };
   if (value === null || value === undefined || value === "") delete settings[key];
   else settings[key] = value;
-  return updateWorkspaceSettings(workspaceId, { settings: settings as Json });
+  return updateWorkspaceSettings(workspaceId, { settings: settings as unknown as NonNullable<Json> });
 }
 
 /** Sets one boolean preference inside the settings jsonb blob. */
@@ -91,5 +91,5 @@ export async function setWorkspacePreference(
 ): Promise<WorkspaceSettingsRow> {
   const current = await getWorkspaceSettings(workspaceId);
   const settings: Record<string, unknown> = { ...settingsRecord(current), [key]: value };
-  return updateWorkspaceSettings(workspaceId, { settings: settings as Json });
+  return updateWorkspaceSettings(workspaceId, { settings: settings as unknown as NonNullable<Json> });
 }

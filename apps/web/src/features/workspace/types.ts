@@ -35,7 +35,6 @@ export const WORKSPACE_VIEWS = [
   "admin_billing",
   "admin_marketplace",
   "admin_surveys",
-  "admin_transport",
   "admin_settings",
   "admin_ops",
   "settings",

@@ -65,15 +65,6 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
     changefreq: "daily",
   },
   {
-    path: "/transport",
-    title: "Hire a vehicle for a survey run | SiteSurveyor",
-    description:
-      "Hire a vehicle for a survey run: GPS pickup, road-distance fares and vehicle classes sized to the job.",
-    image: "/og/site.jpg",
-    priority: 0.7,
-    changefreq: "weekly",
-  },
-  {
     path: "/academy",
     title: "SiteSurveyor Academy | Master modern tools, earn a certificate",
     description:

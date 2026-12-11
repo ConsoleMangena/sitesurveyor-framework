@@ -6,7 +6,7 @@ import { readGnssFix } from "../desktop/gnss.ts";
  * Both public surfaces need the same behaviour — grab the device position
  * without the user ever typing coordinates, then fall back gracefully when
  * permission is denied or the hardware is missing. Keeping it here means the
- * transport page and the marketplace share one prompt, one cached fix and one
+ * public pages and the marketplace share one prompt, one cached fix and one
  * error vocabulary.
  */
 
