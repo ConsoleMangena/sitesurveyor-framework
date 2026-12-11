@@ -5,8 +5,8 @@ SiteSurveyor AI -- survey job worker
 The engine's second entry point, and the one the platform actually uses.
 
 A survey no longer arrives as an HTTP request from a browser that has to stay open. It
-arrives as a row in `survey_runs`, written by the `satellite-survey` edge function after
-that function charged the workspace's credits. This process claims the row, runs the same
+arrives as a row in `survey_runs`, written by the `satellite-survey` edge function once the
+request is validated. This process claims the row, runs the same
 raster pipeline it always ran, and publishes what came out -- scores, ranked targets, and
 the maps and KMZ files uploaded into Supabase Storage -- back onto the row.
 
@@ -420,7 +420,7 @@ def report_progress(platform: Platform, run_id: str, status: str):
 
     Every failure is swallowed. Progress is observability: a database blip while writing
     a percentage must never abort a survey that is otherwise running correctly. A stalled
-    bar is recoverable; a killed survey has already spent the workspace's credits.
+    bar is recoverable, and a killed survey can simply be queued again.
     """
 
     def report(stage: str, percent: int) -> None:

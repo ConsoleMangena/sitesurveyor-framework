@@ -1,9 +1,10 @@
 // Satellite surveying, started from inside the platform.
 //
-// This function is the only way a survey begins. It does three things the browser cannot
-// be trusted to do for itself: it proves the caller belongs to the workspace, it charges
-// the workspace's credits for the run, and it validates the request against what the
-// engine can actually answer for. Everything after that is ordinary row reads -- the
+// This function is the only way a survey begins. It does things the browser cannot be
+// trusted to do for itself: it proves the caller belongs to the workspace, it files the
+// run under the job's project, and it validates the request against what the engine can
+// actually answer for. Surveying is free, so no credits are checked, charged or
+// refunded anywhere in this path. Everything after that is ordinary row reads -- the
 // worker publishes into `survey_runs`, `survey_targets` and `survey_deliverables`, and
 // members read those tables under RLS directly, so this function is not a proxy the UI
 // has to poll through.
@@ -52,7 +53,7 @@ interface StartInput {
 const RECURRENCES = ["none", "weekly", "monthly"] as const;
 
 // Geodetic overlay sources the form can attach (SWOT, GRACE-FO, ICESat-2, Copernicus
-// DEM 12 m). They are free public data, so they price no credits — but the id list is
+// DEM 12 m). They are free public data, like the survey itself — but the id list is
 // validated here so a hand-edited request cannot smuggle an unknown source into a run.
 const GEODETIC_OVERLAY_IDS = ["swot", "grace-fo", "icesat2", "cop-dem-12"] as const;
 
@@ -64,8 +65,8 @@ function isUuid(value: unknown): value is string {
 /** Every problem with one request, in one pass.
  *
  * Returning the first failure only would make a user fix a latitude, resubmit, and then
- * discover the category list was empty. A survey costs credits, so the form should be
- * able to fail completely before it fails expensively.
+ * discover the category list was empty. A queued survey is a worker's time, so the form
+ * should be able to fail completely before it fails.
  */
 export function validate(rawBody: unknown): { input?: StartInput; problems: string[] } {
   const problems: string[] = [];
@@ -202,170 +203,28 @@ async function getMembership(
 }
 
 /**
- * Charge for the survey before the job exists as anything.
+ * How much ground the survey covers.
  *
- * Two orderings are wrong. Queueing then charging leaves a free job that a worker will
- * run for a workspace that could not pay, and the bar it reports is paid work that never
- * happened. Charging without a job id makes the later refund unaddressable, because the
- * ledger finds refunds by operation id -- so the run's id is generated here and becomes
- * that operation id, and the insert that follows either completes the pair or gives the
- * credits back.
- *
- * The amount is the platform's, not the request's. The job's own specification -- what
- * it surveys and how much ground it covers -- is priced inside the charge, so a
- * hand-edited request buys the survey it asked for and is billed for it rather than
- * naming its own price.
+ * Measured by the platform with the same box the engine labels its own extents with,
+ * so the row carries the area the worker is about to read. A measurement that cannot
+ * be read leaves the column empty rather than failing the survey: the area is a fact
+ * about the run, not a condition of running it. Nothing is charged for any of this.
  */
-async function chargeSurvey(
+async function measureSurveyKm2(
   admin: ReturnType<typeof adminClient>,
-  workspaceId: string,
-  userId: string,
-  runId: string,
-  input: StartInput,
-) {
-  const { data, error } = await admin.rpc("charge_satellite_survey", {
-    p_workspace_id: workspaceId,
-    p_user_id: userId,
-    p_operation_id: runId,
-    p_description: "Satellite survey",
-    p_categories: input.categories,
-    p_half_deg: input.halfDeg,
-    p_latitude: input.latitude,
+  halfDeg: number,
+  latitude: number,
+): Promise<number | null> {
+  const { data, error } = await admin.rpc("survey_surface_area_km2", {
+    p_half_deg: halfDeg,
+    p_latitude: latitude,
   });
-
   if (error) {
-    const message = error.message ?? "";
-    if (message.includes("INSUFFICIENT_AI_CREDITS")) {
-      return { ok: false as const, status: 402, error:
-        "This workspace has run out of SiteSurveyor credits. Buy more from Billing to survey again." };
-    }
-    if (message.includes("not configured for billing")) {
-      return { ok: false as const, status: 503, error:
-        "Satellite surveys are not priced in this project yet: push the survey migrations (npm run db:push) to enable them." };
-    }
-    if (message.includes("Not authorised")) {
-      return { ok: false as const, status: 403, error:
-        "Only an active member of this workspace can run a satellite survey." };
-    }
-    if (message.includes("Unknown survey category")) {
-      return { ok: false as const, status: 400, error:
-        `This survey cannot be priced: ${message}` };
-    }
-    return { ok: false as const, status: 503, error: "Could not charge for the survey." };
-  }
-
-  const row = (Array.isArray(data) ? data[0] : data) as
-    | {
-        transaction_id: string;
-        remaining_balance: number;
-        credits_charged: number;
-        quote: Record<string, unknown> | null;
-      }
-    | undefined;
-  return {
-    ok: true as const,
-    charged: row?.credits_charged ?? 0,
-    balance: row?.remaining_balance ?? null,
-    quote: row?.quote ?? null,
-  };
-}
-
-/**
- * Monthly credit budget, enforced before a single credit moves.
- *
- * The workspace can cap its monthly credit spend in settings (`credit_budget` in
- * workspace_settings.settings). When the cap is set, this prices the requested
- * survey, adds what the ledger has already debited this calendar month, and
- * refuses the run with a 402 when the two would cross the cap — recurring
- * surveys pause automatically because every successor passes through here too.
- * A refusal raises a notification so it is visible in the inbox and the daily
- * digest. When the cap is not set, or any read fails, the function fails open:
- * the balance check in the charge RPC is still the hard rule.
- */
-async function creditBudgetBlock(
-  admin: ReturnType<typeof adminClient>,
-  workspaceId: string,
-  userId: string,
-  input: StartInput,
-): Promise<string | null> {
-  try {
-    const { data: settingsData, error: settingsError } = await admin
-      .from("workspace_settings")
-      .select("settings")
-      .eq("workspace_id", workspaceId)
-      .maybeSingle();
-    if (settingsError) return null;
-    const settingsRow = Array.isArray(settingsData) ? settingsData[0] : settingsData;
-    const raw = settingsRow && typeof settingsRow.settings === "object" && settingsRow.settings !== null
-      ? (settingsRow.settings as Record<string, unknown>).credit_budget
-      : undefined;
-    const budget = Number(raw);
-    if (!Number.isFinite(budget) || budget <= 0) return null;
-
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
-    const { data: usageRows } = await admin
-      .from("workspace_ai_credit_transactions")
-      .select("credits_delta")
-      .eq("workspace_id", workspaceId)
-      .eq("kind", "usage")
-      .gte("created_at", monthStart.toISOString());
-    const spent = (usageRows ?? []).reduce(
-      (sum, row) =>
-        sum + Math.abs(Number((row as { credits_delta: number | null }).credits_delta ?? 0)),
-      0,
-    );
-
-    const { data: quote, error: quoteError } = await admin.rpc("price_satellite_survey", {
-      p_categories: input.categories,
-      p_half_deg: input.halfDeg,
-      p_latitude: input.latitude,
-    });
-    if (quoteError) return null;
-    const quoteCredits = Number((quote as Record<string, unknown> | null)?.credits ?? NaN);
-    if (!Number.isFinite(quoteCredits)) return null;
-    if (spent + quoteCredits <= budget) return null;
-
-    await admin.from("notifications").insert({
-      workspace_id: workspaceId,
-      user_id: userId,
-      actor_id: userId,
-      title: "Monthly credit budget reached",
-      body:
-        `${spent} of ${budget} credits spent this month, and a survey quoted at ${quoteCredits} ` +
-        "credits was refused. Recurring surveys pause while the budget is exceeded — raise the " +
-        "cap in workspace Settings or wait for next month.",
-      metadata: { type: "survey_budget", spent, budget, quote_credits: quoteCredits },
-      status: "unread",
-    });
-
-    return (
-      `Monthly credit budget of ${budget} credits reached — ${spent} already spent this month ` +
-      `and this survey would cost ${quoteCredits} more. Raise the budget in workspace Settings ` +
-      "or wait for next month; recurring surveys pause automatically while over budget."
-    );
-  } catch (error) {
-    console.error("credit budget check failed, leaving the charge path to enforce the balance", error);
+    console.error("survey surface area unavailable", error.message);
     return null;
   }
-}
-
-async function refundQuietly(
-  admin: ReturnType<typeof adminClient>,
-  workspaceId: string,
-  userId: string,
-  runId: string,
-) {
-  // The job was never created, so the money has to come back; if that itself fails the
-  // ledger is left for a human, and the user still hears about their survey failing.
-  const { error } = await admin.rpc("refund_workspace_ai_credits", {
-    p_workspace_id: workspaceId,
-    p_user_id: userId,
-    p_operation_id: runId,
-    p_reason: "Satellite survey could not be queued",
-  });
-  if (error) console.error("survey credit refund failed", runId, error.message);
+  const area = Number(data);
+  return Number.isFinite(area) && area > 0 ? area : null;
 }
 
 export async function start(
@@ -425,18 +284,10 @@ export async function start(
     }
   }
 
-  // The monthly budget cap is checked before the run id exists, so a refused
-  // survey never enters the queue and never needs a refund.
-  const budgetError = await creditBudgetBlock(admin, input.workspaceId, caller.id, input);
-  if (budgetError) return json({ error: budgetError }, 402);
-
   const runId = crypto.randomUUID();
-  const charge = await chargeSurvey(admin, input.workspaceId, caller.id, runId, input);
-  if (!charge.ok) return json({ error: charge.error }, charge.status);
-
-  // The quote travels with the run: what the survey covered and what it cost are
-  // facts about the survey, not about the moment it was queued.
-  const quote = charge.quote as { credits?: number; surface_area_km2?: number } | null;
+  // What the survey covers travels with the run: the ground analysed is a fact about
+  // the survey, not about the moment it was queued.
+  const surfaceAreaKm2 = await measureSurveyKm2(admin, input.halfDeg, input.latitude);
 
   const { data, error } = await admin
     .from("survey_runs")
@@ -458,21 +309,15 @@ export async function start(
       composite: input.composite,
       estimated_minutes: estimatedMinutes(input.categories),
       priority: input.priority,
-      quoted_credits: charge.charged,
-      surface_area_km2: quote?.surface_area_km2 ?? null,
-      credit_quote: charge.quote,
+      surface_area_km2: surfaceAreaKm2,
       batch_id: input.batchId ?? null,
       recurrence: input.recurrence ?? "none",
-      logs: [
-        "Queued from the Earth Observation workbench",
-        `Charged ${charge.charged} credits`,
-      ],
+      logs: ["Queued from the Earth Observation workbench", "Free survey — no credits charged"],
     })
     .select("*")
     .single();
 
   if (error) {
-    await refundQuietly(admin, input.workspaceId, caller.id, runId);
     console.error("survey insert failed", error.message);
     return json(
       { error: "This workspace cannot queue surveys yet: push the survey migrations (npm run db:push)." },
@@ -480,12 +325,7 @@ export async function start(
     );
   }
 
-  return json({
-    run: data,
-    creditsCharged: charge.charged,
-    remainingBalance: charge.balance,
-    quote: charge.quote,
-  });
+  return json({ run: data });
 }
 
 if (import.meta.main) Deno.serve(async (req) => {

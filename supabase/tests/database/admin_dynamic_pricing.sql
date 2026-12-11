@@ -29,11 +29,6 @@ select throws_ok(
   'P0001', 'Platform administrator access required',
   'a non-administrator cannot update an operation rate'
 );
-select throws_ok(
-  'select public.admin_update_survey_credit_rate(null, null, null, null, null, null, null)',
-  'P0001', 'Platform administrator access required',
-  'a non-administrator cannot update a survey formula'
-);
 
 select ok(has_function_privilege('authenticated', 'public.admin_get_pricing_configuration()', 'execute'),
   'the authenticated admin console can read the complete rate card');
@@ -43,9 +38,6 @@ select ok(has_function_privilege('authenticated',
 select ok(has_function_privilege('authenticated',
   'public.admin_update_billing_operation_rate(text, bigint, numeric, boolean)', 'execute'),
   'the authenticated admin console can reach the operation RPC');
-select ok(has_function_privilege('authenticated',
-  'public.admin_update_survey_credit_rate(text, text, bigint, numeric, bigint, numeric, boolean)', 'execute'),
-  'the authenticated admin console can reach the survey RPC');
 select ok(not has_function_privilege('anon', 'public.admin_get_pricing_configuration()', 'execute'),
   'anonymous callers cannot read the complete rate card');
 select ok(not has_function_privilege('anon',
@@ -54,9 +46,6 @@ select ok(not has_function_privilege('anon',
 select ok(not has_function_privilege('anon',
   'public.admin_update_billing_operation_rate(text, bigint, numeric, boolean)', 'execute'),
   'anonymous callers cannot update operation rates');
-select ok(not has_function_privilege('anon',
-  'public.admin_update_survey_credit_rate(text, text, bigint, numeric, bigint, numeric, boolean)', 'execute'),
-  'anonymous callers cannot update survey formulas');
 
 insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 values (
@@ -78,13 +67,10 @@ select lives_ok($$
       125, null, null, 6.25, 1.25, 0.22, false, 11
     );
     perform public.admin_update_billing_operation_rate('ai.chat', 3, 0.04, false);
-    perform public.admin_update_survey_credit_rate(
-      'water', 'Edited groundwater survey', 5, 0.00018001, 11, 0.18, false
-    );
     execute 'reset role';
   end;
   $do$;
-$$, 'a platform administrator can save all three types of pricing');
+$$, 'a platform administrator can save packages and operation rates');
 
 select is(
   (select row(label, description, credits, amount, estimated_infrastructure_cost,
@@ -99,13 +85,6 @@ select is(
    from public.billing_operation_rates where operation = 'ai.chat'),
   row(3::bigint, 0.04::numeric, false)::text,
   'edited operation credits, estimated cost and active status persist'
-);
-select is(
-  (select row(label, base_credits, per_hectare_credits, minimum_credits, estimated_cost, active)::text
-   from public.survey_credit_rates where category = 'water'),
-  row('Edited groundwater survey', 5::bigint, 0.00018001::numeric,
-    11::bigint, 0.18::numeric, false)::text,
-  'survey formulas retain eight-decimal rates and inactive status'
 );
 select lives_ok($$
   do $do$
@@ -134,18 +113,6 @@ select throws_ok($$
   $do$;
 $$, 'P0001', 'Billing operation rate not found',
   'an administrator cannot create an operation through the update RPC');
-select throws_ok($$
-  do $do$
-  begin
-    execute 'set local role authenticated';
-    perform public.admin_update_survey_credit_rate(
-      'geothermal', 'Missing', 0, 0, 0, 0, true
-    );
-    execute 'reset role';
-  end;
-  $do$;
-$$, 'P0001', 'Survey credit rate not found',
-  'an administrator cannot create a survey category through the update RPC');
 select throws_ok($$
   do $do$
   begin
@@ -182,18 +149,6 @@ select throws_ok($$
   end;
   $do$;
 $$, 'P0001', 'Package price must be a positive finite amount', 'non-finite package prices are refused');
-select throws_ok($$
-  do $do$
-  begin
-    execute 'set local role authenticated';
-    perform public.admin_update_survey_credit_rate(
-      'water', 'Invalid formula', 0, 'NaN'::numeric, 0, 0, true
-    );
-    execute 'reset role';
-  end;
-  $do$;
-$$, 'P0001', 'Survey rates and cost estimates must be nonnegative finite amounts',
-  'non-finite survey rates are refused');
 
 select * from finish();
 rollback;
