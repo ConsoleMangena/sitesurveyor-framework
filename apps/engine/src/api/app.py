@@ -66,6 +66,79 @@ class RunPayload(BaseModel):
     weights: dict[str, dict[str, float]] = Field(default_factory=dict)
 
 
+class ExecPayload(BaseModel):
+    """Python source for the console. Runs in a subprocess, not in the sidecar:
+    the engines mutate module state, and user code must never corrupt a
+    survey mid-flight. Same trust model as the QGIS console — the analyst's
+    own machine, their own files, no artificial restrictions."""
+
+    code: str
+    timeout_seconds: int = Field(default=300, ge=1, le=3600)
+
+
+def _run_console_code(code: str, timeout_seconds: int) -> None:
+    """Execute console code in a fresh interpreter and stream its output.
+
+    The child runs with the engine importable (`import src.config as cfg`
+    works) and the engine root as cwd, so artifacts written to `cfg.OUT`
+    appear in the workbench layer tree and artifact list after the run.
+    """
+    import subprocess
+    import sys
+    import tempfile
+    import threading
+    from pathlib import Path
+
+    code_path = Path(tempfile.gettempdir()) / f"sitesurveyor-console-{os.getpid()}.py"
+    code_path.write_text(code, encoding="utf-8")
+
+    # A script launched by absolute path puts its own directory on sys.path,
+    # not the cwd — the engine root has to be importable explicitly.
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(cfg.ROOT), env.get("PYTHONPATH", "")) if part
+    )
+
+    killed = threading.Event()
+
+    try:
+        process = subprocess.Popen(
+            [sys.executable, "-u", str(code_path)],
+            cwd=str(cfg.ROOT),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+        def _kill() -> None:
+            killed.set()
+            process.kill()
+
+        watchdog = threading.Timer(timeout_seconds, _kill)
+        watchdog.daemon = True
+        watchdog.start()
+
+        try:
+            assert process.stdout is not None
+            for line in process.stdout:
+                print(line, end="")  # the job's captured stdout streams it to the UI
+        finally:
+            watchdog.cancel()
+
+        exit_code = process.wait()
+        if exit_code != 0:
+            # A Windows kill lands as exit code 1, not a negative signal —
+            # the event is the reliable witness.
+            if killed.is_set():
+                raise RuntimeError(f"console code killed after exceeding {timeout_seconds}s")
+            raise RuntimeError(f"console code exited with code {exit_code}")
+    finally:
+        code_path.unlink(missing_ok=True)
+
+
 def create_app() -> FastAPI:
     manager = JobManager()
 
@@ -259,6 +332,14 @@ def create_app() -> FastAPI:
         from src.report import generate_site_dossier
 
         return _submit("dossier", "Generate site dossier", generate_site_dossier)
+
+    @app.post("/exec")
+    def exec_code(payload: ExecPayload) -> dict[str, Any]:
+        if not payload.code.strip():
+            raise HTTPException(status_code=400, detail="no code to run")
+        title = f"Console ({len(payload.code.splitlines())} lines)"
+        fn = lambda: _run_console_code(payload.code, payload.timeout_seconds)  # noqa: E731
+        return _submit("exec", title, fn)
 
     @app.get("/jobs")
     def jobs() -> list[dict[str, Any]]:

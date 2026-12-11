@@ -158,6 +158,10 @@ export class EngineApi {
     return this.post<JobInfo>("/dossier");
   }
 
+  exec(code: string, timeoutSeconds = 300): Promise<JobInfo> {
+    return this.post<JobInfo>("/exec", { code, timeout_seconds: timeoutSeconds });
+  }
+
   setTarget(payload: { lat: number; lon: number; half_deg: number; client: string; address: string }): Promise<unknown> {
     return this.post("/target", payload);
   }
