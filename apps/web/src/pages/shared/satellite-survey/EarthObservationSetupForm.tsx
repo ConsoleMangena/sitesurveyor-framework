@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   Check,
@@ -37,6 +38,7 @@ import {
 } from "../../../lib/surveys/sources.ts";
 import { areaText, type SurveyQuote } from "../../../lib/surveys/pricing.ts";
 import { useSurveyQuote } from "../../../lib/hooks/useSurveyQuote.ts";
+import { invokeShell, isTauri } from "@/lib/desktop/tauri";
 import {
   jobSpecFrom,
   jobSpecProblems,
@@ -110,6 +112,17 @@ export default function EarthObservationSetupForm({
   const [shapefileBounds, setShapefileBounds] = useState<ShapefileBounds | null>(null);
   const [shapefileError, setShapefileError] = useState<string | null>(null);
   const [shapefileBusy, setShapefileBusy] = useState(false);
+
+  /** Opens the local Python workbench instead of queueing a guided survey. */
+  const openSandbox = async () => {
+    try {
+      await invokeShell("workbench_open");
+    } catch (err) {
+      toast.error("Could not open the sandbox", {
+        description: err instanceof Error ? err.message : "The engine could not be started.",
+      });
+    }
+  };
 
   const parsedLatitude = parseCoordinate(latitude);
   const parsedLongitude = parseCoordinate(longitude);
@@ -316,6 +329,7 @@ export default function EarthObservationSetupForm({
                   onChange={(id) => setCategory(id)}
                   triggerClassName={fieldClass}
                   disabled={saving}
+                  onOpenSandbox={isTauri() ? () => void openSandbox() : undefined}
                 />
                 <p className="text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
                   {SURVEY_CATEGORY_OPTIONS.find((option) => option.id === category)?.blurb}

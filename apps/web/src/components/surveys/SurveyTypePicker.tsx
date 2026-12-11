@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronDown, Droplets, Gem, Mountain, ShieldAlert } from "lucide-react";
+import { Check, ChevronDown, Droplets, FlaskConical, Gem, Mountain, ShieldAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.tsx";
@@ -9,6 +9,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandSeparator,
 } from "@/components/ui/command.tsx";
 import { cn } from "@/lib/utils.ts";
 import type { SurveyCategory } from "../../lib/repositories/satelliteSurveys.ts";
@@ -35,6 +36,12 @@ interface SurveyTypePickerProps {
   triggerPrefix?: string;
   align?: "start" | "end" | "center";
   disabled?: boolean;
+  /**
+   * Offer "Open Sandbox" — the local Python workbench — as an alternative to
+   * picking a guided survey type. Provided only where the desktop shell can
+   * spawn the engine; selecting it does NOT change the survey type.
+   */
+  onOpenSandbox?: () => void;
 }
 
 /**
@@ -50,6 +57,7 @@ export default function SurveyTypePicker({
   triggerPrefix,
   align = "start",
   disabled = false,
+  onOpenSandbox,
 }: SurveyTypePickerProps) {
   const [open, setOpen] = useState(false);
   const selected = SURVEY_CATEGORY_OPTIONS.find((option) => option.id === value) ?? SURVEY_CATEGORY_OPTIONS[0];
@@ -118,6 +126,30 @@ export default function SurveyTypePicker({
                 </CommandItem>
               );
             })}
+            {onOpenSandbox ? (
+              <>
+                <CommandSeparator />
+                <CommandItem
+                  value="open sandbox python workbench local engine analysis"
+                  onSelect={() => {
+                    onOpenSandbox();
+                    setOpen(false);
+                  }}
+                  className="flex items-start gap-3 py-2.5"
+                >
+                  <FlaskConical className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-foreground">Open Sandbox</span>
+                    <span className="block text-xs leading-snug text-muted-foreground">
+                      Skip the guided run — drive the Python engine directly in the workbench.
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
+                    local engine
+                  </span>
+                </CommandItem>
+              </>
+            ) : null}
           </CommandList>
         </Command>
       </PopoverContent>
