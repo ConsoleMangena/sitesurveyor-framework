@@ -8,6 +8,7 @@
 
 import { Satellite } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { invokeShell, isTauri } from "@/lib/desktop/tauri";
 
 export default function WorkbenchLauncher() {
@@ -18,6 +19,11 @@ export default function WorkbenchLauncher() {
     setOpening(true);
     try {
       await invokeShell("workbench_open");
+    } catch (error) {
+      // A silent failure here reads as a dead button — say what happened.
+      toast.error("Could not open the Earth Observation workbench", {
+        description: error instanceof Error ? error.message : "The engine window could not start.",
+      });
     } finally {
       setOpening(false);
     }
