@@ -344,40 +344,29 @@ pub fn run() {
             // the navigation and new-window handlers are only settable on the
             // builder. Size and minimum size match the config the frontend
             // layout expects.
-            let mut window_builder =
-                WebviewWindowBuilder::new(&handle, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-                    .title("SiteSurveyor")
-                    .inner_size(1280.0, 800.0)
-                    .min_inner_size(1024.0, 700.0)
-                    .resizable(true)
-                    .center()
-                    .on_navigation(move |url| on_navigation(&navigation_handle, url))
-                    .on_new_window(move |url, _features| on_new_window(&new_window_handle, url))
-                    .on_page_load(|window, payload| {
-                        if !matches!(payload.event(), PageLoadEvent::Finished) {
-                            return;
-                        }
+            WebviewWindowBuilder::new(&handle, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+                .title("SiteSurveyor")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(1024.0, 700.0)
+                .resizable(true)
+                .center()
+                .on_navigation(move |url| on_navigation(&navigation_handle, url))
+                .on_new_window(move |url, _features| on_new_window(&new_window_handle, url))
+                .on_page_load(|window, payload| {
+                    if !matches!(payload.event(), PageLoadEvent::Finished) {
+                        return;
+                    }
 
-                        let app = window.app_handle();
-                        let state = app.state::<DeepLinkState>();
-                        state.loaded.store(true, Ordering::Relaxed);
+                    let app = window.app_handle();
+                    let state = app.state::<DeepLinkState>();
+                    state.loaded.store(true, Ordering::Relaxed);
 
-                        let pending = state.pending.lock().unwrap().take();
-                        if let Some(path) = pending {
-                            navigate_to(app, &path);
-                        }
-                    });
-
-            // Debug builds expose the WebView2 DevTools protocol so the real
-            // window can be inspected (console, DOM, screenshots) over
-            // http://127.0.0.1:9333 — release builds do not.
-            #[cfg(debug_assertions)]
-            {
-                window_builder = window_builder
-                    .additional_browser_args("--remote-debugging-port=9333");
-            }
-
-            window_builder.build()?;
+                    let pending = state.pending.lock().unwrap().take();
+                    if let Some(path) = pending {
+                        navigate_to(app, &path);
+                    }
+                })
+                .build()?;
 
             // Make sure the protocol is registered even when the app was
             // installed from an archive that could not write the registry
@@ -389,6 +378,19 @@ pub fn run() {
 
             watch_deep_links(&handle);
             build_tray(&handle)?;
+
+            // Dev aid: SITESURVEYOR_OPEN_WORKBENCH=1 starts the app with the
+            // workbench window open, so its startup can be exercised without
+            // a click.
+            if std::env::var("SITESURVEYOR_OPEN_WORKBENCH").is_ok() {
+                let workbench_handle = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    if let Err(error) = tauri::async_runtime::block_on(engine::workbench_open(workbench_handle)) {
+                        eprintln!("desktop shell: workbench auto-open failed: {error}");
+                    }
+                });
+            }
 
             Ok(())
         })

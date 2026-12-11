@@ -228,8 +228,11 @@ pub fn engine_shutdown(app: &AppHandle) {
 /// a direct route URL would 404 on the packaged asset server, which serves
 /// files, not SPA fallbacks. The navigate-if-different guard keeps the page
 /// load handler from reloading a window that is already on the route.
+///
+/// Deliberately `async`: window creation waits on the event loop, and a
+/// synchronous command would hold the thread that has to answer it.
 #[tauri::command]
-pub fn workbench_open(app: AppHandle) -> Result<(), String> {
+pub async fn workbench_open(app: AppHandle) -> Result<(), String> {
     engine_start(app.clone())?;
 
     if let Some(window) = app.get_webview_window(WORKBENCH_WINDOW) {
