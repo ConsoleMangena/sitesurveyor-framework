@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SiteSurveyor — A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems</title>
+    <meta
+      name="description"
+      content="SiteSurveyor is an open-source, multi-tenant workspace that keeps a continuous operational record of surveying work — quotes, jobs, evidence, invoices, payments — with Solana used only where database guarantees are insufficient."
+    />
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Manrope:wght@400..800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" href="#top">
+          <img src="assets/logo.svg" alt="SiteSurveyor logo" width="34" height="24" />
+          <span>SiteSurveyor</span>
+        </a>
+        <nav class="site-nav" id="site-nav" aria-label="Sections">
+          <a href="#problem">Problem</a>
+          <a href="#what">What it is</a>
+          <a href="#capabilities">Capabilities</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#contributions">Contributions</a>
+          <a href="#limits">Honest limits</a>
+          <a class="nav-cta" href="https://sitesurveyor.tech" target="_blank" rel="noopener">Live app ↗</a>
+        </nav>
+        <button class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="site-nav">
+          <span class="visually-hidden">Toggle navigation</span>
+          <span aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- ============ Hero ============ -->
+      <section class="hero" id="top">
+        <div class="shell">
+          <p class="eyebrow">An open-source reference architecture</p>
+          <h1>
+            A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable
+            Surveying Systems
+          </h1>
+          <p class="lede">
+            SiteSurveyor is a multi-tenant workspace that keeps a continuous operational
+            record of each project — jobs, quotes, invoices, evidence and payments — in a
+            single PostgreSQL database with row-level security. Solana is used only where
+            database guarantees are insufficient.
+          </p>
+          <div class="cta-row">
+            <a class="button" href="https://sitesurveyor.tech" target="_blank" rel="noopener">Visit the live app</a>
+            <a class="button ghost" href="https://doi.org/10.5281/zenodo.24288094" target="_blank" rel="noopener">Read the preprint (PDF)</a>
+            <a class="button ghost" href="https://github.com/ConsoleMangena/sitesurveyor-framework" target="_blank" rel="noopener">View the source</a>
+          </div>
+          <ul class="meta-row" role="list">
+            <li>MIT licensed</li>
+            <li>DOI 10.5281/zenodo.24288094</li>
+            <li>React 19 · Supabase · Solana · Python</li>
+            <li>An Eineva Labs product</li>
+          </ul>
+          <figure class="hero-figure">
+            <img
+              src="assets/workspace-preview.png"
+              alt="SiteSurveyor workspace preview showing the project dashboard"
+              loading="eager"
+            />
+            <figcaption>The workspace: projects, jobs, evidence and finance in one record.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- ============ Problem ============ -->
+      <section class="section" id="problem">
+        <div class="shell">
+          <p class="eyebrow">The problem</p>
+          <h2>A survey engagement yields more than coordinates</h2>
+          <p class="section-lede">
+            It produces a quotation, a schedule, a crew assignment, field observations,
+            photographs, CAD drawings, cost records, an invoice and ultimately payment. In
+            common practice these artifacts are scattered across separate systems, linked
+            only by a project identifier that is routinely re-entered at every boundary.
+          </p>
+          <div class="card-grid two">
+            <article class="card">
+              <h3>Operational</h3>
+              <p>
+                The state of a job must be reconstructed from multiple partial views, and
+                that reconstruction is often stale. One workspace holds the record end to
+                end instead.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Evidential</h3>
+              <p>
+                Once a file is delivered to a client or regulator, it is difficult to prove
+                it is the same file that was produced in the field. Anchored digests make
+                that check possible without exposing contents.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ What it is ============ -->
+      <section class="section alt" id="what">
+        <div class="shell">
+          <p class="eyebrow">What SiteSurveyor is</p>
+          <h2>Hybrid by default</h2>
+          <p class="section-lede">
+            Instead of buying another tool for each stage, one workspace holds the record
+            end to end, and external systems are used only for capabilities the workspace
+            cannot provide. Confidential survey content stays off-chain in the database.
+          </p>
+          <div class="card-grid three">
+            <article class="card">
+              <h3>Wallet-based authentication</h3>
+              <p>
+                Sign In With Solana alongside email and GitHub. A cryptographically random
+                nonce, wallet-signed, linked to the workspace profile.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Stablecoin settlement</h3>
+              <p>
+                USDC transfers settled on the selected cluster, kept visually and
+                behaviourally distinct from the fiat prepaid rail.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Wallet-signed SHA-256 digests</h3>
+              <p>
+                A third party can verify a file has not changed without ever seeing its
+                contents. Two modes: hash-only by default, opt-in encrypted full-file.
+              </p>
+            </article>
+          </div>
+          <div class="card-grid two">
+            <article class="card">
+              <h3>AI as an operational actor</h3>
+              <p>
+                Not a chat window: the assistant calls a typed, allowlisted tool surface
+                scoped to the caller's workspace, reads its own writes back before
+                reporting success, and requires explicit confirmation for destructive
+                operations.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Earth-observation engine</h3>
+              <p>
+                An asynchronous Python worker screens open Earth-observation imagery into
+                ranked field targets and deliverables the workspace can render.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Capabilities ============ -->
+      <section class="section" id="capabilities">
+        <div class="shell">
+          <p class="eyebrow">Implemented today</p>
+          <h2>What you can do</h2>
+          <div class="card-grid three">
+            <article class="card">
+              <h3>Projects &amp; teams</h3>
+              <p>
+                Projects, jobs, clients, quotes, invoices, crew assignment, scheduling,
+                time and expenses.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Evidence</h3>
+              <p>
+                File manager with versions and soft delete; hash-only or optional encrypted
+                full-file anchoring on Solana.
+              </p>
+            </article>
+            <article class="card">
+              <h3>AI</h3>
+              <p>
+                Streaming chat with conversation memory and allowlisted tools over
+                workspace data, files and CAD records.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Surveying tools</h3>
+              <p>
+                Project CAD models readable by the AI, and job-scoped Earth Observation
+                reports from the Python engine.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Market</h3>
+              <p>
+                Instruments, professionals, firms, jobs, training and map discovery, with
+                on-chain payment.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Workspaces</h3>
+              <p>
+                Personal and business workspaces with row-level security, plus platform
+                administration views.
+              </p>
+            </article>
+          </div>
+          <p class="note">
+            Commit defaults are Solana devnet and PesePay sandbox — demonstration values,
+            not production settlement. The mobile shell is still a placeholder.
+          </p>
+        </div>
+      </section>
+
+      <!-- ============ Architecture ============ -->
+      <section class="section alt" id="architecture">
+        <div class="shell">
+          <p class="eyebrow">Architecture</p>
+          <h2>One record, few moving parts</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Component</th>
+                  <th scope="col">Responsibility</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>apps/web</code></td>
+                  <td>React 19 SPA/PWA — workspaces, projects, jobs, files, finance, market.</td>
+                </tr>
+                <tr>
+                  <td><code>apps/desktop</code></td>
+                  <td>Tauri (Rust) shell over the web bundle: native window, installers, external-link handling.</td>
+                </tr>
+                <tr>
+                  <td><code>apps/engine</code></td>
+                  <td>Python satellite engine — raster pipelines into ranked field targets; exposes MCP.</td>
+                </tr>
+                <tr>
+                  <td><code>supabase/functions</code></td>
+                  <td>Edge Functions for AI chat, wallet auth, Solana data, fiat operations, survey dispatch.</td>
+                </tr>
+                <tr>
+                  <td><code>supabase/migrations</code></td>
+                  <td>Postgres schema and RLS policies; together they rebuild the database from empty.</td>
+                </tr>
+                <tr>
+                  <td><code>ai-gateway</code></td>
+                  <td>Optional self-hosted AI host with the same agent contract; hosts the MCP server.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="section-lede">
+            The data core is not bound to surveying: any practice that must keep a private
+            operational record and later prove what was produced can reuse these
+            foundations.
+          </p>
+        </div>
+      </section>
+
+      <!-- ============ Contributions ============ -->
+      <section class="section" id="contributions">
+        <div class="shell">
+          <p class="eyebrow">Contributions</p>
+          <h2>What the reference architecture contributes</h2>
+          <ol class="contribution-list">
+            <li>
+              <strong>A tenant-scoped data core</strong> that connects quote, project, job,
+              evidence, cost and payment to a single record, enforced by PostgreSQL
+              row-level security, not only by application code.
+            </li>
+            <li>
+              <strong>An evidence-anchoring service</strong> with two modes: hash-only
+              (publishes an attachment identifier and a SHA-256 digest) and opt-in
+              full-file mode (AES-256-GCM encrypted chunks under a user-held key, where the
+              chain receives only a manifest hash).
+            </li>
+            <li>
+              <strong>An allowlisted agent tool surface</strong> — a bounded agent rather
+              than a better agent loop, with schema-validated writes, read-back
+              verification and confirmation for deletes.
+            </li>
+            <li>
+              <strong>A satellite analysis engine</strong> that turns open
+              Earth-observation products into ranked field targets and deliverables the
+              workspace can render.
+            </li>
+            <li>
+              <strong>An honest deployment and verification story</strong>, including
+              sandboxed and unimplemented components.
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- ============ Honest limits ============ -->
+      <section class="section alt" id="limits">
+        <div class="shell">
+          <p class="eyebrow">Honest limits</p>
+          <h2>What an anchored digest does and does not establish</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Established</th>
+                  <th scope="col">Not established</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>The presented bytes equal the digested bytes</td>
+                  <td>Who produced the bytes</td>
+                </tr>
+                <tr>
+                  <td>The digest existed on-chain at a slot</td>
+                  <td>That the survey is correct</td>
+                </tr>
+                <tr>
+                  <td>The wallet paid for and signed the statement</td>
+                  <td>Legal ownership or title</td>
+                </tr>
+                <tr>
+                  <td>The manifest identifies the chunk set</td>
+                  <td>Confidentiality of the plaintext</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">
+            Anchoring proves that a wallet anchored a digest at a time and nothing more. The
+            system does not certify survey accuracy, does not make a sandbox payment
+            settled, and does not treat a hash as proof of authorship.
+          </p>
+        </div>
+      </section>
+
+      <!-- ============ Get it ============ -->
+      <section class="section" id="get-it">
+        <div class="shell">
+          <p class="eyebrow">Get it</p>
+          <h2>Run it yourself</h2>
+          <p class="section-lede">
+            The reference web app is deployed at
+            <a href="https://sitesurveyor.tech" target="_blank" rel="noopener">sitesurveyor.tech</a>
+            — the maintainer's own instance. For your own data, deploy from the repository
+            and supply your own accounts.
+          </p>
+          <div class="card-grid three">
+            <article class="card link-card">
+              <h3><a href="https://sitesurveyor.tech/downloads" target="_blank" rel="noopener">Desktop app ↗</a></h3>
+              <p>Windows installers (NSIS/MSI) from the latest GitHub release; macOS and Linux build from source.</p>
+            </article>
+            <article class="card link-card">
+              <h3><a href="https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest" target="_blank" rel="noopener">Releases ↗</a></h3>
+              <p>The built web bundle and signed installers, cut from <code>v*</code> tags with updater artifacts.</p>
+            </article>
+            <article class="card link-card">
+              <h3><a href="https://github.com/ConsoleMangena/sitesurveyor-framework" target="_blank" rel="noopener">Repository ↗</a></h3>
+              <p>Quick start, design, security and authentication docs live alongside the code.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="shell">
+        <div class="footer-inner">
+          <a class="brand" href="#top">
+            <img src="assets/logo.svg" alt="SiteSurveyor logo" width="34" height="24" />
+            <span>SiteSurveyor</span>
+          </a>
+          <p>
+            An open-source initiative and Eineva Labs product. MIT licensed — see the
+            repository for the full license, security policy and citation record.
+          </p>
+        </div>
+        <p class="citation">
+          Mangena, C. (2026). <em>SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture
+          for Secure and Verifiable Surveying Systems</em>. Zenodo.
+          <a href="https://doi.org/10.5281/zenodo.24288094" target="_blank" rel="noopener">https://doi.org/10.5281/zenodo.24288094</a>
+        </p>
+      </div>
+    </footer>
+
+    <script src="script.js"></script>
+  </body>
+</html>
