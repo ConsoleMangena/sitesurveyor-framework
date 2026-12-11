@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Store } from "lucide-react";
 import AuthBackground from "../AuthBackground";
-import BlocksAnimation from "./BlocksAnimation";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { cn } from "@/lib/utils";
 import { isDesktopShell } from "@/lib/platform";
@@ -26,9 +25,11 @@ export interface AuthShellProps {
 }
 
 /**
- * Shared frame for every authentication screen: the sheet is split like a
- * plan — a decorative animation on the left, the working column
- * (brand, heading, controls, escape hatch) on the right.
+ * Shared frame for every authentication screen: one calm page, not a pane.
+ * The page is a single centred measure — a slim top bar (market escape, theme
+ * toggle), the working column (brand moment, heading, controls), and a footer
+ * band — over the faint drafting-board backdrop. The document scrolls
+ * naturally; there is no boxed sheet with its own scroller.
  *
  * Each page supplies its own content so it can own its form state, validation
  * and loading states; this component owns only the chrome around it, which
@@ -47,59 +48,55 @@ export default function AuthShell({
     <div className="auth-board">
       <AuthBackground />
 
-      <div className="auth-sheet">
-        <aside className="auth-plat" aria-hidden="true">
-          <BlocksAnimation />
-        </aside>
+      <header className="auth-topbar">
+        {!isDesktopShell() ? (
+          <Link to="/market" className="auth-escape" aria-label="Surveyor's Market">
+            <Store className="size-4" aria-hidden="true" />
+            <span className="auth-escape-full">Surveyor's Market</span>
+            <span className="auth-escape-short">Market</span>
+          </Link>
+        ) : (
+          <span aria-hidden="true" />
+        )}
+        <ThemeToggle />
+      </header>
 
-        <section className="auth-side">
-          <header className="auth-side-bar">
-            {!isDesktopShell() && (
-              <Link to="/market" className="auth-escape" aria-label="Surveyor's Market">
-                <Store className="size-4" aria-hidden="true" />
-                <span className="auth-escape-full">Surveyor's Market</span>
-                <span className="auth-escape-short">Market</span>
-              </Link>
-            )}
-            <ThemeToggle />
-          </header>
-
-          <div className={cn("auth-side-body", wide && "auth-side-body--wide", className)}>
-            {showBrand ? (
-              <div className="auth-brand">
-                <img
-                  src="/logo.svg"
-                  alt=""
-                  className="auth-brand-mark"
-                  width={34}
-                  height={34}
-                />
-                <div className="auth-brand-text">
-                  <h1 className="auth-wordmark">SiteSurveyor</h1>
-                  {description ? (
-                    <p className="auth-tagline">{description}</p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-
-            {/* The page heading is independent of the brand block: pages that
-                render their own brand (the wallet screen) still need one. */}
-            {title || (!showBrand && description) ? (
-              <div className="auth-head">
-                {title ? <h2 className="auth-title">{title}</h2> : null}
-                {!showBrand && description ? (
+      <main className="auth-stage">
+        <div className={cn("auth-col", wide && "auth-col--wide", className)}>
+          {showBrand ? (
+            <div className="auth-brand">
+              <img
+                src="/logo.svg"
+                alt=""
+                className="auth-brand-mark"
+                width={44}
+                height={44}
+              />
+              <div className="auth-brand-text">
+                <h1 className="auth-wordmark">SiteSurveyor</h1>
+                {description ? (
                   <p className="auth-tagline">{description}</p>
                 ) : null}
               </div>
-            ) : null}
+            </div>
+          ) : null}
 
-            {children}
-          </div>
+          {/* The page heading is independent of the brand block: pages that
+              render their own brand (the wallet screen) still need one. */}
+          {title || (!showBrand && description) ? (
+            <div className="auth-head">
+              {title ? <h2 className="auth-title">{title}</h2> : null}
+              {!showBrand && description ? (
+                <p className="auth-tagline">{description}</p>
+              ) : null}
+            </div>
+          ) : null}
 
-          {footer ? <footer className="auth-side-foot">{footer}</footer> : null}
-        </section>
-      </div>
+          {children}
+        </div>
+      </main>
+
+      {footer ? <footer className="auth-foot">{footer}</footer> : null}
     </div>
   );
 }
