@@ -43,6 +43,7 @@ export const loadStore = lazy("@tauri-apps/plugin-store", () => import("@tauri-a
 export const loadSerial = lazy("tauri-plugin-serialport-api", () => import("tauri-plugin-serialport-api"));
 export const loadUpdater = lazy("@tauri-apps/plugin-updater", () => import("@tauri-apps/plugin-updater"));
 export const loadProcess = lazy("@tauri-apps/plugin-process", () => import("@tauri-apps/plugin-process"));
+export const loadWindow = lazy("@tauri-apps/api/window", () => import("@tauri-apps/api/window"));
 
 /** Invoke a shell command; resolves to null outside the desktop shell. */
 export async function invokeShell<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
