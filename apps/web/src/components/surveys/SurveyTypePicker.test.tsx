@@ -68,4 +68,30 @@ describe("SurveyTypePicker", () => {
     render(<SurveyTypePicker value="water" onChange={vi.fn()} disabled />);
     expect(screen.getByRole("combobox")).toBeDisabled();
   });
+
+  it("offers Open Sandbox after the survey types when a handler is given", () => {
+    render(<SurveyTypePicker value="water" onChange={vi.fn()} onOpenSandbox={vi.fn()} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Choose the survey type" }));
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(SURVEY_CATEGORY_OPTIONS.length + 1);
+    expect(options[options.length - 1]).toHaveTextContent("Open Sandbox");
+  });
+
+  it("opens the sandbox without changing the selected survey type", () => {
+    const onOpenSandbox = vi.fn();
+    const onChange = vi.fn();
+    render(<SurveyTypePicker value="water" onChange={onChange} onOpenSandbox={onOpenSandbox} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Choose the survey type" }));
+    fireEvent.click(screen.getByText("Open Sandbox"));
+    expect(onOpenSandbox).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    // The trigger still shows the chosen type — a sandbox trip is not a selection.
+    expect(screen.getByRole("combobox")).toHaveTextContent("Water");
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+  });
+
+  it("hides Open Sandbox when no handler is given", () => {
+    openPicker();
+    expect(screen.queryByText("Open Sandbox")).toBeNull();
+  });
 });
