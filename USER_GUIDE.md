@@ -68,7 +68,8 @@ the manifest and reassembles before offering the file. Anchors created before en
 labelled **unencrypted (legacy)**. Deleting a record removes private copies only; the Memo stays.
 
 **Earth Observation.** A session is tied to a workspace job. Enter the target coordinate and the
-observation extent (AOI) — those two inputs price the credit quote — pick the survey type and launch.
+observation extent (AOI) — those two inputs measure the ground the survey covers — pick the survey
+type and launch. Surveying is free: no credits are charged, however many surveys you run.
 The engine classifies the imagery and the workbench drapes the result over the basemap. A mineral run
 screens nine deposit styles (gold, iron ore, nickel and PGM, chromium, copper-zinc-lead, lithium
 pegmatite, manganese, bauxite, REE) and lists what this sensor set cannot screen (kimberlite diamonds,

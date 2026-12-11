@@ -74,7 +74,7 @@ flowchart TB
 | `solana-data`, `pesepay`, `web3-auth` | RPC proxy and market cache; fiat operations; SIWS nonces and wallet linking |
 | `market-verify-payment` | Confirms a marketplace transfer on chain; the only writer of an order's `completed` status |
 | `market-chat` | Market concierge — anonymous, rate-limited, read-only tools used by the assistant |
-| `satellite-survey` | Authenticated survey job intake and credit-priced dispatch to the engine |
+| `satellite-survey` | Authenticated survey job intake and free dispatch to the engine |
 | `supabase/migrations` | `20260823000000_base_schema.sql` is a dump of the deployed schema; later files are incremental. Together they rebuild the database from empty |
 | `ai-gateway` | Optional Node static host and self-hosted `/api/chat` using the same agent contract; hosts the MCP server |
 

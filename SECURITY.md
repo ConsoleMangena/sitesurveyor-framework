@@ -182,13 +182,12 @@ actions require a written reason of at least three characters. A refund applies 
 that reached `completed`; a table check requires `refunded` rows to carry `refunded_at` and
 `refund_reason`, which only the function sets.
 
-**Platform pricing.** Admin → Pricing uses four additional browser-callable `security definer`
-exceptions: `admin_get_pricing_configuration()`, `admin_update_billing_package()`,
-`admin_update_billing_operation_rate()` and `admin_update_survey_credit_rate()`. They are executable
-by `authenticated`, not `anon`, and each call re-checks `profiles.is_platform_admin`; ordinary users
-cannot use them to read inactive rates or write prices. Package and survey identifiers and package
-kinds are immutable, all numeric inputs are checked in Postgres, and the pricing tables still expose
-only active rows through their SELECT policies. These RPCs update existing configuration rows and do
+**Platform pricing.** Admin → Pricing uses three additional browser-callable `security definer`
+exceptions: `admin_get_pricing_configuration()`, `admin_update_billing_package()` and
+`admin_update_billing_operation_rate()`. They are executable by `authenticated`, not `anon`, and each
+call re-checks `profiles.is_platform_admin`; ordinary users cannot use them to read inactive rates or
+write prices. Package identifiers and package kinds are immutable, all numeric inputs are checked in
+Postgres, and the pricing tables still expose only active rows through their SELECT policies. These RPCs update existing configuration rows and do
 not write historical purchase or credit-ledger snapshots. Marketplace prices remain seller-owned and
 are outside this rate card.
 

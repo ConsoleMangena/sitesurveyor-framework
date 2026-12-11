@@ -62,48 +62,26 @@ infra_cost      = credits × $0.01
   rate card is available in this repository. Replace `estimated_payment_fee` with
   the contracted rate before quoting any profit figure.
 
-**Satellite survey credit cost**
+**Earth Observation is free**
 
-A survey is priced from the job it actually is, not from a flat rate. The rate card
-is `survey_credit_rates`, one row per survey type:
+A satellite survey does not cost a credit. The rate card, the pricing function and
+the charging function that used to price a survey from its type and its ground were
+removed in `20261229000000_free_earth_observation.sql`, and the survey operation
+left `billing_operation_rates` with them. Analysis is included in the product.
 
-```
-area_km2    = survey_surface_area_km2(half_deg, latitude)
-credits     = max(minimum_credits,
-                   ceil(base_credits + per_hectare_credits × area_km2 × 100))
-```
+What survives is the measurement, not the price: `survey_surface_area_km2(half_deg,
+latitude)` returns the ground a survey covers, using the engine's own bounding box --
+a `half_deg` box either side of the target, measured in metres at the target's
+latitude, which is why a survey near the pole covers less ground than the same box at
+the equator. The form shows that area so the reader knows what is being surveyed.
 
-The area is the engine's own bounding box — a `half_deg` box either side of the
-target, measured in metres at the target's latitude, which is why a survey near the
-pole covers less ground than the same box at the equator.
+Two consequences worth stating plainly:
 
-| Survey type | Fixed | Per hectare | Floor |
-| --- | --- | --- | --- |
-| Groundwater (`water`) | 4 | 0.00018 | 10 |
-| Soil & land capability (`soil`) | 4 | 0.00016 | 10 |
-| Mineral prospectivity (`minerals`) | 6 | 0.00024 | 12 |
-| Hazard & site safety (`hazard`) | 6 | 0.00022 | 12 |
-
-At the default 13 km extent (about 668 km², 66,800 ha) these come to 17, 15, 23
-and 21 credits — the same order as the flat 20-credit rate they replace, and now
-proportional to the work. The floor covers the cost of reading the coverages and
-writing the report, which does not shrink for a small plot.
-
-- Assumption **S3** — the fixed cost per type is the engine's own shape of work:
-  how many coverage reads it performs and how heavy the per-cell scoring is
-  (the mineral engine runs a PCA and an index stack per cell; the soil engine reads
-  the same coverages with one fewer factor layer). These are engineering estimates,
-  not measurements.
-- Assumption **S4** — imagery depth is not priced. A survey that reads more
-  products costs more to run, but that depth is not yet defensibly quantifiable, so
-  the price covers survey type and analysed ground only.
-
-The price is computed by the database (`price_satellite_survey`) and the same
-computation debits the workspace (`charge_satellite_survey`), so the quoted number
-and the charged number cannot drift apart, and a hand-edited request cannot name
-its own price. `billing_operation_rates.satellite.survey` keeps its row because
-the ledger names the operation; its `credits` value is the floor of the rate card,
-not the price of every survey.
+- There is no monthly credit budget for surveys, because there is nothing to budget.
+  AI credits remain metered as before; the assistant and the marketplace still draw on
+  them, and that is the only place a credit is spent.
+- A recurring survey queues its next occurrence without a charge, so a chain cannot
+  stop for want of credits.
 
 **What a job must specify**
 
