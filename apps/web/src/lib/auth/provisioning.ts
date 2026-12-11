@@ -26,7 +26,7 @@ export type ProvisioningBlocker =
   /** A new account has no name on record, so there is nothing to write. */
   | "DETAILS_REQUIRED"
   /**
-   * A provider signup (Google/GitHub) that has not completed the onboarding
+   * A provider signup (GitHub) that has not completed the onboarding
    * survey yet: no account type, no name on the profile, no workspace.
    */
   | "ONBOARDING_REQUIRED"
@@ -58,7 +58,7 @@ export interface ProvisioningOutcome {
 }
 
 /**
- * True when this session came from a provider signup (Google/GitHub) rather
+ * True when this session came from a provider signup (GitHub) rather
  * than an email or wallet signup. Providers carry an email but no
  * `account_type` metadata — email signups always set it, and wallet signups
  * have no email on the session at all — so this shape is unambiguous. The
@@ -137,7 +137,7 @@ export async function provisionAccount(
 
   const existing = await getSignInProfile(user.id);
 
-  // Provider signups (Google/GitHub) must complete the onboarding survey
+  // Provider signups (GitHub) must complete the onboarding survey
   // before a dashboard is allocated: the survey collects the name, account
   // type and company that email signups gather on their form. A profile row
   // may exist (the signup trigger created a shell), but until the survey has

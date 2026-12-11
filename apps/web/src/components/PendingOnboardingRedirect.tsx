@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../lib/auth/auth-store";
 
 /**
- * Sends a signed-in-but-unprovisioned provider signup (Google/GitHub) to the
+ * Sends a signed-in-but-unprovisioned provider signup (GitHub) to the
  * onboarding survey from wherever they are in the app.
  *
  * The signup trigger deliberately leaves these accounts without a workspace,

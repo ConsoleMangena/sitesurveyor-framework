@@ -18,7 +18,7 @@ const SECTIONS: Array<{
   {
     id: "accounts",
     title: "Accounts and workspaces",
-    body: "One account with one or more workspaces (personal, business, or both). Sign-in uses wallet signature, email, Google or GitHub. You are responsible for wallet security, passphrase-protected encrypted copies, and actions taken through your account. Do not store unlawful content or impersonate a licensed surveyor.",
+    body: "One account with one or more workspaces (personal, business, or both). Sign-in uses wallet signature, email or GitHub. You are responsible for wallet security, passphrase-protected encrypted copies, and actions taken through your account. Do not store unlawful content or impersonate a licensed surveyor.",
   },
   {
     id: "blockchain",

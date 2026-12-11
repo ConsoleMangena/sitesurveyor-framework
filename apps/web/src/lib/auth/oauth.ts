@@ -121,11 +121,9 @@ export function githubEmailIsUsable(user: User | null | undefined): boolean {
   return typeof linked === "string" && linked.trim().length > 0;
 }
 
-export const GOOGLE_PROVIDER = "google";
-
 /**
  * True when a profile whose email matches `email` already exists. Called by
- * the sign-in pages *before* starting a Google/GitHub redirect: with manual
+ * the sign-in pages *before* starting a GitHub redirect: with manual
  * linking on, Auth would otherwise create a second account for an email that
  * already belongs to one.
  *
@@ -147,41 +145,3 @@ export async function isEmailAlreadyRegistered(email: string): Promise<boolean> 
   return data === true;
 }
 
-/**
- * Start Google sign-in. The browser navigates away to Google and comes back
- * at `/auth/callback`; nothing after this line runs in this tab.
- *
- * Google always returns a verified address, so the callback never lands in
- * the "ask for an email" state this flow can produce for GitHub.
- */
-export async function signInWithGoogle(): Promise<void> {
-  const { error } = await supabase.auth.signInWithOAuth({
-    provider: GOOGLE_PROVIDER,
-    options: { redirectTo: oauthRedirectTo() },
-  });
-  if (error) throw new Error(error.message || "Could not start Google sign-in.");
-}
-
-/**
- * Attach Google to the account you are already signed in as. In the browser
- * auth-js performs a full-page redirect to Google and back; this resolves
- * only if the redirect could not be started.
- */
-export async function linkGoogle(): Promise<void> {
-  const { error } = await supabase.auth.linkIdentity({
-    provider: GOOGLE_PROVIDER,
-    options: { redirectTo: oauthRedirectTo() },
-  });
-  if (error) throw new Error(error.message || "Could not start Google linking.");
-}
-
-/**
- * Detach Google from the account, provided another method remains.
- *
- * Same shape as `unlinkGitHub`: auth-js wants the whole `UserIdentity` row,
- * so callers pass the identity they read off the user.
- */
-export async function unlinkGoogle(identity: UserIdentity): Promise<void> {
-  const { error } = await supabase.auth.unlinkIdentity(identity);
-  if (error) throw new Error(error.message || "Could not remove Google.");
-}

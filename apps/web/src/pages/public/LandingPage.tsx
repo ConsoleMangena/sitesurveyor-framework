@@ -47,7 +47,7 @@ const CAPABILITIES = [
   {
     icon: WalletCards,
     title: "Flexible identity and settlement",
-    copy: "Use email, Google or GitHub, or connect a Solana wallet. Wallet-first access and payment rails sit alongside familiar account options.",
+    copy: "Use email or GitHub, or connect a Solana wallet. Wallet-first access and payment rails sit alongside familiar account options.",
     href: "/help#accounts",
     rows: [["Account", "Email or social"], ["Identity", "Solana wallet"], ["Network", "Chosen deliberately"]],
   },
@@ -76,7 +76,7 @@ const WORKFLOW = [
 ];
 
 const QUICK_START = [
-  "Create an account with email, Google, GitHub or a Solana wallet.",
+  "Create an account with email, GitHub or a Solana wallet.",
   "Plan a project: quote it, assign a crew and upload the site files.",
   "Deliver and settle: anchor evidence, send the invoice and collect payment.",
 ];

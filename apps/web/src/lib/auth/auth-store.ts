@@ -8,7 +8,7 @@ interface AuthState {
   error: string | null;
   sessionExpired: boolean;
   /**
-   * True when the signed-in session is a provider signup (Google/GitHub) that
+   * True when the signed-in session is a provider signup (GitHub) that
    * has not completed the onboarding survey yet. Such accounts have no
    * workspace by design, so they never map to a `user` — this flag lets
    * ProtectedRoute admit them to /onboarding and the router send them there.
