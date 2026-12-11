@@ -44,7 +44,10 @@ describe("public route table", () => {
   });
 
   it("finds a route by path", () => {
-    expect(findPublicRoute("/about")?.title).toBe("About | SiteSurveyor");
+    // The public site moved to its own repositories: the table is empty and
+    // every lookup is undefined, including the app-only surfaces.
+    expect(PUBLIC_ROUTES).toEqual([]);
+    expect(findPublicRoute("/about")).toBeUndefined();
     expect(findPublicRoute("/workspace")).toBeUndefined();
   });
 
@@ -127,15 +130,15 @@ describe("structured data", () => {
 });
 
 describe("sitemap", () => {
-  it("lists the public pages and the journal posts", () => {
+  it("lists whatever the route table holds, and nothing app-only", () => {
     const entries = buildSitemapEntries(PUBLIC_ROUTES, ORIGIN, [
       { slug: "hash-anchors-explained", date: "2026-05-02" },
     ]);
     const locations = entries.map((entry) => entry.loc);
 
-    expect(locations).toContain(`${ORIGIN}/`);
-    expect(locations).toContain(`${ORIGIN}/about`);
+    // The static table is empty now, so only the per-post entries remain.
     expect(locations).toContain(`${ORIGIN}/journal/hash-anchors-explained`);
+    expect(locations).not.toContain(`${ORIGIN}/`);
     expect(locations).not.toContain(`${ORIGIN}/workspace`);
   });
 
@@ -159,7 +162,9 @@ describe("sitemap", () => {
     expect(xml).toContain(
       '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     );
-    expect(xml).toContain("<loc>https://sitesurveyor.tech/about</loc>");
+    expect(xml).toContain(
+      "<loc>https://sitesurveyor.tech/journal/hash-anchors-explained</loc>",
+    );
     expect(xml).toContain("<lastmod>2026-05-02</lastmod>");
     expect(xml.trimEnd().endsWith("</urlset>")).toBe(true);
   });

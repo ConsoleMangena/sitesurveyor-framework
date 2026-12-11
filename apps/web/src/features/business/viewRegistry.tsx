@@ -22,7 +22,6 @@ import PageLoader from "@/components/PageLoader.tsx";
 // workspace chunk loaded for every view.
 const BillingPage = lazy(() => import("../../pages/shared/BillingPage"));
 const FileManagerPage = lazy(() => import("../../pages/shared/FileManagerPage"));
-const AdminAcademyPage = lazy(() => import("../../pages/admin/AdminAcademyPage"));
 const AdminActivityPage = lazy(() => import("../../pages/admin/AdminActivityPage"));
 const AdminAuditPage = lazy(() => import("../../pages/admin/AdminAuditPage"));
 const AdminBillingPage = lazy(() => import("../../pages/admin/AdminBillingPage"));
@@ -184,13 +183,6 @@ export function renderBusinessView(
 
     case "reports":
       return <ReportsPage workspaceId={user.workspaceId} onNavigate={onNavigate} />;
-
-    case "admin_academy":
-      return (
-        <Suspense fallback={<PageLoader />}>
-          <AdminAcademyPage isPlatformAdmin={user.isPlatformAdmin} />
-        </Suspense>
-      );
 
     case "admin_overview":
       return (

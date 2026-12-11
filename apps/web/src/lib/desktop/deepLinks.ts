@@ -10,7 +10,6 @@ const PATH_VIEWS: Record<string, string> = {
   "/settings": "settings",
   "/marketplace": "marketplace",
   "/surveys": "surveys",
-  "/academy": "academy",
   "/assistant": "assistant",
   "/notifications": "notifications",
 };

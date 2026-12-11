@@ -126,9 +126,6 @@ are not limited to completed work, so treat them as community input. A fresh dat
 rows (badged in the registry and in the detail dialog) that belong to a demo workspace and cannot
 accept requests or orders.
 
-`/transport` is a planning preview: it routes from coordinates you enter against a sample fleet. No
-operator is contacted, nothing is charged, and a confirmed hire lasts only for that browser session.
-
 ## 5. Security habits
 
 Use private storage for client evidence and share only through approved access control. Keep recovery

@@ -32,7 +32,6 @@ import { RecentProjectsTable } from "@/components/dashboard/RecentProjectsTable"
 import { SurveyRunsCard } from "@/components/dashboard/SurveyRunsCard";
 import GettingStartedCard from "@/components/dashboard/GettingStartedCard";
 import MarketGlobeCard from "../../components/market/MarketGlobeCard";
-import AcademyCard from "@/components/dashboard/AcademyCard.tsx";
 import { DatabaseStorageCard } from "@/components/dashboard/DatabaseStorageCard";
 import { cn } from "@/lib/utils";
 
@@ -466,7 +465,7 @@ export default function PersonalDashboardPage({
                   workspaceId={workspaceId}
                   onNavigate={onNavigate}
                 />
-                <AcademyCard />
+
               </div>
             </div>
 

@@ -74,9 +74,10 @@ own accounts as described below.
 
 ## Download
 
-Users can grab the desktop app from the website's
-[desktop page](https://sitesurveyor.tech/downloads), which always points at the newest release.
-Prebuilt files are attached to every [GitHub release](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest)
+Users can grab the desktop app from the
+[latest GitHub release](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest),
+which always carries the newest installers.
+Prebuilt files are attached to every release
 (releases are cut from `v*` tags):
 
 | File | What it is |
@@ -123,7 +124,7 @@ before handling real client data.
 ## Repository layout
 
 ```text
-apps/web/         React 19 + TypeScript PWA (the shared frontend)
+apps/web/         React 19 + TypeScript PWA (the system: auth + workspace)
 apps/desktop/     Tauri (Rust) desktop shell over apps/web (Windows, macOS, Linux)
 apps/mobile/      Placeholder for the Tauri (Rust) mobile shell (Android / iOS)
 apps/engine/      Python satellite survey engine (worker, MCP server, CLI)
@@ -131,6 +132,9 @@ ai-gateway/       Optional self-hosted AI host + SiteSurveyor MCP tools
 supabase/         Postgres schema, RLS policies and Edge Functions (AI, payments, anchoring)
 scripts/ai-eval/  Deterministic AI evaluation checks
 ```
+
+The project-description sites (portfolio, marketplace, academy) live in their own repositories:
+`sitesurveyor-portfolio`, `sitesurveyor-marketplace` and `sitesurveyor-academy`.
 
 ## Quick start
 

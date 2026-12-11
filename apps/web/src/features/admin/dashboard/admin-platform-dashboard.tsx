@@ -29,7 +29,6 @@ import type {
   AuditLogEntry,
   WorkspaceRowAdmin,
 } from "@/lib/repositories/adminPlatform";
-import type { AdminAcademyStats } from "@/lib/repositories/academyCourses";
 
 import { RecentWorkspacesTable } from "./recent-workspaces-table";
 import { WorkspaceGrowthChart } from "./workspace-growth-chart";
@@ -48,8 +47,6 @@ interface AdminPlatformDashboardProps {
   /** Latest platform-wide audit entries. */
   recentActivity: AuditLogEntry[];
   activityActorLabels: Map<string, string>;
-  /** Academy uptake numbers, null while unknown. */
-  academyStats: AdminAcademyStats | null;
 }
 
 function formatStat(n: number): string {
@@ -78,7 +75,6 @@ export function AdminPlatformDashboard({
   professionalsCount,
   recentActivity,
   activityActorLabels,
-  academyStats,
 }: AdminPlatformDashboardProps) {
   const navigate = useNavigate();
   const go = React.useCallback(
@@ -173,20 +169,7 @@ export function AdminPlatformDashboard({
               tone="purple"
               icon={<UserCheck className="h-4 w-4" />}
             />
-            <KpiCard
-              title="Academy learners"
-              value={
-                academyStats === null ? "—" : formatStat(academyStats.learners)
-              }
-              subtext={
-                academyStats === null
-                  ? null
-                  : `${formatStat(academyStats.certificates_issued)} certificates`
-              }
-              tone="success"
-              icon={<GraduationCap className="h-4 w-4" />}
-              onClick={() => go("admin_academy")}
-            />
+
             <KpiCard
               title="New · 30 days"
               value={formatStat(stats.newIn30)}

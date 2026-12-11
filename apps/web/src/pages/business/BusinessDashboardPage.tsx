@@ -32,7 +32,6 @@ import { SurveyRunsCard } from "@/components/dashboard/SurveyRunsCard";
 import GettingStartedCard from "@/components/dashboard/GettingStartedCard";
 import { TodaysSchedule } from "@/components/dashboard/TodaysSchedule";
 import MarketGlobeCard from "../../components/market/MarketGlobeCard";
-import AcademyCard from "@/components/dashboard/AcademyCard.tsx";
 import { DatabaseStorageCard } from "@/components/dashboard/DatabaseStorageCard";
 
 import { listProjects, type ProjectWithOrg } from "../../lib/repositories/projects";
@@ -420,7 +419,7 @@ export default function BusinessDashboardPage({
                   workspaceId={workspaceId}
                   onNavigate={onNavigate}
                 />
-                <AcademyCard />
+
               </div>
             </div>
 

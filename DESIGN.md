@@ -66,14 +66,14 @@ flowchart TB
 
 | Component | Responsibility |
 | --- | --- |
-| `apps/web` | React SPA/PWA: workspaces, projects, jobs, files, finance, market, transport preview |
+| `apps/web` | React SPA/PWA: workspaces, projects, jobs, files, finance, market |
 | `apps/desktop` | Tauri (Rust) shell over `apps/web`: native window, installers, external-link handling |
 | `apps/engine` | Python satellite engine — worker polls `survey_runs`, runs raster pipelines (water, minerals, soil, hazard), publishes deliverables, exposes MCP |
 | `supabase/functions/ai-chat` | Authenticated AI endpoint; streams NDJSON events into the shared agent core |
 | `supabase/functions/_shared` | Model routing, tools, memory, skills, workflows |
 | `solana-data`, `pesepay`, `web3-auth` | RPC proxy and market cache; fiat operations; SIWS nonces and wallet linking |
 | `market-verify-payment` | Confirms a marketplace transfer on chain; the only writer of an order's `completed` status |
-| `market-chat` | Public market concierge — anonymous, rate-limited, read-only tools |
+| `market-chat` | Market concierge — anonymous, rate-limited, read-only tools used by the assistant |
 | `satellite-survey` | Authenticated survey job intake and credit-priced dispatch to the engine |
 | `supabase/migrations` | `20260823000000_base_schema.sql` is a dump of the deployed schema; later files are incremental. Together they rebuild the database from empty |
 | `ai-gateway` | Optional Node static host and self-hosted `/api/chat` using the same agent contract; hosts the MCP server |
@@ -83,7 +83,10 @@ flowchart TB
 `WorkspaceRouter` picks one of three shells from the authenticated profile: **personal** (independent
 professional), **business** (firm operations, dispatch, staff) and **platform operator** (admin
 views). Navigation is view-driven inside the shell; access filtering decides which views an account
-can open. `/market` and `/transport` stay available outside the workspace.
+can open. The app is a system now: the root sends a signed-in visitor to `/workspace` and everyone
+else to `/login`; the only routes outside the workspace are the shared-survey token view
+(`/survey/:token`) and the OAuth consent screen. The project-description sites (portfolio,
+marketplace, academy) live in their own repositories.
 
 | Boundary | Contents |
 | --- | --- |

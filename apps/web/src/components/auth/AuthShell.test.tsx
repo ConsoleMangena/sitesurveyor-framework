@@ -34,14 +34,17 @@ describe("AuthShell", () => {
     expect(screen.getByText("New to SiteSurveyor?")).toBeInTheDocument();
   });
 
-  it("keeps the marketplace escape hatch and theme toggle", () => {
+  it("keeps the theme toggle and no longer offers a public escape hatch", () => {
     renderShell();
 
-    const marketLink = screen.getByRole("link", { name: "Surveyor's Market" });
-    expect(marketLink).toHaveAttribute("href", "/market");
     expect(
       screen.getByRole("button", { name: /switch to (light|dark) theme/i }),
     ).toBeInTheDocument();
+    // The public pages are gone with the public site: the auth top bar must
+    // not link out to a route that no longer exists.
+    expect(
+      screen.queryByRole("link", { name: "Surveyor's Market" }),
+    ).not.toBeInTheDocument();
   });
 
   it("hides the brand wordmark when showBrand is false but keeps title and description", () => {

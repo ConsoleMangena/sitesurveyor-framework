@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, GraduationCap } from "lucide-react";
 
 import ErrorNotice from "@/components/errors/ErrorNotice";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
@@ -18,10 +17,6 @@ import {
   type AuditLogEntry,
   type WorkspaceRowAdmin,
 } from "@/lib/repositories/adminPlatform";
-import {
-  adminAcademyStats,
-  type AdminAcademyStats,
-} from "@/lib/repositories/academyCourses";
 
 interface AdminOverviewPageProps {
   isPlatformAdmin: boolean;
@@ -40,7 +35,6 @@ export default function AdminOverviewPage({
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [academyStats, setAcademyStats] = useState<AdminAcademyStats | null>(null);
   const [listingsCount, setListingsCount] = useState<number | null>(null);
   const [professionalsCount, setProfessionalsCount] = useState<number | null>(null);
   const [recentActivity, setRecentActivity] = useState<AuditLogEntry[]>([]);
@@ -52,17 +46,15 @@ export default function AdminOverviewPage({
     setError(null);
     try {
       // Core numbers fail the page; the extra panels degrade to "—" instead.
-      const [ws, profiles, academy, listings, professionals, activity] = await Promise.all([
+      const [ws, profiles, listings, professionals, activity] = await Promise.all([
         listWorkspaces(),
         countProfiles(),
-        adminAcademyStats().catch(() => null),
         listAllMarketplaceListings().catch(() => null),
         listAllProfessionals().catch(() => null),
         listAuditLogs({ limit: 8 }).catch(() => [] as AuditLogEntry[]),
       ]);
       setRows(ws);
       setUserCount(profiles);
-      setAcademyStats(academy);
       setListingsCount(listings ? listings.filter((l) => l.is_global).length : null);
       setProfessionalsCount(professionals ? professionals.filter((p) => p.is_global).length : null);
       setRecentActivity(activity);
@@ -105,34 +97,7 @@ export default function AdminOverviewPage({
         professionalsCount={professionalsCount}
         recentActivity={recentActivity}
         activityActorLabels={activityActorLabels}
-        academyStats={academyStats}
       />
-
-      {academyStats ? (
-        <section
-          aria-label="Academy summary"
-          className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 rounded-md bg-primary/10 p-2 text-primary">
-              <GraduationCap className="size-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="text-sm font-semibold">SiteSurveyor Academy</h2>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                {academyStats.courses} courses ({academyStats.courses_published} published,{" "}
-                {academyStats.courses_draft} drafts) · {academyStats.learners} learners ·{" "}
-                {academyStats.certificates_issued} certificates issued
-              </p>
-            </div>
-          </div>
-          <Button asChild variant="outline" size="sm" className="gap-1.5 self-start sm:self-auto">
-            <Link to="?view=admin_academy">
-              Manage courses <ArrowRight className="size-3.5" aria-hidden="true" />
-            </Link>
-          </Button>
-        </section>
-      ) : null}
 
       {workspaceId ? (
         <div className="space-y-3">

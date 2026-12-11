@@ -29,20 +29,7 @@ function RouteRobots() {
   return null;
 }
 
-const PublicMarketPage = lazy(() => import("./pages/public/PublicMarketPage"));
-const PublicAcademyPage = lazy(() => import("./pages/public/PublicAcademyPage"));
-const AcademyResourcePage = lazy(() => import("./pages/public/AcademyResourcePage"));
 const OAuthConsentPage = lazy(() => import("./pages/public/OAuthConsentPage"));
-const DownloadsPage = lazy(() => import("./pages/public/DownloadsPage"));
-const AboutPage = lazy(() => import("./pages/public/AboutPage"));
-const LandingPage = lazy(() => import("./pages/public/LandingPage"));
-const JournalPage = lazy(() => import("./pages/public/JournalPage"));
-const JournalPostPage = lazy(() => import("./pages/public/JournalPostPage"));
-const HelpPage = lazy(() => import("./pages/public/HelpPage"));
-const ContactPage = lazy(() => import("./pages/public/ContactPage"));
-const PrivacyPage = lazy(() => import("./pages/public/PrivacyPage"));
-const TermsPage = lazy(() => import("./pages/public/TermsPage"));
-const PaperPage = lazy(() => import("./pages/public/PaperPage"));
 const PublicSurveyPage = lazy(() => import("./pages/public/PublicSurveyPage"));
 
 /** Public routes are browser-only; the desktop shell stays in the workspace. */
@@ -409,42 +396,25 @@ export default function App() {
           <Route element={<ProtectedRoute />}>
             <Route path="/account/security" element={<AccountSecurityPage />} />
           </Route>
-          <Route
-            path="/market"
-            element={lazyPublic(<PublicMarketPage />)}
-          />
-          <Route
-            path="/academy"
-            element={lazyPublic(<PublicAcademyPage />)}
-          />
-          <Route
-            path="/academy/resource/:courseId/:resourceIndex"
-            element={lazyPublic(<AcademyResourcePage />)}
-          />
+          {/* SiteSurveyor as an OAuth 2.1 provider — a system screen, not a
+              public page. */}
           <Route
             path="/oauth/consent"
             element={lazyPublic(<OAuthConsentPage />)}
           />
-          <Route
-            path="/about"
-            element={lazyPublic(<AboutPage />)}
-          />
-          <Route
-            path="/downloads"
-            element={lazyPublic(<DownloadsPage />)}
-          />
-          <Route path="/journal" element={lazyPublic(<JournalPage />)} />
-          <Route path="/journal/:slug" element={lazyPublic(<JournalPostPage />)} />
-          <Route path="/help" element={lazyPublic(<HelpPage />)} />
-          <Route path="/contact" element={lazyPublic(<ContactPage />)} />
-          <Route path="/privacy" element={lazyPublic(<PrivacyPage />)} />
-          <Route path="/terms" element={lazyPublic(<TermsPage />)} />
-          <Route path="/paper" element={lazyPublic(<PaperPage />)} />
           {/* Public, read-only view of one shared survey run — no sign-in needed. */}
           <Route path="/survey/:token" element={lazyPublic(<PublicSurveyPage />)} />
+          {/* The app is a system now: the root sends you to the workspace
+              when signed in and to the door when not. */}
           <Route
             path="/"
-            element={lazyPublic(<LandingPage />)}
+            element={
+              user ? (
+                <Navigate to="/workspace" replace />
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            }
           />
           <Route element={<ProtectedRoute />}>
             <Route path="/workspace/*" element={

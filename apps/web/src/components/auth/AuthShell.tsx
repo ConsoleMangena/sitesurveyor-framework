@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Store } from "lucide-react";
 import AuthBackground from "../AuthBackground";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { cn } from "@/lib/utils";
-import { isDesktopShell } from "@/lib/platform";
 
 export interface AuthShellProps {
   /** Page heading rendered above the working column. */
@@ -49,15 +47,6 @@ export default function AuthShell({
       <AuthBackground />
 
       <header className="auth-topbar">
-        {!isDesktopShell() ? (
-          <Link to="/market" className="auth-escape" aria-label="Surveyor's Market">
-            <Store className="size-4" aria-hidden="true" />
-            <span className="auth-escape-full">Surveyor's Market</span>
-            <span className="auth-escape-short">Market</span>
-          </Link>
-        ) : (
-          <span aria-hidden="true" />
-        )}
         <ThemeToggle />
       </header>
 
