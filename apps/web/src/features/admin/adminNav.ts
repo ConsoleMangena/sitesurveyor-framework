@@ -9,7 +9,6 @@ export const platformAdminNavGroup: WorkspaceNavGroup = {
     { view: "admin_billing", label: "Credits & Money", icon: "billing" },
     { view: "admin_marketplace", label: "Marketplace", icon: "marketplace" },
     { view: "admin_surveys", label: "EO Surveys", icon: "satellite" },
-    { view: "admin_transport", label: "Transport", icon: "truck" },
     { view: "admin_activity", label: "Activity", icon: "activity" },
     { view: "admin_users", label: "Users", icon: "users" },
     { view: "admin_workspaces", label: "Workspaces", icon: "building" },

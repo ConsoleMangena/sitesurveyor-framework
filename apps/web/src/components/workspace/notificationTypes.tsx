@@ -5,7 +5,6 @@ import {
   HardHat,
   MessageSquare,
   ShoppingBag,
-  Truck,
   UserPlus,
   BellRing,
 } from "lucide-react";
@@ -19,7 +18,6 @@ export type NotificationCategory =
   | "quote_accepted"
   | "workspace_invitation"
   | "marketplace_request"
-  | "transport_hire"
   | "market_alert"
   | "general";
 
@@ -66,13 +64,6 @@ export const NOTIFICATION_CATEGORIES: Record<NotificationCategory, CategoryTheme
     bg: "bg-rose-500/10",
     text: "text-rose-500",
     badge: "Market",
-  },
-  transport_hire: {
-    icon: Truck,
-    label: "Vehicle Hire",
-    bg: "bg-amber-500/10",
-    text: "text-amber-500",
-    badge: "Transport",
   },
   market_alert: {
     icon: BellRing,

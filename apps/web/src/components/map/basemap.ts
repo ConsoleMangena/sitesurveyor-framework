@@ -1,5 +1,5 @@
 /**
- * Basemaps for the public maps (market globe, transport map).
+ * Basemaps for the public maps (market globe).
  *
  * The base layer carries land/water shading and the reference layer adds quiet
  * labels — the same restrained look as CARTO Positron without an API key.

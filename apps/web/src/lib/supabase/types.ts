@@ -10,32 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
-  }
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -47,6 +22,7 @@ export type Database = {
           lessons_completed: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           certificate_no: string
           final_score: number
@@ -61,55 +37,48 @@ export type Database = {
           lessons_completed?: number
           user_id?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "academy_certificates_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: true
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       academy_courses: {
         Row: {
-          blocks: Json
+          blocks: NonNullable<Json>
           created_at: string
           created_by: string | null
           id: string
           level: string
           minutes: number
-          published: boolean
           prerequisite_id: string | null
-          quiz: Json
-          resources: Json
+          published: boolean
+          quiz: NonNullable<Json>
+          resources: NonNullable<Json>
           sort: number
-          steps: Json
-          submodules: Json
+          steps: NonNullable<Json>
+          submodules: NonNullable<Json>
           summary: string
-          tags: Json
+          tags: NonNullable<Json>
           title: string
           track: string
           updated_at: string
           video_title: string
           video_url: string | null
         }
+        ComputedFields: never
         Insert: {
-          blocks?: Json
+          blocks?: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           id: string
           level?: string
           minutes?: number
-          published?: boolean
           prerequisite_id?: string | null
-          quiz?: Json
-          resources?: Json
+          published?: boolean
+          quiz?: NonNullable<Json>
+          resources?: NonNullable<Json>
           sort?: number
-          steps?: Json
-          submodules?: Json
+          steps?: NonNullable<Json>
+          submodules?: NonNullable<Json>
           summary?: string
-          tags?: Json
+          tags?: NonNullable<Json>
           title: string
           track?: string
           updated_at?: string
@@ -117,21 +86,21 @@ export type Database = {
           video_url?: string | null
         }
         Update: {
-          blocks?: Json
+          blocks?: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           id?: string
           level?: string
           minutes?: number
-          published?: boolean
           prerequisite_id?: string | null
-          quiz?: Json
-          resources?: Json
+          published?: boolean
+          quiz?: NonNullable<Json>
+          resources?: NonNullable<Json>
           sort?: number
-          steps?: Json
-          submodules?: Json
+          steps?: NonNullable<Json>
+          submodules?: NonNullable<Json>
           summary?: string
-          tags?: Json
+          tags?: NonNullable<Json>
           title?: string
           track?: string
           updated_at?: string
@@ -140,10 +109,10 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "academy_courses_created_by_fkey"
-            columns: ["created_by"]
+            foreignKeyName: "academy_courses_prerequisite_id_fkey"
+            columns: ["prerequisite_id"]
             isOneToOne: false
-            referencedRelation: "users"
+            referencedRelation: "academy_courses"
             referencedColumns: ["id"]
           },
         ]
@@ -157,6 +126,7 @@ export type Database = {
           quiz_score: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           completed_at?: string
@@ -173,15 +143,7 @@ export type Database = {
           quiz_score?: number
           user_id?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "academy_progress_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "users"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       ai_conversations: {
         Row: {
@@ -195,6 +157,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           context?: string
           created_at?: string
@@ -224,19 +187,20 @@ export type Database = {
           conversation_id: string
           key: string
           updated_at: string
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           conversation_id: string
           key: string
           updated_at?: string
-          value: Json
+          value: NonNullable<Json>
         }
         Update: {
           conversation_id?: string
           key?: string
           updated_at?: string
-          value?: Json
+          value?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -257,6 +221,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           conversation_id: string
@@ -288,7 +253,7 @@ export type Database = {
           context: string
           conversation_id: string | null
           error: string | null
-          events: Json
+          events: NonNullable<Json>
           final_text: string | null
           finished_at: string | null
           id: string
@@ -297,15 +262,16 @@ export type Database = {
           project_id: string | null
           rounds: number
           started_at: string
-          tool_calls: Json
+          tool_calls: NonNullable<Json>
           user_id: string | null
           workspace_id: string | null
         }
+        ComputedFields: never
         Insert: {
           context?: string
           conversation_id?: string | null
           error?: string | null
-          events?: Json
+          events?: NonNullable<Json>
           final_text?: string | null
           finished_at?: string | null
           id?: string
@@ -314,7 +280,7 @@ export type Database = {
           project_id?: string | null
           rounds?: number
           started_at?: string
-          tool_calls?: Json
+          tool_calls?: NonNullable<Json>
           user_id?: string | null
           workspace_id?: string | null
         }
@@ -322,7 +288,7 @@ export type Database = {
           context?: string
           conversation_id?: string | null
           error?: string | null
-          events?: Json
+          events?: NonNullable<Json>
           final_text?: string | null
           finished_at?: string | null
           id?: string
@@ -331,7 +297,7 @@ export type Database = {
           project_id?: string | null
           rounds?: number
           started_at?: string
-          tool_calls?: Json
+          tool_calls?: NonNullable<Json>
           user_id?: string | null
           workspace_id?: string | null
         }
@@ -350,17 +316,18 @@ export type Database = {
           active: boolean
           body: string
           description: string
-          examples: Json
+          examples: NonNullable<Json>
           id: string
           key: string
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           body: string
           description: string
-          examples?: Json
+          examples?: NonNullable<Json>
           id?: string
           key: string
           title: string
@@ -370,7 +337,7 @@ export type Database = {
           active?: boolean
           body?: string
           description?: string
-          examples?: Json
+          examples?: NonNullable<Json>
           id?: string
           key?: string
           title?: string
@@ -395,6 +362,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           asset_id: string
@@ -458,6 +426,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           asset_id: string
@@ -513,7 +482,7 @@ export type Database = {
           id: string
           kind: Database["public"]["Enums"]["asset_kind"]
           make: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           model: string | null
           name: string
           photos: string[]
@@ -524,6 +493,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           archived_at?: string | null
@@ -535,7 +505,7 @@ export type Database = {
           id?: string
           kind?: Database["public"]["Enums"]["asset_kind"]
           make?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           model?: string | null
           name: string
           photos?: string[]
@@ -557,7 +527,7 @@ export type Database = {
           id?: string
           kind?: Database["public"]["Enums"]["asset_kind"]
           make?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           model?: string | null
           name?: string
           photos?: string[]
@@ -584,6 +554,7 @@ export type Database = {
           created_at: string
           tag_id: string
         }
+        ComputedFields: never
         Insert: {
           attachment_id: string
           created_at?: string
@@ -622,6 +593,7 @@ export type Database = {
           storage_path: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           attachment_id: string
           content_hash?: string | null
@@ -687,6 +659,7 @@ export type Database = {
           visibility: Database["public"]["Enums"]["attachment_visibility"]
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           anchor_fee_lamports?: number | null
           anchor_mode?: string | null
@@ -777,6 +750,7 @@ export type Database = {
           purpose: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           chain?: string | null
@@ -809,6 +783,7 @@ export type Database = {
           operation: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           credits: number
@@ -843,6 +818,7 @@ export type Database = {
           storage_mb: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           amount: number
@@ -888,6 +864,7 @@ export type Database = {
           user_id: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -932,6 +909,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           archived_at?: string | null
@@ -993,6 +971,7 @@ export type Database = {
           user_id: string
           wallet_address: string
         }
+        ComputedFields: never
         Insert: {
           ciphertext: string
           created_at?: string
@@ -1019,6 +998,7 @@ export type Database = {
           hits: number
           window_started_at: string
         }
+        ComputedFields: never
         Insert: {
           client_key: string
           hits?: number
@@ -1043,6 +1023,7 @@ export type Database = {
           user_id: string
           wallet_address: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           encrypted_key: string
@@ -1083,6 +1064,7 @@ export type Database = {
           vendor: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           amount: number
@@ -1142,6 +1124,7 @@ export type Database = {
           uploaded_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           bucket_name: string
           chunk_index: number
@@ -1214,6 +1197,7 @@ export type Database = {
           wallet_address: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           attachment_id: string
           bucket_name?: string
@@ -1306,6 +1290,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -1356,6 +1341,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description: string
@@ -1399,7 +1385,6 @@ export type Database = {
       }
       invoices: {
         Row: {
-          last_reminder_at: string | null
           contact_id: string | null
           created_at: string
           created_by: string | null
@@ -1408,22 +1393,23 @@ export type Database = {
           id: string
           invoice_number: string
           issue_date: string
+          last_reminder_at: string | null
           notes: string | null
           organization_id: string | null
           paid_at: string | null
           pesepay_reference: string | null
-          reminder_count: number
           project_id: string | null
-          status: Database["public"]["Enums"]["invoice_status"]
+          reminder_count: number
           sent_at: string | null
+          status: Database["public"]["Enums"]["invoice_status"]
           subtotal: number
           tax_total: number
           total: number
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
-          last_reminder_at?: string | null
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -1432,14 +1418,15 @@ export type Database = {
           id?: string
           invoice_number: string
           issue_date?: string
+          last_reminder_at?: string | null
           notes?: string | null
           organization_id?: string | null
           paid_at?: string | null
           pesepay_reference?: string | null
-          reminder_count?: number
           project_id?: string | null
-          status?: Database["public"]["Enums"]["invoice_status"]
+          reminder_count?: number
           sent_at?: string | null
+          status?: Database["public"]["Enums"]["invoice_status"]
           subtotal?: number
           tax_total?: number
           total?: number
@@ -1447,7 +1434,6 @@ export type Database = {
           workspace_id: string
         }
         Update: {
-          last_reminder_at?: string | null
           contact_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -1456,14 +1442,15 @@ export type Database = {
           id?: string
           invoice_number?: string
           issue_date?: string
+          last_reminder_at?: string | null
           notes?: string | null
           organization_id?: string | null
           paid_at?: string | null
           pesepay_reference?: string | null
-          reminder_count?: number
           project_id?: string | null
-          status?: Database["public"]["Enums"]["invoice_status"]
+          reminder_count?: number
           sent_at?: string | null
+          status?: Database["public"]["Enums"]["invoice_status"]
           subtotal?: number
           tax_total?: number
           total?: number
@@ -1511,6 +1498,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           asset_id: string
@@ -1564,6 +1552,7 @@ export type Database = {
           workspace_id: string
           workspace_member_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           assignment_id: string
@@ -1622,6 +1611,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           assignment_date: string
@@ -1690,6 +1680,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           created_at?: string
@@ -1766,6 +1757,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           archived_at?: string | null
@@ -1829,6 +1821,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           address: string
           chain: string
@@ -1885,6 +1878,7 @@ export type Database = {
           venue_address: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           agenda?: string[]
           capacity?: number | null
@@ -1965,6 +1959,7 @@ export type Database = {
           market_kind: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -2006,6 +2001,7 @@ export type Database = {
           website: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           about?: string | null
           accreditations?: string[]
@@ -2081,6 +2077,7 @@ export type Database = {
           seats: number | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           desired_start_date?: string | null
@@ -2153,6 +2150,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           apply_url?: string | null
           benefits?: string[]
@@ -2231,6 +2229,7 @@ export type Database = {
           target_kind: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           anon_key?: string | null
           created_at?: string
@@ -2257,16 +2256,19 @@ export type Database = {
           body: string | null
           created_at: string
           id: string
+          is_hidden: boolean
           item_id: string
           kind: string
           rating: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           author_user_id: string
           body?: string | null
           created_at?: string
           id?: string
+          is_hidden?: boolean
           item_id: string
           kind: string
           rating: number
@@ -2277,6 +2279,7 @@ export type Database = {
           body?: string | null
           created_at?: string
           id?: string
+          is_hidden?: boolean
           item_id?: string
           kind?: string
           rating?: number
@@ -2286,36 +2289,136 @@ export type Database = {
       }
       market_saved_searches: {
         Row: {
-          notify_on_match: boolean
           created_at: string
           id: string
           listing_category: string
+          notify_on_match: boolean
           query: string
           scope: string
           sort: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          notify_on_match?: boolean
           created_at?: string
           id?: string
           listing_category?: string
+          notify_on_match?: boolean
           query?: string
           scope?: string
           sort?: string
           user_id?: string
         }
         Update: {
-          notify_on_match?: boolean
           created_at?: string
           id?: string
           listing_category?: string
+          notify_on_match?: boolean
           query?: string
           scope?: string
           sort?: string
           user_id?: string
         }
         Relationships: []
+      }
+      marketplace_listing_price_history: {
+        Row: {
+          changed_at: string
+          currency: string
+          id: string
+          listing_id: string
+          price: number
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string
+          currency: string
+          id?: string
+          listing_id: string
+          price: number
+        }
+        Update: {
+          changed_at?: string
+          currency?: string
+          id?: string
+          listing_id?: string
+          price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_listing_price_history_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_listings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_listing_price_history_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "public_market_listings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      marketplace_listing_reviews: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          is_hidden: boolean
+          listing_id: string
+          order_id: string
+          rating: number
+          reviewer_workspace_id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string
+          created_at?: string
+          id?: string
+          is_hidden?: boolean
+          listing_id: string
+          order_id: string
+          rating: number
+          reviewer_workspace_id: string
+          title?: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          is_hidden?: boolean
+          listing_id?: string
+          order_id?: string
+          rating?: number
+          reviewer_workspace_id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_listing_reviews_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "marketplace_listings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_listing_reviews_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "public_market_listings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketplace_listing_reviews_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "marketplace_orders"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       marketplace_listings: {
         Row: {
@@ -2354,6 +2457,7 @@ export type Database = {
           warranty_months: number | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           asset_id?: string | null
           available_from?: string | null
@@ -2443,86 +2547,6 @@ export type Database = {
           },
         ]
       }
-      marketplace_listing_price_history: {
-        Row: {
-          changed_at: string
-          currency: string
-          id: string
-          listing_id: string
-          price: number
-        }
-        Insert: {
-          changed_at?: string
-          currency: string
-          id?: string
-          listing_id: string
-          price: number
-        }
-        Update: {
-          changed_at?: string
-          currency?: string
-          id?: string
-          listing_id?: string
-          price?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "marketplace_listing_price_history_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_listings"
-            referencedColumns: ["id"]
-          },
-        ]
-      },
-      marketplace_listing_reviews: {
-        Row: {
-          body: string
-          created_at: string
-          id: string
-          listing_id: string
-          order_id: string
-          rating: number
-          reviewer_workspace_id: string
-          title: string
-        }
-        Insert: {
-          body?: string
-          created_at?: string
-          id?: string
-          listing_id: string
-          order_id: string
-          rating: number
-          reviewer_workspace_id: string
-          title?: string
-        }
-        Update: {
-          body?: string
-          created_at?: string
-          id?: string
-          listing_id?: string
-          order_id?: string
-          rating?: number
-          reviewer_workspace_id?: string
-          title?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "marketplace_listing_reviews_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_listing_reviews_order_id_fkey"
-            columns: ["order_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_orders"
-            referencedColumns: ["id"]
-          },
-        ]
-      },
       marketplace_orders: {
         Row: {
           amount: number
@@ -2533,12 +2557,13 @@ export type Database = {
           id: string
           listing_id: string
           listing_workspace_id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           payment_status: string
           platform_fee_amount: number
           provider: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           buyer_workspace_id: string
@@ -2548,7 +2573,7 @@ export type Database = {
           id?: string
           listing_id: string
           listing_workspace_id: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           payment_status?: string
           platform_fee_amount?: number
           provider?: string
@@ -2563,7 +2588,7 @@ export type Database = {
           id?: string
           listing_id?: string
           listing_workspace_id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           payment_status?: string
           platform_fee_amount?: number
           provider?: string
@@ -2613,6 +2638,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           desired_end_date?: string | null
@@ -2667,19 +2693,20 @@ export type Database = {
           body: string | null
           created_at: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           read_at: string | null
           status: Database["public"]["Enums"]["notification_status"]
           title: string
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           actor_id?: string | null
           body?: string | null
           created_at?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           read_at?: string | null
           status?: Database["public"]["Enums"]["notification_status"]
           title: string
@@ -2691,7 +2718,7 @@ export type Database = {
           body?: string | null
           created_at?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           read_at?: string | null
           status?: Database["public"]["Enums"]["notification_status"]
           title?: string
@@ -2726,6 +2753,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           address?: string | null
@@ -2784,6 +2812,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -2838,6 +2867,7 @@ export type Database = {
           wallet_address: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           chain?: string | null
@@ -2889,6 +2919,39 @@ export type Database = {
           },
         ]
       }
+      platform_settings: {
+        Row: {
+          description: string | null
+          key: string
+          updated_at: string
+          updated_by: string | null
+          value: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          description?: string | null
+          key: string
+          updated_at?: string
+          updated_by?: string | null
+          value?: NonNullable<Json>
+        }
+        Update: {
+          description?: string | null
+          key?: string
+          updated_at?: string
+          updated_by?: string | null
+          value?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       portfolio_items: {
         Row: {
           created_at: string
@@ -2901,6 +2964,7 @@ export type Database = {
           workspace_id: string
           year: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -2981,6 +3045,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           availability: string
           avatar_path?: string | null
@@ -3059,7 +3124,6 @@ export type Database = {
       }
       profiles: {
         Row: {
-          referral_code: string | null
           auth_signup_account_type: string | null
           avatar_path: string | null
           bio: string | null
@@ -3080,13 +3144,18 @@ export type Database = {
           phone: string | null
           professional_title: string | null
           promo_code: string | null
+          referral_code: string | null
           registration_no: string | null
           specializations: string | null
+          status: string
+          suspended_at: string | null
+          suspended_by: string | null
+          suspension_reason: string | null
           updated_at: string
           website: string | null
         }
+        ComputedFields: never
         Insert: {
-          referral_code?: string | null
           auth_signup_account_type?: string | null
           avatar_path?: string | null
           bio?: string | null
@@ -3107,13 +3176,17 @@ export type Database = {
           phone?: string | null
           professional_title?: string | null
           promo_code?: string | null
+          referral_code?: string | null
           registration_no?: string | null
           specializations?: string | null
+          status?: string
+          suspended_at?: string | null
+          suspended_by?: string | null
+          suspension_reason?: string | null
           updated_at?: string
           website?: string | null
         }
         Update: {
-          referral_code?: string | null
           auth_signup_account_type?: string | null
           avatar_path?: string | null
           bio?: string | null
@@ -3134,8 +3207,13 @@ export type Database = {
           phone?: string | null
           professional_title?: string | null
           promo_code?: string | null
+          referral_code?: string | null
           registration_no?: string | null
           specializations?: string | null
+          status?: string
+          suspended_at?: string | null
+          suspended_by?: string | null
+          suspension_reason?: string | null
           updated_at?: string
           website?: string | null
         }
@@ -3145,6 +3223,13 @@ export type Database = {
             columns: ["default_workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_suspended_by_fkey"
+            columns: ["suspended_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -3158,6 +3243,7 @@ export type Database = {
           project_id: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           activity_type?: string
           content: string
@@ -3187,15 +3273,16 @@ export type Database = {
       project_cad_drawings: {
         Row: {
           created_at: string
-          model: Json
+          model: NonNullable<Json>
           project_id: string
           updated_at: string
           updated_by: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          model?: Json
+          model?: NonNullable<Json>
           project_id: string
           updated_at?: string
           updated_by?: string | null
@@ -3203,7 +3290,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          model?: Json
+          model?: NonNullable<Json>
           project_id?: string
           updated_at?: string
           updated_by?: string | null
@@ -3235,6 +3322,7 @@ export type Database = {
           relation: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           contact_id: string
           created_at?: string
@@ -3284,6 +3372,7 @@ export type Database = {
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -3346,6 +3435,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           angle_entry?: string
@@ -3419,6 +3509,110 @@ export type Database = {
           },
         ]
       }
+      promo_code_redemptions: {
+        Row: {
+          created_at: string
+          credits: number
+          id: string
+          promo_code_id: string
+          user_id: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          credits: number
+          id?: string
+          promo_code_id: string
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          credits?: number
+          id?: string
+          promo_code_id?: string
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promo_code_redemptions_promo_code_id_fkey"
+            columns: ["promo_code_id"]
+            isOneToOne: false
+            referencedRelation: "promo_codes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promo_code_redemptions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promo_code_redemptions_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      promo_codes: {
+        Row: {
+          active: boolean
+          code: string
+          created_at: string
+          created_by: string | null
+          credits: number
+          expires_at: string | null
+          id: string
+          label: string | null
+          max_redemptions: number | null
+          per_user_limit: number
+          starts_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          code: string
+          created_at?: string
+          created_by?: string | null
+          credits: number
+          expires_at?: string | null
+          id?: string
+          label?: string | null
+          max_redemptions?: number | null
+          per_user_limit?: number
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          credits?: number
+          expires_at?: string | null
+          id?: string
+          label?: string | null
+          max_redemptions?: number | null
+          per_user_limit?: number
+          starts_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promo_codes_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       quote_items: {
         Row: {
           created_at: string
@@ -3432,6 +3626,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description: string
@@ -3473,51 +3668,6 @@ export type Database = {
           },
         ]
       }
-      referrals: {
-        Row: {
-          bonus_credits: number
-          created_at: string
-          credited_at: string | null
-          id: string
-          referred_user_id: string
-          referrer_user_id: string
-          status: string
-        }
-        Insert: {
-          bonus_credits?: number
-          created_at?: string
-          credited_at?: string | null
-          id?: string
-          referred_user_id: string
-          referrer_user_id: string
-          status?: string
-        }
-        Update: {
-          bonus_credits?: number
-          created_at?: string
-          credited_at?: string | null
-          id?: string
-          referred_user_id?: string
-          referrer_user_id?: string
-          status?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "referrals_referrer_user_id_fkey"
-            columns: ["referrer_user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "referrals_referred_user_id_fkey"
-            columns: ["referred_user_id"]
-            isOneToOne: true
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      },
       quotes: {
         Row: {
           accepted_at: string | null
@@ -3539,6 +3689,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           contact_id?: string | null
@@ -3610,20 +3761,67 @@ export type Database = {
           },
         ]
       }
+      referrals: {
+        Row: {
+          bonus_credits: number
+          created_at: string
+          credited_at: string | null
+          id: string
+          referred_user_id: string
+          referrer_user_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          bonus_credits?: number
+          created_at?: string
+          credited_at?: string | null
+          id?: string
+          referred_user_id: string
+          referrer_user_id: string
+          status?: string
+        }
+        Update: {
+          bonus_credits?: number
+          created_at?: string
+          credited_at?: string | null
+          id?: string
+          referred_user_id?: string
+          referrer_user_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referrals_referred_user_id_fkey"
+            columns: ["referred_user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_referrer_user_id_fkey"
+            columns: ["referrer_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       solana_market_cache: {
         Row: {
           id: number
-          payload: Json
+          payload: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: number
-          payload: Json
+          payload: NonNullable<Json>
           updated_at?: string
         }
         Update: {
           id?: number
-          payload?: Json
+          payload?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: []
@@ -3639,6 +3837,7 @@ export type Database = {
           per_hectare_credits: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           base_credits: number
@@ -3672,6 +3871,7 @@ export type Database = {
           storage_path: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           content_type: string
           created_at?: string
@@ -3711,26 +3911,25 @@ export type Database = {
       }
       survey_runs: {
         Row: {
-          batch_id: string | null
           address: string | null
+          batch_id: string | null
           categories: string[]
           claimed_at: string | null
           client_name: string
           completed_at: string | null
-          composite: Json
+          composite: NonNullable<Json>
           created_at: string
           created_by: string | null
           credit_quote: Json | null
-          data_sources: Json
+          data_sources: NonNullable<Json>
           error_message: string | null
-          ground_truth: Json
-          logs: Json
-          share_token: string | null
           estimated_minutes: number | null
+          ground_truth: NonNullable<Json>
           half_deg: number
           id: string
           job_id: string | null
           latitude: number
+          logs: NonNullable<Json>
           longitude: number
           priority: number
           progress: number
@@ -3738,6 +3937,7 @@ export type Database = {
           quoted_credits: number | null
           recurrence: string
           result: Json | null
+          share_token: string | null
           stage: string | null
           status: string
           successor_of: string | null
@@ -3746,27 +3946,27 @@ export type Database = {
           worker_id: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
-          batch_id?: string | null
           address?: string | null
+          batch_id?: string | null
           categories?: string[]
           claimed_at?: string | null
           client_name?: string
           completed_at?: string | null
-          composite?: Json
+          composite?: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           credit_quote?: Json | null
-          data_sources?: Json
+          data_sources?: NonNullable<Json>
           error_message?: string | null
-          ground_truth?: Json
-          logs?: Json
-          share_token?: string | null
           estimated_minutes?: number | null
+          ground_truth?: NonNullable<Json>
           half_deg?: number
           id?: string
           job_id?: string | null
           latitude: number
+          logs?: NonNullable<Json>
           longitude: number
           priority?: number
           progress?: number
@@ -3774,6 +3974,7 @@ export type Database = {
           quoted_credits?: number | null
           recurrence?: string
           result?: Json | null
+          share_token?: string | null
           stage?: string | null
           status?: string
           successor_of?: string | null
@@ -3783,26 +3984,25 @@ export type Database = {
           workspace_id: string
         }
         Update: {
-          batch_id?: string | null
           address?: string | null
+          batch_id?: string | null
           categories?: string[]
           claimed_at?: string | null
           client_name?: string
           completed_at?: string | null
-          composite?: Json
+          composite?: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           credit_quote?: Json | null
-          data_sources?: Json
+          data_sources?: NonNullable<Json>
           error_message?: string | null
-          ground_truth?: Json
-          logs?: Json
-          share_token?: string | null
           estimated_minutes?: number | null
+          ground_truth?: NonNullable<Json>
           half_deg?: number
           id?: string
           job_id?: string | null
           latitude?: number
+          logs?: NonNullable<Json>
           longitude?: number
           priority?: number
           progress?: number
@@ -3810,6 +4010,7 @@ export type Database = {
           quoted_credits?: number | null
           recurrence?: string
           result?: Json | null
+          share_token?: string | null
           stage?: string | null
           status?: string
           successor_of?: string | null
@@ -3834,6 +4035,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "survey_runs_successor_of_fkey"
+            columns: ["successor_of"]
+            isOneToOne: false
+            referencedRelation: "survey_runs"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "survey_runs_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
@@ -3850,13 +4058,14 @@ export type Database = {
           id: string
           latitude: number
           longitude: number
-          payload: Json
+          payload: NonNullable<Json>
           rank: number
           readout: string | null
           run_id: string
           score: number | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           category: string
           created_at?: string
@@ -3864,7 +4073,7 @@ export type Database = {
           id?: string
           latitude: number
           longitude: number
-          payload?: Json
+          payload?: NonNullable<Json>
           rank: number
           readout?: string | null
           run_id: string
@@ -3878,7 +4087,7 @@ export type Database = {
           id?: string
           latitude?: number
           longitude?: number
-          payload?: Json
+          payload?: NonNullable<Json>
           rank?: number
           readout?: string | null
           run_id?: string
@@ -3911,6 +4120,7 @@ export type Database = {
           name: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string
@@ -3952,6 +4162,7 @@ export type Database = {
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           _deleted?: boolean
           billable?: boolean
@@ -3997,761 +4208,13 @@ export type Database = {
           },
         ]
       }
-      transport_booking_events: {
-        Row: {
-          actor_id: string | null
-          actor_kind: string
-          at: string
-          booking_id: string
-          from_status: string | null
-          id: string
-          note: string | null
-          to_status: string
-        }
-        Insert: {
-          actor_id?: string | null
-          actor_kind: string
-          at?: string
-          booking_id: string
-          from_status?: string | null
-          id?: string
-          note?: string | null
-          to_status: string
-        }
-        Update: {
-          actor_id?: string | null
-          actor_kind?: string
-          at?: string
-          booking_id?: string
-          from_status?: string | null
-          id?: string
-          note?: string | null
-          to_status?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_booking_events_booking_id_fkey"
-            columns: ["booking_id"]
-            isOneToOne: false
-            referencedRelation: "transport_bookings"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      transport_bookings: {
-        Row: {
-          cancel_reason: string | null
-          capacity_released_at: string | null
-          collected_at: string | null
-          contents: string
-          created_at: string
-          currency: string
-          delivered_at: string | null
-          departure_id: string
-          dropoff_city_id: string
-          fee: number
-          fee_status: string
-          fulfilment: string
-          id: string
-          listing_id: string | null
-          mode: string
-          order_id: string | null
-          payment_provider: string | null
-          payment_reference: string | null
-          pickup_city_id: string
-          proof_path: string | null
-          recipient_name: string
-          recipient_phone: string | null
-          slots: number
-          status: string
-          tracking_code: string
-          updated_at: string
-          weight_kg: number
-          workspace_id: string
-        }
-        Insert: {
-          cancel_reason?: string | null
-          capacity_released_at?: string | null
-          collected_at?: string | null
-          contents: string
-          created_at?: string
-          currency?: string
-          delivered_at?: string | null
-          departure_id: string
-          dropoff_city_id: string
-          fee?: number
-          fee_status?: string
-          fulfilment?: string
-          id?: string
-          listing_id?: string | null
-          mode?: string
-          order_id?: string | null
-          payment_provider?: string | null
-          payment_reference?: string | null
-          pickup_city_id: string
-          proof_path?: string | null
-          recipient_name: string
-          recipient_phone?: string | null
-          slots?: number
-          status?: string
-          tracking_code: string
-          updated_at?: string
-          weight_kg?: number
-          workspace_id: string
-        }
-        Update: {
-          cancel_reason?: string | null
-          capacity_released_at?: string | null
-          collected_at?: string | null
-          contents?: string
-          created_at?: string
-          currency?: string
-          delivered_at?: string | null
-          departure_id?: string
-          dropoff_city_id?: string
-          fee?: number
-          fee_status?: string
-          fulfilment?: string
-          id?: string
-          listing_id?: string | null
-          mode?: string
-          order_id?: string | null
-          payment_provider?: string | null
-          payment_reference?: string | null
-          pickup_city_id?: string
-          proof_path?: string | null
-          recipient_name?: string
-          recipient_phone?: string | null
-          slots?: number
-          status?: string
-          tracking_code?: string
-          updated_at?: string
-          weight_kg?: number
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_bookings_departure_fkey"
-            columns: ["departure_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_runs"
-            referencedColumns: ["departure_id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_departure_fkey"
-            columns: ["departure_id"]
-            isOneToOne: false
-            referencedRelation: "transport_departures"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_dropoff_city_id_fkey"
-            columns: ["dropoff_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["destination_city_id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_dropoff_city_id_fkey"
-            columns: ["dropoff_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["origin_city_id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_dropoff_city_id_fkey"
-            columns: ["dropoff_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_stops"
-            referencedColumns: ["city_id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_dropoff_city_id_fkey"
-            columns: ["dropoff_city_id"]
-            isOneToOne: false
-            referencedRelation: "transport_cities"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "public_market_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_order_id_fkey"
-            columns: ["order_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_orders"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_pickup_city_id_fkey"
-            columns: ["pickup_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["destination_city_id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_pickup_city_id_fkey"
-            columns: ["pickup_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["origin_city_id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_pickup_city_id_fkey"
-            columns: ["pickup_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_stops"
-            referencedColumns: ["city_id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_pickup_city_id_fkey"
-            columns: ["pickup_city_id"]
-            isOneToOne: false
-            referencedRelation: "transport_cities"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_bookings_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      transport_checkpoints: {
-        Row: {
-          city_id: string
-          departure_id: string
-          id: string
-          latitude: number
-          longitude: number
-          note: string | null
-          reported_at: string
-          reported_by: string
-          sequence: number
-        }
-        Insert: {
-          city_id: string
-          departure_id: string
-          id?: string
-          latitude: number
-          longitude: number
-          note?: string | null
-          reported_at?: string
-          reported_by: string
-          sequence: number
-        }
-        Update: {
-          city_id?: string
-          departure_id?: string
-          id?: string
-          latitude?: number
-          longitude?: number
-          note?: string | null
-          reported_at?: string
-          reported_by?: string
-          sequence?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_checkpoints_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["destination_city_id"]
-          },
-          {
-            foreignKeyName: "transport_checkpoints_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["origin_city_id"]
-          },
-          {
-            foreignKeyName: "transport_checkpoints_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_stops"
-            referencedColumns: ["city_id"]
-          },
-          {
-            foreignKeyName: "transport_checkpoints_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "transport_cities"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_checkpoints_departure_id_fkey"
-            columns: ["departure_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_runs"
-            referencedColumns: ["departure_id"]
-          },
-          {
-            foreignKeyName: "transport_checkpoints_departure_id_fkey"
-            columns: ["departure_id"]
-            isOneToOne: false
-            referencedRelation: "transport_departures"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      transport_cities: {
-        Row: {
-          active: boolean
-          country: string
-          created_at: string
-          hub_address: string | null
-          hub_hours: string | null
-          id: string
-          is_sample: boolean
-          latitude: number
-          longitude: number
-          name: string
-          timezone: string
-          updated_at: string
-        }
-        Insert: {
-          active?: boolean
-          country?: string
-          created_at?: string
-          hub_address?: string | null
-          hub_hours?: string | null
-          id?: string
-          is_sample?: boolean
-          latitude: number
-          longitude: number
-          name: string
-          timezone?: string
-          updated_at?: string
-        }
-        Update: {
-          active?: boolean
-          country?: string
-          created_at?: string
-          hub_address?: string | null
-          hub_hours?: string | null
-          id?: string
-          is_sample?: boolean
-          latitude?: number
-          longitude?: number
-          name?: string
-          timezone?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      transport_departures: {
-        Row: {
-          arrived_at: string | null
-          backstop_at: string
-          booked_kg: number
-          booked_slots: number
-          booking_cutoff_at: string
-          cancel_reason: string | null
-          capacity_kg: number
-          capacity_slots: number
-          created_at: string
-          departed_at: string | null
-          id: string
-          is_sample: boolean
-          planned_departure_at: string
-          private_booking_id: string | null
-          route_id: string
-          status: string
-          target_load_ratio: number
-          updated_at: string
-          vehicle_class_id: string | null
-          vehicle_id: string | null
-        }
-        Insert: {
-          arrived_at?: string | null
-          backstop_at: string
-          booked_kg?: number
-          booked_slots?: number
-          booking_cutoff_at: string
-          cancel_reason?: string | null
-          capacity_kg: number
-          capacity_slots: number
-          created_at?: string
-          departed_at?: string | null
-          id?: string
-          is_sample?: boolean
-          planned_departure_at: string
-          private_booking_id?: string | null
-          route_id: string
-          status?: string
-          target_load_ratio?: number
-          updated_at?: string
-          vehicle_class_id?: string | null
-          vehicle_id?: string | null
-        }
-        Update: {
-          arrived_at?: string | null
-          backstop_at?: string
-          booked_kg?: number
-          booked_slots?: number
-          booking_cutoff_at?: string
-          cancel_reason?: string | null
-          capacity_kg?: number
-          capacity_slots?: number
-          created_at?: string
-          departed_at?: string | null
-          id?: string
-          is_sample?: boolean
-          planned_departure_at?: string
-          private_booking_id?: string | null
-          route_id?: string
-          status?: string
-          target_load_ratio?: number
-          updated_at?: string
-          vehicle_class_id?: string | null
-          vehicle_id?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_departures_private_booking_id_fkey"
-            columns: ["private_booking_id"]
-            isOneToOne: false
-            referencedRelation: "transport_bookings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_departures_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["route_id"]
-          },
-          {
-            foreignKeyName: "transport_departures_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "transport_routes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_departures_vehicle_class_id_fkey"
-            columns: ["vehicle_class_id"]
-            isOneToOne: false
-            referencedRelation: "transport_vehicle_classes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_departures_vehicle_id_fkey"
-            columns: ["vehicle_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_fleet"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_departures_vehicle_id_fkey"
-            columns: ["vehicle_id"]
-            isOneToOne: false
-            referencedRelation: "transport_vehicles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      transport_route_stops: {
-        Row: {
-          city_id: string
-          created_at: string
-          dwell_minutes: number
-          id: string
-          route_id: string
-          sequence: number
-          stop_offset_km: number | null
-        }
-        Insert: {
-          city_id: string
-          created_at?: string
-          dwell_minutes?: number
-          id?: string
-          route_id: string
-          sequence: number
-          stop_offset_km?: number | null
-        }
-        Update: {
-          city_id?: string
-          created_at?: string
-          dwell_minutes?: number
-          id?: string
-          route_id?: string
-          sequence?: number
-          stop_offset_km?: number | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_route_stops_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["destination_city_id"]
-          },
-          {
-            foreignKeyName: "transport_route_stops_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["origin_city_id"]
-          },
-          {
-            foreignKeyName: "transport_route_stops_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_stops"
-            referencedColumns: ["city_id"]
-          },
-          {
-            foreignKeyName: "transport_route_stops_city_id_fkey"
-            columns: ["city_id"]
-            isOneToOne: false
-            referencedRelation: "transport_cities"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_route_stops_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["route_id"]
-          },
-          {
-            foreignKeyName: "transport_route_stops_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "transport_routes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      transport_routes: {
-        Row: {
-          code: string
-          created_at: string
-          currency: string
-          destination_city_id: string
-          direct_distance_km: number | null
-          fare_final_mile: number
-          fare_per_kg: number
-          fare_per_slot: number
-          id: string
-          is_sample: boolean
-          name: string
-          origin_city_id: string
-          status: string
-          updated_at: string
-        }
-        Insert: {
-          code: string
-          created_at?: string
-          currency?: string
-          destination_city_id: string
-          direct_distance_km?: number | null
-          fare_final_mile?: number
-          fare_per_kg?: number
-          fare_per_slot?: number
-          id?: string
-          is_sample?: boolean
-          name: string
-          origin_city_id: string
-          status?: string
-          updated_at?: string
-        }
-        Update: {
-          code?: string
-          created_at?: string
-          currency?: string
-          destination_city_id?: string
-          direct_distance_km?: number | null
-          fare_final_mile?: number
-          fare_per_kg?: number
-          fare_per_slot?: number
-          id?: string
-          is_sample?: boolean
-          name?: string
-          origin_city_id?: string
-          status?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_routes_destination_city_id_fkey"
-            columns: ["destination_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["destination_city_id"]
-          },
-          {
-            foreignKeyName: "transport_routes_destination_city_id_fkey"
-            columns: ["destination_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["origin_city_id"]
-          },
-          {
-            foreignKeyName: "transport_routes_destination_city_id_fkey"
-            columns: ["destination_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_stops"
-            referencedColumns: ["city_id"]
-          },
-          {
-            foreignKeyName: "transport_routes_destination_city_id_fkey"
-            columns: ["destination_city_id"]
-            isOneToOne: false
-            referencedRelation: "transport_cities"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_routes_origin_city_id_fkey"
-            columns: ["origin_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["destination_city_id"]
-          },
-          {
-            foreignKeyName: "transport_routes_origin_city_id_fkey"
-            columns: ["origin_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["origin_city_id"]
-          },
-          {
-            foreignKeyName: "transport_routes_origin_city_id_fkey"
-            columns: ["origin_city_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_stops"
-            referencedColumns: ["city_id"]
-          },
-          {
-            foreignKeyName: "transport_routes_origin_city_id_fkey"
-            columns: ["origin_city_id"]
-            isOneToOne: false
-            referencedRelation: "transport_cities"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      transport_vehicle_classes: {
-        Row: {
-          active: boolean
-          capacity_kg: number
-          capacity_slots: number
-          created_at: string
-          default_backstop_days: number
-          id: string
-          label: string
-          min_load_ratio: number
-          updated_at: string
-        }
-        Insert: {
-          active?: boolean
-          capacity_kg: number
-          capacity_slots: number
-          created_at?: string
-          default_backstop_days?: number
-          id?: string
-          label: string
-          min_load_ratio?: number
-          updated_at?: string
-        }
-        Update: {
-          active?: boolean
-          capacity_kg?: number
-          capacity_slots?: number
-          created_at?: string
-          default_backstop_days?: number
-          id?: string
-          label?: string
-          min_load_ratio?: number
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      transport_vehicles: {
-        Row: {
-          active: boolean
-          class_id: string
-          created_at: string
-          description: string | null
-          id: string
-          insurance_reference: string | null
-          is_sample: boolean
-          plate: string
-          updated_at: string
-          verification_status: string
-          verified_at: string | null
-          verified_by: string | null
-          workspace_id: string | null
-        }
-        Insert: {
-          active?: boolean
-          class_id: string
-          created_at?: string
-          description?: string | null
-          id?: string
-          insurance_reference?: string | null
-          is_sample?: boolean
-          plate: string
-          updated_at?: string
-          verification_status?: string
-          verified_at?: string | null
-          verified_by?: string | null
-          workspace_id?: string | null
-        }
-        Update: {
-          active?: boolean
-          class_id?: string
-          created_at?: string
-          description?: string | null
-          id?: string
-          insurance_reference?: string | null
-          is_sample?: boolean
-          plate?: string
-          updated_at?: string
-          verification_status?: string
-          verified_at?: string | null
-          verified_by?: string | null
-          workspace_id?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_vehicles_class_id_fkey"
-            columns: ["class_id"]
-            isOneToOne: false
-            referencedRelation: "transport_vehicle_classes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "transport_vehicles_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       workspace_ai_credit_accounts: {
         Row: {
           balance: number
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           balance?: number
           updated_at?: string
@@ -4785,6 +4248,7 @@ export type Database = {
           related_id: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           actor_user_id?: string | null
           balance_after: number
@@ -4834,6 +4298,7 @@ export type Database = {
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           api_key?: string | null
           api_key_secret_id?: string | null
@@ -4884,6 +4349,7 @@ export type Database = {
           role: Database["public"]["Enums"]["workspace_member_role"]
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           created_at?: string
@@ -4931,6 +4397,7 @@ export type Database = {
           work_phone: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -4969,6 +4436,49 @@ export type Database = {
           },
         ]
       }
+      workspace_onboarding: {
+        Row: {
+          applied_template_id: string | null
+          completed_steps: NonNullable<Json>
+          created_at: string
+          dismissed: boolean
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          applied_template_id?: string | null
+          completed_steps?: NonNullable<Json>
+          created_at?: string
+          dismissed?: boolean
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          applied_template_id?: string | null
+          completed_steps?: NonNullable<Json>
+          created_at?: string
+          dismissed?: boolean
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_onboarding_applied_template_id_fkey"
+            columns: ["applied_template_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_templates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "workspace_onboarding_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_pesepay_transactions: {
         Row: {
           amount: number
@@ -4995,6 +4505,7 @@ export type Database = {
           wallet_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           completed_at?: string | null
@@ -5079,6 +4590,7 @@ export type Database = {
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           balance?: number
           created_at?: string
@@ -5107,56 +4619,22 @@ export type Database = {
           },
         ]
       }
-      workspace_onboarding: {
-        Row: {
-          applied_template_id: string | null
-          completed_steps: Json
-          created_at: string
-          dismissed: boolean
-          updated_at: string
-          workspace_id: string
-        }
-        Insert: {
-          applied_template_id?: string | null
-          completed_steps?: Json
-          created_at?: string
-          dismissed?: boolean
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          applied_template_id?: string | null
-          completed_steps?: Json
-          created_at?: string
-          dismissed?: boolean
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "workspace_onboarding_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: true
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       workspace_settings: {
         Row: {
           country_code: string
           created_at: string
           default_currency: string
-          settings: Json
+          settings: NonNullable<Json>
           timezone: string
           updated_at: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           country_code?: string
           created_at?: string
           default_currency?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           timezone?: string
           updated_at?: string
           workspace_id: string
@@ -5165,7 +4643,7 @@ export type Database = {
           country_code?: string
           created_at?: string
           default_currency?: string
-          settings?: Json
+          settings?: NonNullable<Json>
           timezone?: string
           updated_at?: string
           workspace_id?: string
@@ -5180,42 +4658,6 @@ export type Database = {
           },
         ]
       }
-      workspace_templates: {
-        Row: {
-          active: boolean
-          created_at: string
-          description: string
-          icon: string
-          id: string
-          label: string
-          payload: Json
-          sort: number
-          updated_at: string
-        }
-        Insert: {
-          active?: boolean
-          created_at?: string
-          description?: string
-          icon?: string
-          id: string
-          label: string
-          payload?: Json
-          sort?: number
-          updated_at?: string
-        }
-        Update: {
-          active?: boolean
-          created_at?: string
-          description?: string
-          icon?: string
-          id?: string
-          label?: string
-          payload?: Json
-          sort?: number
-          updated_at?: string
-        }
-        Relationships: []
-      },
       workspace_storage_purchases: {
         Row: {
           amount: number
@@ -5232,6 +4674,7 @@ export type Database = {
           storage_mb: number
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -5279,6 +4722,43 @@ export type Database = {
           },
         ]
       }
+      workspace_templates: {
+        Row: {
+          active: boolean
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          label: string
+          payload: NonNullable<Json>
+          sort: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          description?: string
+          icon?: string
+          id: string
+          label: string
+          payload?: NonNullable<Json>
+          sort?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          label?: string
+          payload?: NonNullable<Json>
+          sort?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       workspaces: {
         Row: {
           archived_at: string | null
@@ -5296,6 +4776,7 @@ export type Database = {
           type: Database["public"]["Enums"]["workspace_type"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           billing_email?: string | null
@@ -5339,6 +4820,19 @@ export type Database = {
           issued_at: string | null
           lessons_completed: number | null
         }
+        ComputedFields: never
+        Insert: {
+          certificate_no?: string | null
+          final_score?: number | null
+          issued_at?: string | null
+          lessons_completed?: number | null
+        }
+        Update: {
+          certificate_no?: string | null
+          final_score?: number | null
+          issued_at?: string | null
+          lessons_completed?: number | null
+        }
         Relationships: []
       }
       market_reaction_counts: {
@@ -5348,6 +4842,7 @@ export type Database = {
           target_id: string | null
           target_kind: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       public_market_events: {
@@ -5382,6 +4877,7 @@ export type Database = {
           updated_at: string | null
           venue_address: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       public_market_firms: {
@@ -5410,6 +4906,7 @@ export type Database = {
           verified: boolean | null
           website: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       public_market_jobs: {
@@ -5441,6 +4938,7 @@ export type Database = {
           title: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       public_market_listings: {
@@ -5478,6 +4976,7 @@ export type Database = {
           updated_at: string | null
           warranty_months: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
       public_market_portfolio_items: {
@@ -5491,6 +4990,7 @@ export type Database = {
           title: string | null
           year: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "portfolio_items_professional_id_fkey"
@@ -5541,6 +5041,7 @@ export type Database = {
           travel_radius_km: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       public_market_reviews: {
@@ -5552,6 +5053,7 @@ export type Database = {
           kind: string | null
           rating: number | null
         }
+        ComputedFields: never
         Insert: {
           body?: string | null
           created_at?: string | null
@@ -5570,180 +5072,71 @@ export type Database = {
         }
         Relationships: []
       }
-      public_transport_checkpoints: {
-        Row: {
-          city: string | null
-          country: string | null
-          departure_id: string | null
-          latitude: number | null
-          longitude: number | null
-          note: string | null
-          reported_at: string | null
-          sequence: number | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_checkpoints_departure_id_fkey"
-            columns: ["departure_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_runs"
-            referencedColumns: ["departure_id"]
-          },
-          {
-            foreignKeyName: "transport_checkpoints_departure_id_fkey"
-            columns: ["departure_id"]
-            isOneToOne: false
-            referencedRelation: "transport_departures"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      public_transport_corridors: {
-        Row: {
-          code: string | null
-          currency: string | null
-          destination_city: string | null
-          destination_city_id: string | null
-          destination_country: string | null
-          destination_latitude: number | null
-          destination_longitude: number | null
-          direct_distance_km: number | null
-          fare_final_mile: number | null
-          fare_per_kg: number | null
-          fare_per_slot: number | null
-          is_sample: boolean | null
-          live_runs: number | null
-          name: string | null
-          next_roll_at: string | null
-          open_runs: number | null
-          origin_city: string | null
-          origin_city_id: string | null
-          origin_country: string | null
-          origin_latitude: number | null
-          origin_longitude: number | null
-          route_id: string | null
-          route_status: string | null
-        }
-        Relationships: []
-      }
-      public_transport_fleet: {
-        Row: {
-          capacity_kg: number | null
-          capacity_slots: number | null
-          class_label: string | null
-          description: string | null
-          id: string | null
-          plate: string | null
-          target_percent: number | null
-          verified_at: string | null
-        }
-        Relationships: []
-      }
-      public_transport_runs: {
-        Row: {
-          arrived_at: string | null
-          backstop_at: string | null
-          booked_kg: number | null
-          booked_slots: number | null
-          booking_cutoff_at: string | null
-          capacity_kg: number | null
-          capacity_slots: number | null
-          currency: string | null
-          departed_at: string | null
-          departure_id: string | null
-          destination_city: string | null
-          fare_final_mile: number | null
-          fare_per_kg: number | null
-          fare_per_slot: number | null
-          governing_dimension: string | null
-          is_private_charter: boolean | null
-          is_sample: boolean | null
-          last_reported_at: string | null
-          last_reported_city: string | null
-          load_percent: number | null
-          origin_city: string | null
-          planned_departure_at: string | null
-          route_code: string | null
-          route_id: string | null
-          route_name: string | null
-          status: string | null
-          target_percent: number | null
-          vehicle_class: string | null
-          vehicle_verification: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_departures_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["route_id"]
-          },
-          {
-            foreignKeyName: "transport_departures_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "transport_routes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      public_transport_stops: {
-        Row: {
-          city: string | null
-          city_id: string | null
-          country: string | null
-          dwell_minutes: number | null
-          has_hub: boolean | null
-          latitude: number | null
-          longitude: number | null
-          route_id: string | null
-          sequence: number | null
-          stop_offset_km: number | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "transport_route_stops_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "public_transport_corridors"
-            referencedColumns: ["route_id"]
-          },
-          {
-            foreignKeyName: "transport_route_stops_route_id_fkey"
-            columns: ["route_id"]
-            isOneToOne: false
-            referencedRelation: "transport_routes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
     }
     Functions: {
       accept_workspace_invitation: {
         Args: { target_invitation_token: string }
         Returns: string
       }
-      apply_workspace_template: {
-        Args: { p_template_id: string; p_workspace_id: string }
+      admin_academy_analytics: {
+        Args: Record<PropertyKey, never>
         Returns: Json
       }
-      admin_academy_analytics: { Args: never; Returns: Json }
       admin_academy_certificates: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           certificate_no: string
           final_score: number
-          holder_email: string | null
-          holder_name: string | null
+          holder_email: string
+          holder_name: string
           issued_at: string
           lessons_completed: number
           progress_lessons: number
           user_id: string
         }[]
       }
-      admin_academy_stats: { Args: never; Returns: Json }
-      admin_get_pricing_configuration: { Args: never; Returns: Json }
+      admin_academy_stats: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_adjust_workspace_credits: {
+        Args: { p_delta: number; p_reason: string; p_workspace_id: string }
+        Returns: {
+          remaining_balance: number
+          transaction_id: string
+        }[]
+      }
+      admin_broadcast_notification: {
+        Args: { p_body: string; p_link?: string; p_title: string }
+        Returns: {
+          notification_id: string
+          user_id: string
+        }[]
+      }
+      admin_cancel_survey_run: {
+        Args: { p_reason: string; p_run_id: string }
+        Returns: {
+          credits_reversed: number
+          new_status: string
+          run_id: string
+        }[]
+      }
+      admin_create_promo_code: {
+        Args: {
+          p_code: string
+          p_credits: number
+          p_expires_at?: string
+          p_label?: string
+          p_max_redemptions?: number
+          p_per_user_limit?: number
+        }
+        Returns: string
+      }
+      admin_delete_workspace: {
+        Args: { p_workspace_id: string }
+        Returns: undefined
+      }
+      admin_get_pricing_configuration: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       admin_list_audit_log: {
         Args: {
           p_action?: string
@@ -5761,6 +5154,82 @@ export type Database = {
           id: number
           workspace_id: string
         }[]
+      }
+      admin_list_promo_codes: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          active: boolean
+          code: string
+          created_at: string
+          credits: number
+          expires_at: string
+          id: string
+          label: string
+          max_redemptions: number
+          per_user_limit: number
+          redemption_count: number
+          starts_at: string
+        }[]
+      }
+      admin_list_promo_redemptions: {
+        Args: { p_promo_code_id: string }
+        Returns: {
+          created_at: string
+          credits: number
+          id: string
+          user_id: string
+          workspace_id: string
+        }[]
+      }
+      admin_log_action: {
+        Args: {
+          p_action: string
+          p_details?: Json
+          p_entity_id: string
+          p_entity_table: string
+        }
+        Returns: undefined
+      }
+      admin_platform_table_counts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          row_count: number
+          table_name: string
+        }[]
+      }
+      admin_remove_workspace_member: {
+        Args: { p_member_id: string }
+        Returns: undefined
+      }
+      admin_set_inquiry_status: {
+        Args: { p_inquiry_id: string; p_status: string }
+        Returns: undefined
+      }
+      admin_set_order_payment_status: {
+        Args: { p_order_id: string; p_status: string }
+        Returns: undefined
+      }
+      admin_set_platform_setting: {
+        Args: { p_description?: string; p_key: string; p_value: Json }
+        Returns: undefined
+      }
+      admin_set_promo_code_active: {
+        Args: { p_active: boolean; p_promo_code_id: string }
+        Returns: undefined
+      }
+      admin_set_user_status: {
+        Args: { p_reason?: string; p_status: string; p_user_id: string }
+        Returns: {
+          status: string
+          suspended_at: string
+        }[]
+      }
+      admin_set_workspace_member_role: {
+        Args: {
+          p_member_id: string
+          p_role: Database["public"]["Enums"]["workspace_member_role"]
+        }
+        Returns: undefined
       }
       admin_update_billing_operation_rate: {
         Args: {
@@ -5852,6 +5321,20 @@ export type Database = {
         Args: { p_workspace_id: string }
         Returns: Json
       }
+      apply_workspace_template: {
+        Args: { p_template_id: string; p_workspace_id: string }
+        Returns: Json
+      }
+      award_credit_bonus: {
+        Args: {
+          p_credits: number
+          p_description: string
+          p_operation_id: string
+          p_user_id: string
+          p_workspace_id: string
+        }
+        Returns: undefined
+      }
       can_manage_assets: {
         Args: { target_workspace_id: string }
         Returns: boolean
@@ -5939,7 +5422,10 @@ export type Database = {
           storage_path: string
         }[]
       }
-      email_check_client_key: { Args: never; Returns: string }
+      email_check_client_key: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       fail_survey_run: {
         Args: { p_error: string; p_run_id: string; p_worker_id: string }
         Returns: undefined
@@ -5948,9 +5434,16 @@ export type Database = {
         Args: { p_transaction_id: string }
         Returns: string
       }
-      get_database_size: { Args: never; Returns: number }
-      get_platform_financial_overview: { Args: never; Returns: Json }
-      get_tables_size: { Args: never; Returns: number }
+      generate_referral_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      get_database_size: { Args: Record<PropertyKey, never>; Returns: number }
+      get_platform_financial_overview: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      get_tables_size: { Args: Record<PropertyKey, never>; Returns: number }
       get_workspace_billing_overview: {
         Args: { p_workspace_id: string }
         Returns: Json
@@ -5978,7 +5471,7 @@ export type Database = {
         Args: { target_listing_id: string }
         Returns: boolean
       }
-      is_platform_admin: { Args: never; Returns: boolean }
+      is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_workspace_member: {
         Args: { target_workspace_id: string }
         Returns: boolean
@@ -6035,7 +5528,7 @@ export type Database = {
           id: string
           listing_id: string
           listing_workspace_id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           payment_status: string
           platform_fee_amount: number
           provider: string
@@ -6113,20 +5606,63 @@ export type Database = {
           surfaces: number
         }[]
       }
-      prune_auth_nonces: { Args: never; Returns: undefined }
-      publish_survey_run: {
-        Args: {
-          p_deliverables: Json
-          p_result: Json
-          p_run_id: string
-          p_targets: Json
-          p_worker_id: string
-        }
+      prune_auth_nonces: {
+        Args: Record<PropertyKey, never>
         Returns: undefined
       }
-      queue_recurring_successor: {
-        Args: { p_run_id: string }
-        Returns: string
+      publish_survey_run:
+        | {
+            Args: {
+              p_deliverables: Json
+              p_result: Json
+              p_run_id: string
+              p_targets: Json
+            }
+            Returns: undefined
+          }
+        | {
+            Args: {
+              p_deliverables: Json
+              p_result: Json
+              p_run_id: string
+              p_targets: Json
+              p_worker_id: string
+            }
+            Returns: undefined
+          }
+      queue_recurring_successor: { Args: { p_run_id: string }; Returns: string }
+      record_invoice_reminder: {
+        Args: { p_invoice_id: string }
+        Returns: {
+          contact_id: string | null
+          created_at: string
+          created_by: string | null
+          currency_code: string
+          due_date: string | null
+          id: string
+          invoice_number: string
+          issue_date: string
+          last_reminder_at: string | null
+          notes: string | null
+          organization_id: string | null
+          paid_at: string | null
+          pesepay_reference: string | null
+          project_id: string | null
+          reminder_count: number
+          sent_at: string | null
+          status: Database["public"]["Enums"]["invoice_status"]
+          subtotal: number
+          tax_total: number
+          total: number
+          updated_at: string
+          workspace_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "invoices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       record_pesepay_transaction_refund: {
         Args: { p_reason: string; p_transaction_id: string }
@@ -6138,9 +5674,13 @@ export type Database = {
           storage_mb_revoked: number
         }[]
       }
-      record_invoice_reminder: {
-        Args: { p_invoice_id: string }
-        Returns: Json
+      redeem_promo_code: {
+        Args: { p_code: string }
+        Returns: {
+          code: string
+          credits: number
+          workspace_id: string
+        }[]
       }
       refund_workspace_ai_credits: {
         Args: {
@@ -6154,10 +5694,19 @@ export type Database = {
           transaction_id: string
         }[]
       }
-      remaining_signin_methods: {
-        Args: { p_exclude_provider_id?: string; p_user_id: string }
-        Returns: number
-      }
+      remaining_signin_methods:
+        | {
+            Args: { p_exclude_provider_id?: string; p_user_id: string }
+            Returns: number
+          }
+        | {
+            Args: {
+              p_exclude_email?: boolean
+              p_exclude_provider_id?: string
+              p_user_id: string
+            }
+            Returns: number
+          }
       replace_invoice_items: {
         Args: { p_invoice_id: string; p_items: Json; p_workspace_id: string }
         Returns: Json
@@ -6225,149 +5774,26 @@ export type Database = {
               transaction_id: string
             }[]
           }
+      spend_workspace_ai_credits_with_amount: {
+        Args: {
+          p_credits: number
+          p_description: string
+          p_operation: string
+          p_operation_id: string
+          p_user_id: string
+          p_workspace_id: string
+        }
+        Returns: {
+          credits_charged: number
+          remaining_balance: number
+          transaction_id: string
+        }[]
+      }
       survey_surface_area_km2: {
         Args: { p_half_deg: number; p_latitude: number }
         Returns: number
       }
-      transport_advance_booking: {
-        Args: { p_booking_id: string; p_note?: string; p_to_status: string }
-        Returns: undefined
-      }
-      transport_advance_departure: {
-        Args: { p_departure_id: string; p_to_status: string }
-        Returns: undefined
-      }
-      transport_apply_quorum: {
-        Args: { p_departure_id: string }
-        Returns: undefined
-      }
-      transport_approve_load: {
-        Args: { p_booking_id: string; p_note?: string }
-        Returns: undefined
-      }
-      transport_cancel_booking: {
-        Args: { p_booking_id: string; p_reason?: string }
-        Returns: undefined
-      }
-      transport_cancel_departure: {
-        Args: { p_departure_id: string; p_reason: string }
-        Returns: number
-      }
-      transport_confirm_fee: {
-        Args: { p_booking_id: string; p_provider: string; p_reference: string }
-        Returns: undefined
-      }
-      transport_create_booking: {
-        Args: {
-          p_contents: string
-          p_departure_id: string
-          p_dropoff_city_id: string
-          p_fulfilment?: string
-          p_listing_id?: string
-          p_mode: string
-          p_order_id?: string
-          p_pickup_city_id: string
-          p_recipient_name: string
-          p_recipient_phone?: string
-          p_slots: number
-          p_weight_kg: number
-          p_workspace_id: string
-        }
-        Returns: {
-          cancel_reason: string | null
-          capacity_released_at: string | null
-          collected_at: string | null
-          contents: string
-          created_at: string
-          currency: string
-          delivered_at: string | null
-          departure_id: string
-          dropoff_city_id: string
-          fee: number
-          fee_status: string
-          fulfilment: string
-          id: string
-          listing_id: string | null
-          mode: string
-          order_id: string | null
-          payment_provider: string | null
-          payment_reference: string | null
-          pickup_city_id: string
-          proof_path: string | null
-          recipient_name: string
-          recipient_phone: string | null
-          slots: number
-          status: string
-          tracking_code: string
-          updated_at: string
-          weight_kg: number
-          workspace_id: string
-        }
-        SetofOptions: {
-          from: "*"
-          to: "transport_bookings"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
-      transport_direct_distance_km: {
-        Args: {
-          p_lat_a: number
-          p_lat_b: number
-          p_lng_a: number
-          p_lng_b: number
-        }
-        Returns: number
-      }
-      transport_evaluate_departures: { Args: never; Returns: number }
-      transport_governing_dimension: {
-        Args: {
-          p_departure: Database["public"]["Tables"]["transport_departures"]["Row"]
-        }
-        Returns: string
-      }
-      transport_load_ratio: {
-        Args: {
-          p_departure: Database["public"]["Tables"]["transport_departures"]["Row"]
-        }
-        Returns: number
-      }
-      transport_new_tracking_code: { Args: never; Returns: string }
-      transport_offers_for_city: {
-        Args: { p_destination_city_id: string }
-        Returns: {
-          booking_cutoff_at: string
-          currency: string
-          departure_id: string
-          destination_city: string
-          fare_per_kg: number
-          fare_per_slot: number
-          free_kg: number
-          free_slots: number
-          is_sample: boolean
-          load_percent: number
-          origin_city: string
-          origin_city_id: string
-          planned_departure_at: string
-          route_code: string
-          route_id: string
-          route_name: string
-          status: string
-          target_percent: number
-        }[]
-      }
-      transport_record_checkpoint: {
-        Args: { p_city_id: string; p_departure_id: string; p_note?: string }
-        Returns: undefined
-      }
-      transport_release_capacity: {
-        Args: { p_booking_id: string }
-        Returns: undefined
-      }
-      transport_stop_sequence: {
-        Args: { p_city_id: string; p_route_id: string }
-        Returns: number
-      }
+      sync_auth_providers: { Args: { p_user_id: string }; Returns: undefined }
       unlink_email_signin: { Args: { p_user_id: string }; Returns: undefined }
       unlink_web3_identity: {
         Args: { p_address: string; p_chain: string; p_user_id: string }
@@ -6557,9 +5983,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {
       asset_kind: ["instrument", "vehicle", "equipment", "other"],

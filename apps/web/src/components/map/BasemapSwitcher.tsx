@@ -7,7 +7,7 @@ interface BasemapSwitcherProps {
 
 /**
  * A compact basemap style switcher, shared by the public market globe and the
- * transport map so both surfaces offer the same styles from the same control.
+ * market globe so both surfaces offer the same styles from the same control.
  * Renders as a segmented pill row; each segment shows the style's swatch.
  */
 export default function BasemapSwitcher({ value, onChange }: BasemapSwitcherProps) {

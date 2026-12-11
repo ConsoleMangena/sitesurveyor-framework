@@ -1,6 +1,6 @@
 /**
  * Platform-admin control layer: user moderation, workspace member management,
- * credit adjustments, money/marketplace/EO/transport oversight, broadcast
+ * credit adjustments, money/marketplace/EO oversight, broadcast
  * messages, platform settings and ops counters.
  *
  * Everything here relies on the admin RLS policies and SECURITY DEFINER RPCs
@@ -154,21 +154,6 @@ export interface SurveyRunAdminRow {
   error_message: string | null;
   created_at: string;
   completed_at: string | null;
-}
-
-export interface TransportBookingAdminRow {
-  id: string;
-  tracking_code: string;
-  workspace_id: string;
-  mode: string;
-  contents: string;
-  recipient_name: string;
-  fee: number;
-  currency: string;
-  status: string;
-  fee_status: string;
-  cancel_reason: string | null;
-  created_at: string;
 }
 
 export interface PlatformSettingRow {
@@ -436,26 +421,6 @@ export async function adminCancelSurveyRun(
   if (error) throw error;
   const row = (data as { credits_reversed: number }[] | null)?.[0];
   return { credits_reversed: Number(row?.credits_reversed ?? 0) };
-}
-
-// ── Transport bookings ─────────────────────────────────────────────────────
-
-export async function listTransportBookingsAdmin(limit = 200): Promise<TransportBookingAdminRow[]> {
-  const { data, error } = await adminDb
-    .from("transport_bookings")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw error;
-  return (data ?? []) as TransportBookingAdminRow[];
-}
-
-export async function adminCancelTransportBooking(bookingId: string, reason: string | null): Promise<void> {
-  const { error } = await adminDb.rpc("admin_cancel_transport_booking", {
-    p_booking_id: bookingId,
-    p_reason: reason,
-  });
-  if (error) throw error;
 }
 
 // ── Broadcast & platform settings ──────────────────────────────────────────

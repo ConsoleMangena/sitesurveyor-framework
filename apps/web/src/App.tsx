@@ -33,7 +33,6 @@ const PublicMarketPage = lazy(() => import("./pages/public/PublicMarketPage"));
 const PublicAcademyPage = lazy(() => import("./pages/public/PublicAcademyPage"));
 const AcademyResourcePage = lazy(() => import("./pages/public/AcademyResourcePage"));
 const OAuthConsentPage = lazy(() => import("./pages/public/OAuthConsentPage"));
-const PublicTransportPage = lazy(() => import("./pages/public/PublicTransportPage"));
 const DownloadsPage = lazy(() => import("./pages/public/DownloadsPage"));
 const AboutPage = lazy(() => import("./pages/public/AboutPage"));
 const LandingPage = lazy(() => import("./pages/public/LandingPage"));
@@ -413,10 +412,6 @@ export default function App() {
           <Route
             path="/market"
             element={lazyPublic(<PublicMarketPage />)}
-          />
-          <Route
-            path="/transport"
-            element={lazyPublic(<PublicTransportPage />)}
           />
           <Route
             path="/academy"

@@ -245,26 +245,3 @@ export async function notifyMarketplaceRequest(params: {
     })),
   );
 }
-
-/** Notify user about a dispatched field vehicle hire. */
-export async function notifyVehicleHireDispatched(params: {
-  workspaceId: string;
-  userId: string;
-  bookingRef: string;
-  vehicleModel: string;
-  driverName: string;
-  totalFare?: number;
-}): Promise<void> {
-  await emit([
-    {
-      workspaceId: params.workspaceId,
-      userId: params.userId,
-      title: "Vehicle hire preview saved",
-      body: `${params.vehicleModel} · ${params.bookingRef}. This is a transport preview: no operator was contacted and nothing was charged.`,
-      metadata: {
-        type: "transport_hire",
-        booking_ref: params.bookingRef,
-      },
-    },
-  ]);
-}

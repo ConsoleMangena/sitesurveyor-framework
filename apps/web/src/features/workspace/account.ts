@@ -67,7 +67,6 @@ export const ADMIN_PLATFORM_VIEWS: WorkspaceView[] = [
   "admin_billing",
   "admin_marketplace",
   "admin_surveys",
-  "admin_transport",
   "admin_activity",
   "admin_users",
   "admin_workspaces",

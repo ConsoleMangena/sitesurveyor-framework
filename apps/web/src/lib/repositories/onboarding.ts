@@ -39,7 +39,7 @@ export async function saveWorkspaceOnboarding(
 ): Promise<WorkspaceOnboardingRow> {
   const current = await fetchWorkspaceOnboarding(workspaceId);
   const next = {
-    completed_steps: (patch.completedSteps ?? current?.completed_steps ?? []) as unknown as Json,
+    completed_steps: patch.completedSteps ?? current?.completed_steps ?? [],
     dismissed: patch.dismissed ?? current?.dismissed ?? false,
   };
   const { data, error } = await supabase

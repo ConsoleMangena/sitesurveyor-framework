@@ -31,7 +31,6 @@ const AdminOverviewPage = lazy(() => import("../../pages/admin/AdminOverviewPage
 const AdminPricingPage = lazy(() => import("../../pages/admin/AdminPricingPage"));
 const AdminSettingsPage = lazy(() => import("../../pages/admin/AdminSettingsPage"));
 const AdminSurveysPage = lazy(() => import("../../pages/admin/AdminSurveysPage"));
-const AdminTransportPage = lazy(() => import("../../pages/admin/AdminTransportPage"));
 const AdminUsersPage = lazy(() => import("../../pages/admin/AdminUsersPage"));
 const AdminWorkspacesPage = lazy(() => import("../../pages/admin/AdminWorkspacesPage"));
 
@@ -245,13 +244,6 @@ export function renderPersonalView(
       return (
         <Suspense fallback={<PageLoader />}>
           <AdminSurveysPage isPlatformAdmin={user.isPlatformAdmin} />
-        </Suspense>
-      );
-
-    case "admin_transport":
-      return (
-        <Suspense fallback={<PageLoader />}>
-          <AdminTransportPage isPlatformAdmin={user.isPlatformAdmin} />
         </Suspense>
       );
 

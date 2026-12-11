@@ -1,5 +1,5 @@
 /**
- * Distance helpers shared by the transport fleet and the marketplace registry.
+ * Distance helpers shared by the maps and the marketplace registry.
  *
  * Both surfaces group what they show by "how far from me", so the bucket
  * boundaries, the label grammar and the great-circle maths all live here —
