@@ -4,7 +4,6 @@ export const platformAdminNavGroup: WorkspaceNavGroup = {
   label: "ADMIN",
   items: [
     { view: "admin_overview", label: "Overview", icon: "shield" },
-    { view: "admin_academy", label: "Academy", icon: "academy" },
     { view: "admin_pricing", label: "Pricing", icon: "billing" },
     { view: "admin_billing", label: "Credits & Money", icon: "billing" },
     { view: "admin_marketplace", label: "Marketplace", icon: "marketplace" },

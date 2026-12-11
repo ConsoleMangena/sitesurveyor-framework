@@ -73,7 +73,7 @@ export default function MarketGlobeCard({ onNavigate }: { onNavigate?: (view: st
           </div>
         </div>
         <Button asChild variant="outline" size="sm">
-          <Link to="/market">Browse the market</Link>
+          <Link to="/workspace?view=marketplace">Browse the market</Link>
         </Button>
       </div>
       <PublicMarketGlobe

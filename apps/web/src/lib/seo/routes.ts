@@ -35,117 +35,15 @@ export const SITE_TAGLINE = "Plan the work. Prove the survey.";
 /** The share card used when a route has no image of its own. */
 export const DEFAULT_SHARE_IMAGE = "/og/site.jpg";
 
-/** The canonical, indexable pages, in sitemap order. */
-export const PUBLIC_ROUTES: PublicRoute[] = [
-  {
-    path: "/",
-    title: "SiteSurveyor | Plan the work. Prove the survey.",
-    description:
-      "One open workspace that runs a survey job from quote to cash, with the crew, site files and evidence connected throughout.",
-    image: "/og/site.jpg",
-    priority: 1,
-    changefreq: "weekly",
-  },
-  {
-    path: "/journal",
-    title: "Blogs | SiteSurveyor",
-    description:
-      "Product decisions, our evidence model, and practical engineering notes for connected surveying work.",
-    image: "/og/site.jpg",
-    priority: 0.8,
-    changefreq: "weekly",
-  },
-  {
-    path: "/market",
-    title: "Survey equipment, expertise and opportunities | SiteSurveyor",
-    description:
-      "Find survey equipment, professional expertise, survey firms and open opportunities for hire in the SiteSurveyor market.",
-    image: "/og/site.jpg",
-    priority: 0.8,
-    changefreq: "daily",
-  },
-  {
-    path: "/academy",
-    title: "SiteSurveyor Academy | Master modern tools, earn a certificate",
-    description:
-      "Free hands-on courses to master SiteSurveyor's modern tools — a quiz per module, and a verifiable certificate at the end.",
-    image: "/og/site.jpg",
-    priority: 0.8,
-    changefreq: "weekly",
-  },
-  {
-    path: "/survey",
-    title: "Shared survey result | SiteSurveyor",
-    description:
-      "A read-only, verifiable view of one shared SiteSurveyor Earth Observation survey run — no sign-in needed.",
-    image: "/og/site.jpg",
-    priority: 0.3,
-    changefreq: "monthly",
-  },
-  {
-    path: "/paper",
-    title: "Research paper | SiteSurveyor",
-    description:
-      "The SiteSurveyor preprint: a hybrid on-chain/off-chain architecture for secure and verifiable surveying systems, with the readable PDF and DOI.",
-    image: "/og/site.jpg",
-    priority: 0.6,
-    changefreq: "monthly",
-  },
-  {
-    path: "/about",
-    title: "About | SiteSurveyor",
-    description:
-      "One workspace to manage and deliver the survey: projects, quotes, dispatch, field evidence, invoices and settlement in one record.",
-    image: "/og/site.jpg",
-    priority: 0.7,
-    changefreq: "monthly",
-  },
-  {
-    path: "/help",
-    title: "Help | SiteSurveyor",
-    description:
-      "Accounts, workflow, evidence, money and networks: the way SiteSurveyor actually behaves.",
-    image: "/og/site.jpg",
-    priority: 0.6,
-    changefreq: "monthly",
-  },
-  {
-    path: "/downloads",
-    title: "Desktop downloads | SiteSurveyor",
-    description:
-      "The SiteSurveyor desktop app: project workflows, file evidence, AI chat, the market and Solana payments, in a native window.",
-    image: "/og/site.jpg",
-    priority: 0.6,
-    changefreq: "monthly",
-  },
-  {
-    path: "/contact",
-    title: "Contact | SiteSurveyor",
-    description:
-      "Product questions, listings and security reports: write to the SiteSurveyor team.",
-    image: "/og/site.jpg",
-    priority: 0.5,
-    changefreq: "yearly",
-  },
-  {
-    path: "/privacy",
-    title: "Privacy | SiteSurveyor",
-    description:
-      "How SiteSurveyor handles account data, workspace records, site files and payments.",
-    image: "/og/site.jpg",
-    priority: 0.3,
-    changefreq: "yearly",
-  },
-  {
-    path: "/terms",
-    title: "Terms | SiteSurveyor",
-    description:
-      "The terms that govern use of the SiteSurveyor platform, its marketplace and its paid services.",
-    image: "/og/site.jpg",
-    priority: 0.3,
-    changefreq: "yearly",
-  },
-];
+/**
+ * The canonical, indexable pages, in sitemap order. The app is a system now:
+ * the marketing pages moved to the standalone description repositories
+ * (sitesurveyor-portfolio, sitesurveyor-marketplace, sitesurveyor-academy),
+ * and the only public surface left — the shared-survey token view — is
+ * per-token, so it cannot be listed. The table stays the single source of
+ * truth; when a static public page returns, it returns here first.
+ */
+export const PUBLIC_ROUTES: PublicRoute[] = [];
 
 /**
  * Paths that exist only for signed-in people. They are disallowed in

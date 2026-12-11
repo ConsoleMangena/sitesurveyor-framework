@@ -25,7 +25,6 @@ export const WORKSPACE_VIEWS = [
   "contacts",
   "timeTracking",
   "satellite",
-  "admin_academy",
   "admin_overview",
   "admin_pricing",
   "admin_activity",
