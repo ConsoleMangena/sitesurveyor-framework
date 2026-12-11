@@ -33,6 +33,8 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
+mod engine;
+
 /// Window label. The capability file grants permissions to this label only.
 const MAIN_WINDOW: &str = "main";
 
@@ -325,10 +327,14 @@ pub fn run() {
             keychain_store,
             keychain_load,
             keychain_delete,
-            show_notification
+            show_notification,
+            engine::engine_start,
+            engine::engine_status,
+            engine::workbench_open
         ])
         .setup(|app| {
             app.manage(DeepLinkState::default());
+            app.manage(engine::EngineState::default());
 
             let handle = app.handle().clone();
             let navigation_handle = handle.clone();
@@ -375,6 +381,13 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // The engine sidecar is this app's child process; it must not
+            // outlive the window it serves.
+            if let tauri::RunEvent::Exit = event {
+                engine::engine_shutdown(app);
+            }
+        });
 }

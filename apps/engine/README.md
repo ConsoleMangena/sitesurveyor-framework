@@ -15,6 +15,13 @@ anchoring: this analyses imagery, it does not store or prove files.
 2. **MCP server.** `python -m src.mcp_server` exposes the same screening as tools over stdio (or
    `--transport sse` on port 8000) for Claude, Cursor or another MCP host.
 3. **CLI.** `python main.py` for batch runs, local testing and map generation with no database.
+4. **Workbench API.** `python -m src.api` — the engine as a local FastAPI sidecar (127.0.0.1, free
+   port, `ENGINE_API_READY` handshake on stdout). The desktop shell spawns it
+   ([`apps/desktop/src-tauri/src/engine.rs`](../desktop/src-tauri/src/engine.rs)) and the
+   QGIS-style EO workbench window talks to it: layer inventory, styled XYZ tiles, identify,
+   AHP weight tuning, fetch/survey/dossier jobs with a live SSE log, candidate tables and
+   artifact exports. UI-only extras stay out of the worker image
+   ([`requirements-workbench.txt`](requirements-workbench.txt)).
 
 ```bash
 python main.py --category all        # every category, then the dossier
@@ -54,6 +61,7 @@ src/config.py      AOI, CRS (UTM 35S), 30 m grid, AHP weights
 src/fetch_data.py  WCS 2.1.0 acquisition from the DE Africa sandbox
 src/engines/       water, minerals, soil, hazard
 src/mcp/           MCP server definition and tools
+src/api/           local workbench sidecar (FastAPI: layers, tiles, jobs, SSE)
 src/utils/         raster I/O, terrain (sink fill, D8, TWI), spectral indices,
                    lineaments, Jenks classification, web tiles, KML/KMZ export
 data/              cached rasters and external geological context

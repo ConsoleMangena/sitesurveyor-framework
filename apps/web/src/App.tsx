@@ -8,6 +8,7 @@ import RecoveryRedirect from "./components/auth/RecoveryRedirect";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { PublicWebOnly } from "./components/shared/PublicWebOnly";
 import WorkspaceRouter from "./components/WorkspaceRouter";
+import PageLoader from "./components/PageLoader";
 import GlobalLoader from "./components/GlobalLoader";
 import OfflineStatusBanner from "./components/OfflineStatusBanner";
 import { PlatformBanner } from "./components/shared/PlatformBanner";
@@ -31,6 +32,7 @@ function RouteRobots() {
 
 const OAuthConsentPage = lazy(() => import("./pages/public/OAuthConsentPage"));
 const PublicSurveyPage = lazy(() => import("./pages/public/PublicSurveyPage"));
+const WorkbenchPage = lazy(() => import("./features/workbench/WorkbenchPage"));
 
 /** Public routes are browser-only; the desktop shell stays in the workspace. */
 function lazyPublic(element: React.ReactNode) {
@@ -420,6 +422,16 @@ export default function App() {
             <Route path="/workspace/*" element={
               <WorkspaceRouter />
             } />
+            {/* The Earth Observation workbench: a QGIS-style window over the
+                local Python engine, opened by the desktop shell. */}
+            <Route
+              path="/workbench"
+              element={
+                <Suspense fallback={<PageLoader />}>
+                  <WorkbenchPage />
+                </Suspense>
+              }
+            />
             <Route path="*" element={<AppErrorPage kind="not-found" />} />
           </Route>
           <Route

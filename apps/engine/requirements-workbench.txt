@@ -1,0 +1,13 @@
+# Workbench-sidecar extras for the local analysis API (`python -m src.api`)
+# that the Tauri desktop shell spawns. Deliberately separate from
+# requirements.txt: the deployed worker and Docker image stay lean; only
+# analysts running the desktop workbench install these.
+#
+#   pip install -r requirements.txt -r requirements-workbench.txt
+
+fastapi>=0.115
+uvicorn>=0.30
+
+# Tile PNG encoding (also a matplotlib dependency, pinned here explicitly
+# because tiles.py imports it directly).
+pillow>=10.0
