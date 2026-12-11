@@ -8,7 +8,7 @@
  */
 
 import { Crosshair, Loader2, RefreshCw, Satellite, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { invokeShell, isTauri, loadWindow } from "@/lib/desktop/tauri";
 import ConsoleTab from "./ConsoleTab";
@@ -54,6 +54,48 @@ export default function WorkbenchPage() {
 
   const [identifyMode, setIdentifyMode] = useState(true);
   const [tab, setTab] = useState<BottomTab>("log");
+
+  // The bottom panel is the console's home; it must be able to grow into a
+  // real editor. Height is the operator's, remembered across sessions.
+  const [bottomHeight, setBottomHeight] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("wb:bottom-height"));
+    return Number.isFinite(saved) && saved >= 160 ? saved : 288;
+  });
+  const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
+
+  const clampHeight = (height: number) =>
+    Math.min(Math.max(height, 160), Math.max(240, window.innerHeight * 0.72));
+
+  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    dragRef.current = { startY: event.clientY, startHeight: bottomHeight };
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+
+    const move = (moveEvent: PointerEvent) => {
+      if (!dragRef.current) return;
+      const delta = dragRef.current.startY - moveEvent.clientY;
+      setBottomHeight(clampHeight(dragRef.current.startHeight + delta));
+    };
+    const up = () => {
+      dragRef.current = null;
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      setBottomHeight((height) => {
+        localStorage.setItem("wb:bottom-height", String(height));
+        return height;
+      });
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+  };
+
+  const toggleBottomPanel = () =>
+    setBottomHeight((height) => {
+      const next = height > 48 ? 40 : 288;
+      localStorage.setItem("wb:bottom-height", String(next));
+      return next;
+    });
 
   useEffect(() => {
     void connect();
@@ -129,8 +171,20 @@ export default function WorkbenchPage() {
             <div className="min-h-0 flex-1">
               <WorkbenchMap identifyMode={identifyMode} />
             </div>
-            <div className="h-56 shrink-0 border-t border-border">
-              <div className="flex h-8 items-center gap-1 border-b border-border px-2">
+            <div
+              className="relative flex shrink-0 flex-col border-t border-border"
+              style={{ height: bottomHeight }}
+            >
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize the bottom panel"
+                onPointerDown={startResize}
+                className="group absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize"
+              >
+                <div className="mx-auto h-1 w-16 rounded-full bg-transparent transition-colors group-hover:bg-border" />
+              </div>
+              <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-2">
                 {(
                   [
                     ["log", "Log"],
@@ -153,8 +207,16 @@ export default function WorkbenchPage() {
                     {label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={toggleBottomPanel}
+                  className="ms-auto rounded px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent"
+                  title={bottomHeight > 48 ? "Collapse the panel" : "Expand the panel"}
+                >
+                  {bottomHeight > 48 ? "Collapse" : "Expand"}
+                </button>
               </div>
-              <div className="h-[calc(100%-2rem)]">
+              <div className="min-h-0 flex-1">
                 {tab === "log" && <LogConsole />}
                 {tab === "console" && <ConsoleTab />}
                 {tab === "sites" && <SitesTable />}
