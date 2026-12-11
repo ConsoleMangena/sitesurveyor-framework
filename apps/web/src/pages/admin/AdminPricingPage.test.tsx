@@ -6,14 +6,12 @@ import {
   getAdminPricingConfiguration,
   updateBillingOperationRate,
   updateBillingPackage,
-  updateSurveyCreditRate,
 } from "../../lib/repositories/adminPricing.ts";
 
 vi.mock("../../lib/repositories/adminPricing.ts", () => ({
   getAdminPricingConfiguration: vi.fn(),
   updateBillingPackage: vi.fn(),
   updateBillingOperationRate: vi.fn(),
-  updateSurveyCreditRate: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -41,24 +39,13 @@ const operationRow = {
   active: true,
   updated_at: "2026-11-14T00:00:00Z",
 };
-const surveyRow = {
-  category: "water",
-  label: "Groundwater survey",
-  base_credits: 4,
-  per_hectare_credits: 0.00018,
-  minimum_credits: 10,
-  estimated_cost: 0.17,
-  active: true,
-  updated_at: "2026-11-14T00:00:00Z",
-};
-const config = { packages: [packageRow], operations: [operationRow], surveys: [surveyRow] };
+const config = { packages: [packageRow], operations: [operationRow] };
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getAdminPricingConfiguration).mockResolvedValue(config);
   vi.mocked(updateBillingPackage).mockResolvedValue();
   vi.mocked(updateBillingOperationRate).mockResolvedValue();
-  vi.mocked(updateSurveyCreditRate).mockResolvedValue();
 });
 
 describe("AdminPricingPage", () => {
@@ -135,35 +122,26 @@ describe("AdminPricingPage", () => {
     expect(getAdminPricingConfiguration).toHaveBeenCalledTimes(1);
   });
 
-  it("saves an AI operation rate", async () => {
+  it("lists only the packages and AI operations tabs", async () => {
+    render(<AdminPricingPage isPlatformAdmin />);
+    expect(await screen.findByRole("tab", { name: "Packages (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "AI operations (1)" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+  });
+
+  it("saves an AI operation rate with a fractional cost estimate and its status", async () => {
     const user = userEvent.setup();
     render(<AdminPricingPage isPlatformAdmin />);
     await user.click(await screen.findByRole("tab", { name: "AI operations (1)" }));
     await user.click(screen.getByRole("button", { name: "Edit price" }));
     await user.clear(screen.getByLabelText("Credits per operation"));
     await user.type(screen.getByLabelText("Credits per operation"), "3");
-    await user.click(screen.getByRole("button", { name: "Save pricing" }));
-    expect(updateBillingOperationRate).toHaveBeenCalledWith("ai.chat", {
-      credits: 3, estimated_cost: 0.02, active: true,
-    });
-  });
-
-  it("saves an inactive survey formula with eight-decimal hectare pricing", async () => {
-    const user = userEvent.setup();
-    render(<AdminPricingPage isPlatformAdmin />);
-    await user.click(await screen.findByRole("tab", { name: "Survey formulas (1)" }));
-    await user.click(screen.getByRole("button", { name: "Edit price" }));
-    await user.clear(screen.getByLabelText("Credits per hectare"));
-    await user.type(screen.getByLabelText("Credits per hectare"), "0.00018001");
+    await user.clear(screen.getByLabelText("Estimated cost (USD)"));
+    await user.type(screen.getByLabelText("Estimated cost (USD)"), "0.035");
     await user.click(screen.getByRole("switch", { name: "Available for future charges" }));
     await user.click(screen.getByRole("button", { name: "Save pricing" }));
-    expect(updateSurveyCreditRate).toHaveBeenCalledWith("water", {
-      label: "Groundwater survey",
-      base_credits: 4,
-      per_hectare_credits: 0.00018001,
-      minimum_credits: 10,
-      estimated_cost: 0.17,
-      active: false,
+    expect(updateBillingOperationRate).toHaveBeenCalledWith("ai.chat", {
+      credits: 3, estimated_cost: 0.035, active: false,
     });
   });
 });

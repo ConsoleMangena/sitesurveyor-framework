@@ -72,7 +72,7 @@ export default function AdminSurveysPage({ isPlatformAdmin }: AdminSurveysPagePr
     if (!pendingCancel) return;
     setBusy(true);
     try {
-      const result = await adminCancelSurveyRun(pendingCancel.id, cancelReason);
+      await adminCancelSurveyRun(pendingCancel.id, cancelReason);
       setRuns((cur) =>
         cur.map((r) =>
           r.id === pendingCancel.id
@@ -80,11 +80,7 @@ export default function AdminSurveysPage({ isPlatformAdmin }: AdminSurveysPagePr
             : r,
         ),
       );
-      toast.success(
-        result.credits_reversed > 0
-          ? `Run cancelled and ${result.credits_reversed.toLocaleString()} credits reversed.`
-          : "Run cancelled.",
-      );
+      toast.success("Run cancelled.");
       cancelState.setOpen(false);
       setPendingCancel(null);
       setCancelReason("");
@@ -104,7 +100,7 @@ export default function AdminSurveysPage({ isPlatformAdmin }: AdminSurveysPagePr
       <DashboardHeader
         title="EO survey runs"
         badge={<Badge variant="secondary">Platform admin</Badge>}
-        subtitle="Every Earth Observation run across all workspaces — cancel stuck runs and reverse their credits"
+        subtitle="Every Earth Observation run across all workspaces — cancel the ones that are stuck"
         meta={`${activeRuns.length} active · ${runs.length} total`}
         actions={
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} className="gap-2">
@@ -128,7 +124,6 @@ export default function AdminSurveysPage({ isPlatformAdmin }: AdminSurveysPagePr
                 <TableHead>Center</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Progress</TableHead>
-                <TableHead className="text-right">Quoted credits</TableHead>
                 <TableHead>Error</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
@@ -163,9 +158,6 @@ export default function AdminSurveysPage({ isPlatformAdmin }: AdminSurveysPagePr
                       </TableCell>
                       <TableCell className="text-right font-mono text-xs tabular-nums">
                         {r.progress}%
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums">
-                        {r.quoted_credits?.toLocaleString() ?? "—"}
                       </TableCell>
                       <TableCell className="max-w-[220px] truncate text-xs text-muted-foreground" title={r.error_message ?? undefined}>
                         {r.error_message ?? "—"}
@@ -209,7 +201,7 @@ export default function AdminSurveysPage({ isPlatformAdmin }: AdminSurveysPagePr
         title="Cancel survey run"
         description={
           pendingCancel
-            ? `Cancel run ${pendingCancel.id.slice(0, 8)} for "${pendingCancel.client_name}"? Any credits it already consumed are reversed to the workspace.`
+            ? `Cancel run ${pendingCancel.id.slice(0, 8)} for "${pendingCancel.client_name}"? The worker stops claiming it; nothing was charged for it.`
             : undefined
         }
         confirmText="Cancel run"

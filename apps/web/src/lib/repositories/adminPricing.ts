@@ -7,7 +7,6 @@ const adminDb = supabase as unknown as SupabaseClient;
 
 export type BillingPackage = Tables<"billing_packages">;
 export type BillingOperationRate = Tables<"billing_operation_rates">;
-export type SurveyCreditRate = Tables<"survey_credit_rates">;
 
 export type PackageEditorValues = Pick<
   BillingPackage,
@@ -23,12 +22,10 @@ export type PackageEditorValues = Pick<
   | "sort_order"
 >;
 export type OperationEditorValues = Omit<BillingOperationRate, "operation" | "updated_at">;
-export type SurveyEditorValues = Omit<SurveyCreditRate, "category" | "updated_at">;
 
 export interface AdminPricingConfiguration {
   packages: BillingPackage[];
   operations: BillingOperationRate[];
-  surveys: SurveyCreditRate[];
 }
 
 function numeric<T extends object>(row: T, fields: (keyof T)[]): T {
@@ -56,13 +53,6 @@ export async function getAdminPricingConfiguration(): Promise<AdminPricingConfig
       ])),
     operations: (config.operations ?? []).map((row) =>
       numeric(row as BillingOperationRate, ["credits", "estimated_cost"])),
-    surveys: (config.surveys ?? []).map((row) =>
-      numeric(row as SurveyCreditRate, [
-        "base_credits",
-        "per_hectare_credits",
-        "minimum_credits",
-        "estimated_cost",
-      ])),
   };
 }
 
@@ -93,22 +83,6 @@ export async function updateBillingOperationRate(
   const { error } = await adminDb.rpc("admin_update_billing_operation_rate", {
     p_operation: operation,
     p_credits: values.credits,
-    p_estimated_cost: values.estimated_cost,
-    p_active: values.active,
-  });
-  if (error) throw error;
-}
-
-export async function updateSurveyCreditRate(
-  category: string,
-  values: SurveyEditorValues,
-): Promise<void> {
-  const { error } = await adminDb.rpc("admin_update_survey_credit_rate", {
-    p_category: category,
-    p_label: values.label,
-    p_base_credits: values.base_credits,
-    p_per_hectare_credits: values.per_hectare_credits,
-    p_minimum_credits: values.minimum_credits,
     p_estimated_cost: values.estimated_cost,
     p_active: values.active,
   });

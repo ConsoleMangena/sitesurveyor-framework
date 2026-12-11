@@ -48,13 +48,18 @@ describe("adminControls", () => {
     await expect(adminAdjustCredits("ws-1", -99999, "revoke")).rejects.toThrow("below zero");
   });
 
-  it("adminCancelSurveyRun returns the reversed credits", async () => {
+  it("adminCancelSurveyRun cancels without reversing anything", async () => {
     rpc.mockResolvedValue({
-      data: [{ run_id: "r-1", new_status: "cancelled", credits_reversed: 250 }],
+      data: [{ run_id: "r-1", new_status: "cancelled" }],
       error: null,
     });
-    const result = await adminCancelSurveyRun("r-1", "stuck worker");
-    expect(result).toEqual({ credits_reversed: 250 });
+
+    await expect(adminCancelSurveyRun("r-1", "stuck worker")).resolves.toBeUndefined();
+
+    expect(rpc).toHaveBeenCalledWith("admin_cancel_survey_run", {
+      p_run_id: "r-1",
+      p_reason: "stuck worker",
+    });
   });
 
   it("adminBroadcastNotification counts delivered rows", async () => {

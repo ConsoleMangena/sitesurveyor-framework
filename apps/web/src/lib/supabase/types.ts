@@ -3826,40 +3826,6 @@ export type Database = {
         }
         Relationships: []
       }
-      survey_credit_rates: {
-        Row: {
-          active: boolean
-          base_credits: number
-          category: string
-          estimated_cost: number
-          label: string
-          minimum_credits: number
-          per_hectare_credits: number
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          active?: boolean
-          base_credits: number
-          category: string
-          estimated_cost?: number
-          label: string
-          minimum_credits: number
-          per_hectare_credits?: number
-          updated_at?: string
-        }
-        Update: {
-          active?: boolean
-          base_credits?: number
-          category?: string
-          estimated_cost?: number
-          label?: string
-          minimum_credits?: number
-          per_hectare_credits?: number
-          updated_at?: string
-        }
-        Relationships: []
-      }
       survey_deliverables: {
         Row: {
           content_type: string
@@ -5113,7 +5079,6 @@ export type Database = {
       admin_cancel_survey_run: {
         Args: { p_reason: string; p_run_id: string }
         Returns: {
-          credits_reversed: number
           new_status: string
           run_id: string
         }[]
@@ -5290,33 +5255,6 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      admin_update_survey_credit_rate: {
-        Args: {
-          p_active: boolean
-          p_base_credits: number
-          p_category: string
-          p_estimated_cost: number
-          p_label: string
-          p_minimum_credits: number
-          p_per_hectare_credits: number
-        }
-        Returns: {
-          active: boolean
-          base_credits: number
-          category: string
-          estimated_cost: number
-          label: string
-          minimum_credits: number
-          per_hectare_credits: number
-          updated_at: string
-        }
-        SetofOptions: {
-          from: "*"
-          to: "survey_credit_rates"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
       admin_workspace_summary: {
         Args: { p_workspace_id: string }
         Returns: Json
@@ -5368,23 +5306,6 @@ export type Database = {
         Returns: boolean
       }
       cancel_survey_run: { Args: { p_run_id: string }; Returns: undefined }
-      charge_satellite_survey: {
-        Args: {
-          p_categories: string[]
-          p_description: string
-          p_half_deg: number
-          p_latitude: number
-          p_operation_id: string
-          p_user_id: string
-          p_workspace_id: string
-        }
-        Returns: {
-          credits_charged: number
-          quote: Json
-          remaining_balance: number
-          transaction_id: string
-        }[]
-      }
       claim_next_survey_run: { Args: { p_worker_id: string }; Returns: Json }
       complete_provider_onboarding: {
         Args: {
@@ -5592,10 +5513,6 @@ export type Database = {
           purchase_id: string
           remaining_balance: number
         }[]
-      }
-      price_satellite_survey: {
-        Args: { p_categories: string[]; p_half_deg: number; p_latitude: number }
-        Returns: Json
       }
       project_cad_metrics: {
         Args: { p_project_id: string }

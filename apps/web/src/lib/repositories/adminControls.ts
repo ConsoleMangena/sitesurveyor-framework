@@ -150,7 +150,6 @@ export interface SurveyRunAdminRow {
   latitude: number;
   longitude: number;
   client_name: string;
-  quoted_credits: number | null;
   error_message: string | null;
   created_at: string;
   completed_at: string | null;
@@ -410,17 +409,13 @@ export async function listSurveyRunsAdmin(limit = 200): Promise<SurveyRunAdminRo
   return (data ?? []) as SurveyRunAdminRow[];
 }
 
-export async function adminCancelSurveyRun(
-  runId: string,
-  reason: string,
-): Promise<{ credits_reversed: number }> {
-  const { data, error } = await adminDb.rpc("admin_cancel_survey_run", {
+/** Cancel a stuck run. Nothing is refunded, because a survey costs nothing. */
+export async function adminCancelSurveyRun(runId: string, reason: string): Promise<void> {
+  const { error } = await adminDb.rpc("admin_cancel_survey_run", {
     p_run_id: runId,
     p_reason: reason,
   });
   if (error) throw error;
-  const row = (data as { credits_reversed: number }[] | null)?.[0];
-  return { credits_reversed: Number(row?.credits_reversed ?? 0) };
 }
 
 // ── Broadcast & platform settings ──────────────────────────────────────────
