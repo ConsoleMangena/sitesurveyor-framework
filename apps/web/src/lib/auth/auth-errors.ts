@@ -175,7 +175,7 @@ const DATABASE_ERROR_MESSAGES: Array<{ contains: string; message: string }> = [
       "That email address already belongs to another SiteSurveyor account, so this one can't claim it. Sign in with that account and connect this sign-in method from Account security.",
   },
   {
-    // Raised by handle_new_auth_user when a provider (Google/GitHub) signup
+    // Raised by handle_new_auth_user when a provider (GitHub) signup
     // arrives with an email an existing account already claims. With manual
     // linking on, Auth would otherwise create a second account for the same
     // person.

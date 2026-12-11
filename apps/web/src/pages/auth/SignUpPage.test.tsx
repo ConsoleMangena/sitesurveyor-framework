@@ -7,7 +7,6 @@ vi.mock("../../lib/auth/email-auth.ts", () => ({ signUpWithEmail: vi.fn() }));
 vi.mock("../../lib/auth/oauth.ts", () => ({ isEmailAlreadyRegistered: vi.fn() }));
 vi.mock("../../lib/auth/provisioning.ts", () => ({ ensureAccountProvisioned: vi.fn() }));
 vi.mock("../../components/auth/GitHubButton", () => ({ GitHubButton: () => <button>GitHub</button> }));
-vi.mock("../../components/auth/GoogleButton", () => ({ GoogleButton: () => <button>Google</button> }));
 vi.mock("../../components/AuthBackground", () => ({ default: () => null }));
 vi.mock("../../components/theme/ThemeToggle", () => ({ ThemeToggle: () => null }));
 

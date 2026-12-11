@@ -15,7 +15,7 @@ const TOPICS: Array<{
   {
     id: "accounts",
     title: "Accounts & sign-in",
-    summary: "Email, Google, GitHub, or connect a Solana wallet.",
+    summary: "Email, GitHub, or connect a Solana wallet.",
     details: [
       {
         question: "What does the wallet signature mean?",

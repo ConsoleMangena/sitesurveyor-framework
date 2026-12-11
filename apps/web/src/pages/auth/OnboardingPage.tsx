@@ -40,7 +40,7 @@ const onboardingSchema = z.object({
 type OnboardingValues = z.infer<typeof onboardingSchema>;
 
 /**
- * The onboarding survey shown to provider sign-ups (Google / GitHub) before a
+ * The onboarding survey shown to provider sign-ups (GitHub) before a
  * dashboard is allocated.
  *
  * The signup trigger deliberately provisions email and wallet accounts at

@@ -18,7 +18,6 @@ import {
 import { PasswordInput } from "../../components/password-input";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { GitHubButton } from "../../components/auth/GitHubButton";
-import { GoogleButton } from "../../components/auth/GoogleButton";
 import { signInWithEmail, type EmailSignInInput } from "../../lib/auth/email-auth.ts";
 import { ensureAccountProvisioned } from "../../lib/auth/provisioning.ts";
 import { formatAuthUserFacingError } from "../../lib/auth/auth-errors.ts";
@@ -174,10 +173,7 @@ export default function SignInPage() {
 
         <AuthRule>Or continue with</AuthRule>
 
-        <div className="grid gap-2">
-          <GitHubButton disabled={submitting} />
-          <GoogleButton disabled={submitting} />
-        </div>
+        <GitHubButton disabled={submitting} />
       </div>
     </AuthShell>
   );

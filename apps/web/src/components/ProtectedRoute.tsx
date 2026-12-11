@@ -3,8 +3,8 @@ import { useAuthStore } from "../lib/auth/auth-store";
 
 export interface ProtectedRouteProps {
   /**
-   * Admit a session that is signed in but not yet provisioned (a Google or
-   * GitHub signup that still owes the onboarding survey). Used only by the
+   * Admit a session that is signed in but not yet provisioned (a GitHub
+   * signup that still owes the onboarding survey). Used only by the
    * /onboarding route — every other protected route still needs a mapped
    * user, because they render inside a workspace that does not exist yet.
    */

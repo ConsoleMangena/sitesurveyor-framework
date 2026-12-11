@@ -19,7 +19,6 @@ import { RadioGroup, RadioGroupItem } from "../../components/ui/radio-group";
 import { PasswordInput } from "../../components/password-input";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { GitHubButton } from "../../components/auth/GitHubButton";
-import { GoogleButton } from "../../components/auth/GoogleButton";
 import { signUpWithEmail } from "../../lib/auth/email-auth.ts";
 import { isEmailAlreadyRegistered } from "../../lib/auth/oauth.ts";
 import {
@@ -102,7 +101,7 @@ export default function SignUpPage() {
     try {
       if (await isEmailAlreadyRegistered(values.email)) {
         setError(
-          "An account with this email already exists. Sign in instead — if you used a wallet or Google with this address, sign in that way and add this email from Account settings.",
+          "An account with this email already exists. Sign in instead — if you used a wallet with this address, sign in that way and add this email from Account settings.",
         );
         return;
       }
@@ -330,10 +329,7 @@ export default function SignUpPage() {
 
         <AuthRule>Or sign up with</AuthRule>
 
-        <div className="grid gap-2">
-          <GitHubButton disabled={submitting} />
-          <GoogleButton disabled={submitting} />
-        </div>
+        <GitHubButton disabled={submitting} />
       </div>
     </AuthShell>
   );

@@ -320,7 +320,7 @@ describe("provisionAccount", () => {
 
   it("reports ONBOARDING_REQUIRED for a provider signup before the survey", async () => {
     // Provider shape: an email on the session but no account_type metadata —
-    // exactly what the signup trigger leaves Google/GitHub accounts with.
+    // exactly what the signup trigger leaves GitHub accounts with.
     mockGetSignInProfile.mockResolvedValue({
       full_name: "Sam Ranger",
       email: "sam@example.com",

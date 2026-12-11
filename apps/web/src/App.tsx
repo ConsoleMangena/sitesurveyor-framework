@@ -121,7 +121,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * True when the signed-in session is a provider signup (Google/GitHub) that
+ * True when the signed-in session is a provider signup (GitHub) that
  * has not completed the onboarding survey yet.
  *
  * The signup trigger deliberately leaves these accounts without a workspace
@@ -235,7 +235,7 @@ export default function App() {
           setUser(cached);
           setPendingOnboarding(false);
         } else if (isPendingProviderOnboarding(context, diagnostics)) {
-          // A Google/GitHub signup that still owes the onboarding survey: not
+          // A GitHub signup that still owes the onboarding survey: not
           // an error. Route it to the survey (PendingOnboardingRedirect) and
           // keep the session; the survey allocates the workspace on submit.
           setError(null);

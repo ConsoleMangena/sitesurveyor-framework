@@ -31,7 +31,7 @@ const SCOPE_LABELS: Record<string, string> = {
  * redirects the user's browser here (Site URL + authorization path,
  * `/oauth/consent?authorization_id=…`). We show what the client asks for and
  * call approve/deny; Supabase then redirects the browser back to the client
- * with the code. Not related to our own Google/GitHub sign-in — that is us
+ * with the code. Not related to our own GitHub sign-in — that is us
  * as an OAuth *client*; this page is us as the *provider*.
  */
 export default function OAuthConsentPage() {
