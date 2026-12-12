@@ -15,10 +15,11 @@ import {
   Download,
   Loader2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { aoiFromShapefile } from "@/lib/surveys/shapefile";
 import { useWorkbenchStore } from "./workbench-store";
+import { aoiFromGeoJson, aoiGeoJson } from "./aoiGeoJson";
 import { clampHalfDeg, polygonRingFromGeoJson, ringAoi } from "./vectors";
 
 /** An emptied number input is missing, not zero. */
@@ -43,6 +44,26 @@ function AoiForm() {
   const [address] = useState("");
   const [applying, setApplying] = useState(false);
   const [aoiError, setAoiError] = useState<string | null>(null);
+  // What the field shows. `null` means "follow the map": the geometry is
+  // generated from the ring or the box, and the operator's own edit wins until
+  // it is applied.
+  const [aoiDraft, setAoiDraft] = useState<string | null>(null);
+  // Drawing or clearing on the map replaces whatever was typed here, the same
+  // way the map replaces the engine's AOI.
+  const [drawnRing, setDrawnRing] = useState(aoiPolygon);
+  if (aoiPolygon !== drawnRing) {
+    setDrawnRing(aoiPolygon);
+    setAoiDraft(null);
+  }
+  const generatedGeoJson = useMemo(
+    () => aoiGeoJson(aoiPolygon, { lat, lon, half_deg: halfDeg }),
+    [aoiPolygon, lat, lon, halfDeg],
+  );
+  // A new AOI arrives from the map: show it from the top, not the last corner.
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (fieldRef.current) fieldRef.current.scrollTop = 0;
+  }, [generatedGeoJson]);
   // The engine's AOI wins whenever it changes (a fetch elsewhere, another
   // window, a reset). The draft is adjusted during render instead of from an
   // effect, so the fields never paint one frame of stale values.
@@ -62,10 +83,29 @@ function AoiForm() {
     setApplying(true);
     setAoiError(null);
     try {
-      await applyTarget({
-        lat, lon, half_deg: halfDeg, client, address,
-        polygon: polygonOverride === undefined ? aoiPolygon : polygonOverride,
-      });
+      if (aoiDraft !== null) {
+        // The edited geometry is the AOI: a polygon becomes the ring, a point
+        // moves the centre and keeps the box the form already has.
+        const parsed = aoiFromGeoJson(aoiDraft);
+        setLat(parsed.lat);
+        setLon(parsed.lon);
+        if (parsed.halfDeg !== null) setHalfDeg(parsed.halfDeg);
+        setAoiPolygon(parsed.ring);
+        await applyTarget({
+          lat: parsed.lat,
+          lon: parsed.lon,
+          half_deg: parsed.halfDeg ?? clampHalfDeg(halfDeg),
+          client,
+          address,
+          polygon: parsed.ring,
+        });
+      } else {
+        await applyTarget({
+          lat, lon, half_deg: halfDeg, client, address,
+          polygon: polygonOverride === undefined ? aoiPolygon : polygonOverride,
+        });
+      }
+      setAoiDraft(null);
     } catch (error) {
       setAoiError(error instanceof Error ? error.message : "Could not apply the target site.");
     } finally {
@@ -79,7 +119,8 @@ function AoiForm() {
     try {
       const lower = file.name.toLowerCase();
       if (lower.endsWith(".shp") || lower.endsWith(".zip")) {
-        const bounds = await aoiFromShapefile(file, file.name);
+        setAoiDraft(null);
+      const bounds = await aoiFromShapefile(file, file.name);
         // aoiFromShapefile clamps to the guided survey's floor (0.005); the
         // sandbox engine starts at 0.02, so the box is widened here or every
         // Apply would be refused.
@@ -110,42 +151,49 @@ function AoiForm() {
 
   return (
     <div className="space-y-1.5">
-      <div className="grid grid-cols-2 gap-1.5">
-        <label className="block">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Latitude</span>
-          <input
-            type="number"
-            step="0.0001"
-            value={lat}
-            onChange={(event) => setLat(fieldNumber(event.target.value))}
-            className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
-          />
-        </label>
-        <label className="block">
-          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Longitude</span>
-          <input
-            type="number"
-            step="0.0001"
-            value={lon}
-            onChange={(event) => setLon(fieldNumber(event.target.value))}
-            className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
-          />
-        </label>
-      </div>
       <label className="block">
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-          AOI half-size (degrees)
+          AOI (GeoJSON)
         </span>
-        <input
-          type="number"
-          step="0.01"
-          min="0.02"
-          max="0.5"
-          value={halfDeg}
-          onChange={(event) => setHalfDeg(fieldNumber(event.target.value))}
-          className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
+        <textarea
+          ref={fieldRef}
+          aria-label="AOI GeoJSON"
+          spellCheck={false}
+          rows={12}
+          value={aoiDraft ?? generatedGeoJson}
+          onChange={(event) => setAoiDraft(event.target.value)}
+          className="w-full resize-y rounded border border-border bg-background px-1.5 py-1 font-mono text-[10px] leading-snug"
         />
       </label>
+      {aoiDraft !== null ? (
+        <button
+          type="button"
+          onClick={() => setAoiDraft(null)}
+          className="text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          Reset to the AOI on the map
+        </button>
+      ) : null}
+      {aoiPolygon ? (
+        <p className="text-[10px] text-muted-foreground">
+          Ring AOI — {aoiPolygon.length} corners; the box is the ring&apos;s own extent.
+        </p>
+      ) : (
+        <label className="block">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Box half-size (degrees)
+          </span>
+          <input
+            type="number"
+            step="0.01"
+            min="0.02"
+            max="0.5"
+            value={halfDeg}
+            onChange={(event) => setHalfDeg(fieldNumber(event.target.value))}
+            className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
+          />
+        </label>
+      )}
       <div className="flex items-center gap-1.5">
         <label className="flex-1 cursor-pointer rounded border border-border px-2 py-1 text-center text-[11px] hover:bg-accent">
           Upload AOI file…
@@ -159,7 +207,10 @@ function AoiForm() {
         {aoiPolygon ? (
           <button
             type="button"
-            onClick={() => setAoiPolygon(null)}
+            onClick={() => {
+              setAoiPolygon(null);
+              setAoiDraft(null);
+            }}
             className="rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
             title="Clear the polygon AOI and use the square bbox"
           >

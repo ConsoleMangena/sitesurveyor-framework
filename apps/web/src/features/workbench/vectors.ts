@@ -12,6 +12,19 @@ type LngLat = [number, number];
 export const MIN_HALF_DEG = 0.02;
 export const MAX_HALF_DEG = 0.5;
 
+/**
+ * Drop corners that repeat their neighbour.
+ *
+ * A double-click on the map ends a ring, but Leaflet also delivers it as a
+ * second click: the last corner arrived twice and the AOI carried a zero-length
+ * edge, which is what the GeoJSON field shows the operator.
+ */
+export function dropRepeatedCorners(ring: LngLat[]): LngLat[] {
+  return ring.filter(
+    ([lon, lat], index) => index === 0 || ring[index - 1][0] !== lon || ring[index - 1][1] !== lat,
+  );
+}
+
 /** Keep a half-size derived from a ring or a bbox inside the engine's range. */
 export function clampHalfDeg(halfDeg: number): number {
   if (!Number.isFinite(halfDeg)) return MIN_HALF_DEG;

@@ -31,7 +31,7 @@ import {
 import BasemapSwitcher from "@/components/map/BasemapSwitcher";
 import { useWorkbenchStore } from "./workbench-store";
 import type { IdentifyResult, SiteTable } from "./types";
-import { ringAoi } from "./vectors";
+import { dropRepeatedCorners, ringAoi } from "./vectors";
 import { lineLengthKm, ringAreaKm2, type LatLon } from "./measure";
 
 const MAX_NATIVE_ZOOM = 14;
@@ -177,7 +177,9 @@ function DrawPolygon({ enabled, onDone }: { enabled: boolean; onDone: () => void
     },
     dblclick(event) {
       if (!enabled || draft.length < 3) return;
-      const ring: Array<[number, number]> = draft.map(([lat, lon]) => [lon, lat]);
+      const ring: Array<[number, number]> = dropRepeatedCorners(
+        draft.map(([lat, lon]) => [lon, lat]),
+      );
       setAoiPolygon(ring);
       const fitted = ringAoi(ring);
       setDraft([]);
