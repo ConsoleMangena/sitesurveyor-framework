@@ -60,7 +60,7 @@ const screenshot = async (name) => {
 try {
   await rpc('Page.enable')
   await rpc('Runtime.enable')
-  await rpc('Page.navigate', { url: 'http://localhost:4175/market' })
+  await rpc('Page.navigate', { url: 'http://localhost:4175/' })
   await waitFor("!!document.querySelector('.public-nav-more-toggle') && !!document.querySelector('.public-site-header')")
   // The account chip only renders once the workspace has mapped, so wait for it
   // instead of screenshotting a half-signed-in header.
@@ -76,7 +76,7 @@ try {
   await waitFor("!document.querySelector('#public-more-menu').hidden")
   await screenshot('nav-check-dropdown')
   await rpc('Emulation.setDeviceMetricsOverride', { width: 480, height: 900, deviceScaleFactor: 1, mobile: true })
-  await rpc('Page.navigate', { url: 'http://localhost:4175/market' })
+  await rpc('Page.navigate', { url: 'http://localhost:4175/' })
   await waitFor("!!document.querySelector('.public-nav-toggle')")
   await waitFor("!!document.querySelector('[aria-label^=\"Open account menu\"]')", 30000)
   await sleep(400)

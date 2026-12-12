@@ -7,6 +7,15 @@ import { buildZip, syntheticShp } from "../../../test-support/shapefileZip.ts";
 
 const surveySurfaceAreaKm2 = vi.fn();
 const createJob = vi.fn();
+const isTauri = vi.fn(() => false);
+const invokeShell = vi.fn();
+
+// The Sandbox belongs to the desktop shell: it drives the local Python engine
+// the shell spawns, so the browser build must never offer a way into it.
+vi.mock("@/lib/desktop/tauri", () => ({
+  isTauri: () => isTauri(),
+  invokeShell: (...args: unknown[]) => invokeShell(...args),
+}));
 
 vi.mock("../../../lib/repositories/satelliteSurveys.ts", () => ({
   surveySurfaceAreaKm2: (...args: unknown[]) => surveySurfaceAreaKm2(...args),
@@ -52,6 +61,9 @@ describe("Earth Observation survey creation", () => {
       project_id: "project-1",
       project_name: "Project One",
     });
+    isTauri.mockReturnValue(false);
+    invokeShell.mockReset();
+    invokeShell.mockResolvedValue(null);
   });
 
   it("opens a project-only survey form without the legacy job picker", () => {
@@ -99,6 +111,40 @@ describe("Earth Observation survey creation", () => {
       halfDeg: 0.23,
     });
     expect(onCreateSurvey).toHaveBeenCalledWith(expect.objectContaining({ id: "survey-1", project_id: "project-1" }));
+  });
+
+  it("offers no way into the Sandbox from the browser build", () => {
+    renderForm({ projectContextId: null, projectName: undefined });
+    expect(screen.queryByRole("button", { name: /Open Sandbox/ })).toBeNull();
+    expect(screen.queryByText(/analyse this machine locally/i)).toBeNull();
+  });
+
+  it("keeps the Sandbox out of the survey-type picker on the web", () => {
+    renderForm();
+    expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Open Sandbox/ })).toBeNull();
+  });
+
+  it("offers the Sandbox beside the survey types on the desktop shell", () => {
+    isTauri.mockReturnValue(true);
+    renderForm();
+    expect(screen.getByRole("button", { name: /Open Sandbox/ })).toBeInTheDocument();
+  });
+
+  it("opens the Sandbox from the desktop shell, carrying the typed place", async () => {
+    isTauri.mockReturnValue(true);
+    localStorage.clear();
+    renderForm({ projectContextId: null, projectName: undefined });
+
+    fireEvent.click(screen.getByRole("button", { name: /Open Sandbox/ }));
+
+    await waitFor(() => expect(invokeShell).toHaveBeenCalledWith("workbench_open"));
+    // The shell keeps one named window; the place travels as a one-shot handoff.
+    expect(JSON.parse(localStorage.getItem("wb:handoff-aoi") ?? "null")).toMatchObject({
+      lat: -19.50487,
+      lon: 29.84598,
+      halfDeg: 0.12,
+    });
   });
 
   it("requires a project context instead of showing a project or survey picker", () => {
@@ -166,5 +212,33 @@ describe("AOI definition method", () => {
     fireEvent.click(screen.getByRole("button", { name: /create & open survey/i }));
     expect(await screen.findByText(/upload a shapefile of the area/i)).toBeInTheDocument();
     expect(createJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("Setup panels", () => {
+  it("folds the area panel but keeps the centre and extent on its header", () => {
+    renderForm();
+    expect(screen.getByLabelText(/latitude/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /area to be analysed/i }));
+
+    // The inputs are gone; the answer is not — the header still states the place.
+    expect(screen.queryByLabelText(/latitude/i)).not.toBeInTheDocument();
+    expect(screen.getByText("-19.50487, 29.84598 ±0.12°")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /area to be analysed/i }));
+
+    expect(screen.getByLabelText(/latitude/i)).toBeInTheDocument();
+    expect(screen.queryByText("-19.50487, 29.84598 ±0.12°")).not.toBeInTheDocument();
+  });
+
+  it("takes the feeds control away with the feeds it edits", () => {
+    renderForm();
+    expect(screen.getByRole("button", { name: /customize feeds/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /earth observation data inputs/i }));
+
+    expect(screen.queryByRole("button", { name: /customize feeds/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Active feeds:")).not.toBeInTheDocument();
   });
 });

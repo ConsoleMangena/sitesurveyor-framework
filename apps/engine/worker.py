@@ -129,7 +129,9 @@ class Platform:
 
     It authenticates with the service-role key, which is why the migration grants those
     functions to `service_role` and nothing else: the worker can move a survey job along
-    and cannot read a single row of the schema around it.
+    and cannot read a single row of the schema around it -- with one narrow exception:
+    the workspace's own DE Africa token (`workspace_eo_tokens`), read at claim time
+    for the run it belongs to and never copied onto the run row.
     """
 
     def __init__(self, url: str, key: str, timeout: int = 120) -> None:
@@ -148,6 +150,31 @@ class Platform:
         if response.status_code == 204 or not response.content:
             return None
         return response.json()
+
+    def workspace_deafrica_token(self, workspace_id: str | None) -> str | None:
+        """The workspace's user-set DE Africa token, or None (env fallback)."""
+        if not workspace_id:
+            return None
+        try:
+            response = self.session.get(
+                f"{self.rest}/workspace_eo_tokens",
+                params={"select": "deafrica_token", "workspace_id": f"eq.{workspace_id}"},
+                timeout=self.timeout,
+            )
+        except Exception as exc:  # noqa: BLE001 - token is best-effort; env key remains
+            logger.warning("DE Africa token lookup failed for workspace %s: %s", workspace_id, exc)
+            return None
+        if not response.ok:
+            logger.warning(
+                "DE Africa token lookup HTTP %s for workspace %s (env key applies)",
+                response.status_code, workspace_id,
+            )
+            return None
+        rows = response.json() or []
+        if rows and isinstance(rows[0], dict):
+            token = str(rows[0].get("deafrica_token") or "").strip()
+            return token or None
+        return None
 
     def upload(self, path: str, body: bytes, content_type: str) -> None:
         response = self.session.post(
@@ -333,6 +360,7 @@ def run_payload(run: dict) -> dict:
     client = (run.get("client_name") or "").strip() or "Site Survey"
     address = (run.get("address") or "").strip()
     return {
+        "run_id": run.get("id"),
         "latitude": lat,
         "longitude": lon,
         "half_deg": half,
@@ -341,6 +369,11 @@ def run_payload(run: dict) -> dict:
         "address": address,
         "data_sources": run.get("data_sources") or {},
         "composite": run.get("composite") or {},
+        "weights": run.get("weights") or {},
+        "constraints": run.get("constraints") or {},
+        "aoi_polygon": run.get("aoi_polygon") or None,
+        "sandbox_session": run.get("sandbox_session") or None,
+        "workspace_id": run.get("workspace_id"),
     }
 
 
@@ -362,6 +395,15 @@ def reset_outputs() -> None:
 
 @_single_site
 def execute(payload: dict) -> dict:
+    """Apply the workspace's DE Africa token (if any) for this run only."""
+    cfg.set_api_token(payload.get("deafrica_token"))
+    try:
+        return _execute_body(payload)
+    finally:
+        cfg.set_api_token(None)
+
+
+def _execute_body(payload: dict) -> dict:
     """Configure the AOI and survey it, exactly as the HTTP path did.
 
     The three setters below mutate the globals the engines read, which is why the whole
@@ -370,16 +412,24 @@ def execute(payload: dict) -> dict:
     earlier selection makes those differ, and a reader of this result needs what produced
     the score.
     """
-    reset_outputs()
+    # Per-AOI namespaced outputs: the previous run's files for a different
+    # site can no longer be picked up by existence checks in this run.
     cfg.set_target_site(
         payload["latitude"],
         payload["longitude"],
         half_deg=payload["half_deg"],
         client=payload["client_name"],
         address=payload["address"],
+        polygon=payload.get("aoi_polygon"),
+        isolate_outputs=True,
     )
+    reset_outputs()
     sources = cfg.set_data_sources(payload["data_sources"])
     cfg.set_composite(payload["composite"], sources)
+    if payload.get("weights"):
+        cfg.set_weights(payload["weights"])
+    if payload.get("constraints") is not None:
+        cfg.set_constraints(payload["constraints"])
 
     result = survey_site(
         latitude=payload["latitude"],
@@ -388,10 +438,13 @@ def execute(payload: dict) -> dict:
         client_name=payload["client_name"],
         address=payload["address"],
         half_deg=payload["half_deg"],
+        polygon=payload.get("aoi_polygon"),
     )
     result["target"] = cfg.target_block(
         payload["latitude"], payload["longitude"], payload["half_deg"]
     )
+    if payload.get("sandbox_session"):
+        result["sandbox_session"] = payload["sandbox_session"]
     # Geodetic overlays (SWOT, GRACE-FO, ICESat-2, Copernicus DEM) cross-check the
     # imagery-derived results; they fetch soft-fail and publish as result["geodetic"].
     geodetic.attach(result, payload.get("data_sources") or {})
@@ -489,7 +542,9 @@ def handle(platform: Platform, run: dict) -> None:
     set_progress_callback(report_progress(platform, run_id, "surveying"))
     publishing = False
     try:
-        result = execute(run_payload(run))
+        payload = run_payload(run)
+        payload["deafrica_token"] = platform.workspace_deafrica_token(run.get("workspace_id"))
+        result = execute(payload)
         publishing = True
         set_progress_callback(report_progress(platform, run_id, "publishing"))
         web_tiles_payload(run)

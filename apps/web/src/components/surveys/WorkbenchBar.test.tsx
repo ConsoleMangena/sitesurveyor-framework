@@ -14,7 +14,6 @@ function props(overrides: Partial<Parameters<typeof WorkbenchBar>[0]> = {}) {
     onReload: vi.fn(),
     onClear: vi.fn(),
     process: "water" as DossierCategory,
-    onProcess: vi.fn(),
     onOpenContents: vi.fn(),
     onResetView: vi.fn(),
     mapTool: "pan" as const,
@@ -79,25 +78,17 @@ describe("WorkbenchBar ribbon tabs", () => {
 });
 
 describe("WorkbenchBar Analyze", () => {
-  it("marks the process the next run will execute and reports a change", () => {
+  it("names the survey's process on the run button and never asks for it again", () => {
     const bar = props({ tab: "analyze" });
     const { rerender } = render(<WorkbenchBar {...bar} />);
 
-    expect(screen.getByRole("combobox", { name: "Choose the survey type" })).toHaveTextContent(
-      "Process: Water",
-    );
     expect(screen.getByRole("button", { name: "Run Water" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("combobox", { name: "Choose the survey type" }));
-    fireEvent.click(
-      screen.getByRole("option", { name: /Mineral exploration & prospectivity/ }),
-    );
-    expect(bar.onProcess).toHaveBeenCalledWith("minerals");
+    // The type is stated once, when the survey is created: the console has no
+    // second picker to disagree with it.
+    expect(screen.queryByRole("radiogroup", { name: "Survey type" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 
     rerender(<WorkbenchBar {...props({ tab: "analyze", process: "minerals" })} />);
-    expect(screen.getByRole("combobox", { name: "Choose the survey type" })).toHaveTextContent(
-      "Process: Mineral Prospectivity",
-    );
     expect(screen.getByRole("button", { name: "Run Mineral Prospectivity" })).toBeInTheDocument();
   });
 

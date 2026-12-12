@@ -1,24 +1,31 @@
 /**
- * Zustand store for the EO workbench: engine connection, layer inventory and
+ * Zustand store for the Sandbox: engine connection, layer inventory and
  * styles, run/fetch/dossier jobs with a live log, sites and artifacts.
  *
  * The store is the single bridge between the layer tree, map canvas, run
  * panel and tables — the operator's actions in one panel are visible in the
- * others without prop drilling.
+ * others without prop drilling. It also carries the layer-acquisition
+ * choices (data sources, composite), the drawn AOI polygon, and uploaded
+ * vector layers. The sandbox is deliberately category-free: guided survey
+ * categories live in the Earth Observation flow, not here.
  */
 
 import { create } from "zustand";
-import { EngineApi, connectEngine } from "./engineApi";
+import { EngineApi, connectEngine, HOSTED_ENGINE_TOKEN_KEY, HOSTED_ENGINE_URL_KEY } from "./engineApi";
 import type {
-  CategoryStatus,
   EngineHealth,
   FileArtifact,
   JobInfo,
   LayerInfo,
   LayerStyle,
+  SandboxSession,
   SiteTable,
+  SourceRegistry,
+  UploadedVector,
   WeightSets,
 } from "./types";
+
+const DEFAULT_AOI = { lat: -19.50487, lon: 29.84598, half_deg: 0.12 };
 
 export type Connection = "connecting" | "ready" | "offline";
 
@@ -26,9 +33,10 @@ interface WorkbenchState {
   connection: Connection;
   api: EngineApi | null;
   health: EngineHealth | null;
-  categories: CategoryStatus[];
   hasApiKey: boolean;
   layers: LayerInfo[];
+  /** Operator's layer stacking order (layer ids); unlisted layers keep inventory order at the end. */
+  layerOrder: string[];
   styles: Record<string, LayerStyle>;
   weights: WeightSets;
   sites: SiteTable[];
@@ -37,8 +45,16 @@ interface WorkbenchState {
   job: JobInfo | null;
   /** Set by the sites table; the map flies there and clears it. */
   flyTo: { lat: number; lon: number } | null;
+  sources: SourceRegistry | null;
+  /** Layer-acquisition selections shared by the sandbox panel and promote-to-project. */
+  runSources: Record<string, string>;
+  runComposite: { year: number; window: string };
+  /** Drawn/uploaded AOI ring ([lon, lat] pairs), or null for a square AOI. */
+  aoiPolygon: Array<[number, number]> | null;
+  vectors: UploadedVector[];
 
   connect: () => Promise<void>;
+  connectHosted: (url: string, token: string) => Promise<void>;
   refresh: () => Promise<void>;
   appendLog: (line: string) => void;
   styleFor: (id: string) => LayerStyle;
@@ -46,22 +62,39 @@ interface WorkbenchState {
   toggleLayer: (id: string) => void;
   requestFlyTo: (lat: number, lon: number) => void;
   clearFlyTo: () => void;
+  setRunSources: (sources: Record<string, string>) => void;
+  setRunComposite: (composite: { year: number; window: string }) => void;
+  setAoiPolygon: (polygon: Array<[number, number]> | null) => void;
+  addVector: (vector: UploadedVector) => void;
+  removeVector: (id: string) => void;
+  reorderLayer: (id: string, direction: "up" | "down") => void;
+  exportSession: () => SandboxSession;
+  importSession: (data: unknown) => Promise<void>;
+  resetSandbox: () => Promise<void>;
   startJob: (
     submit: (api: EngineApi) => Promise<JobInfo>,
     title: string,
   ) => Promise<void>;
-  applyTarget: (payload: { lat: number; lon: number; half_deg: number; client: string; address: string }) => Promise<void>;
+  applyTarget: (payload: { lat: number; lon: number; half_deg: number; client: string; address: string; polygon?: Array<[number, number]> | null }) => Promise<void>;
 }
 
 const LOG_LIMIT = 600;
+
+/** Push the Settings-page DE Africa token (localStorage mirror) to the sidecar. */
+async function pushStoredDeafricaToken(api: EngineApi): Promise<void> {
+  try {
+    const token = localStorage.getItem("wb:deafrica-token");
+    if (token) await api.setToken(token);
+  } catch { /* best-effort: the sidecar's env key still applies */ }
+}
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   connection: "connecting",
   api: null,
   health: null,
-  categories: [],
   hasApiKey: false,
   layers: [],
+  layerOrder: [],
   styles: {},
   weights: {},
   sites: [],
@@ -69,6 +102,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   log: [],
   job: null,
   flyTo: null,
+  sources: null,
+  runSources: {},
+  runComposite: { year: 2023, window: "annual" },
+  aoiPolygon: null,
+  vectors: [],
 
   appendLog: (line) =>
     set((state) => ({ log: [...state.log.slice(-(LOG_LIMIT - 1)), line] })),
@@ -89,6 +127,111 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   requestFlyTo: (lat, lon) => set({ flyTo: { lat, lon } }),
   clearFlyTo: () => set({ flyTo: null }),
+  setRunSources: (sources) => set({ runSources: sources }),
+  setRunComposite: (composite) => set({ runComposite: composite }),
+  setAoiPolygon: (polygon) => set({ aoiPolygon: polygon }),
+  addVector: (vector) => set((state) => ({ vectors: [...state.vectors, vector] })),
+  removeVector: (id) => set((state) => ({ vectors: state.vectors.filter((v) => v.id !== id) })),
+
+  reorderLayer: (id, direction) =>
+    set((state) => {
+      const order = state.layerOrder.length ? [...state.layerOrder] : state.layers.map((l) => l.id);
+      const index = order.indexOf(id);
+      if (index < 0) return state;
+      const swap = direction === "up" ? index - 1 : index + 1;
+      if (swap < 0 || swap >= order.length) return state;
+      [order[index], order[swap]] = [order[swap], order[index]];
+      return { layerOrder: order };
+    }),
+
+  exportSession: () => {
+    const state = get();
+    const aoi = state.health?.aoi;
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      aoi: {
+        lat: aoi?.lat ?? DEFAULT_AOI.lat,
+        lon: aoi?.lon ?? DEFAULT_AOI.lon,
+        half_deg: aoi?.half_deg ?? DEFAULT_AOI.half_deg,
+        client: state.health?.client,
+        polygon: state.aoiPolygon,
+      },
+      sources: { ...state.runSources },
+      composite: { ...state.runComposite },
+      styles: { ...state.styles },
+      layerOrder: [...state.layerOrder],
+      vectors: state.vectors.map((v) => ({ name: v.name, data: v.data, featureCount: v.featureCount })),
+    } satisfies SandboxSession;
+  },
+
+  importSession: async (data) => {
+    const session = data as Partial<SandboxSession> | null;
+    if (!session || typeof session !== "object" || !session.aoi) {
+      throw new Error("That file is not a Sandbox session (no AOI found).");
+    }
+    const aoi = session.aoi;
+    const lat = Number(aoi.lat);
+    const lon = Number(aoi.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      throw new Error("That session's AOI coordinates are not valid.");
+    }
+    set({
+      runSources: session.sources ?? {},
+      runComposite: session.composite ?? { year: 2023, window: "annual" },
+      aoiPolygon: aoi.polygon ?? null,
+      styles: session.styles ?? {},
+      layerOrder: session.layerOrder ?? [],
+      vectors: (session.vectors ?? []).map((v, i) => ({
+        id: `vec-import-${Date.now()}-${i}`,
+        name: v.name,
+        data: v.data,
+        featureCount: v.featureCount ?? 0,
+      })),
+    });
+    const api = get().api;
+    if (api) {
+      await api.setTarget({
+        lat, lon,
+        half_deg: Number(aoi.half_deg) > 0 ? Number(aoi.half_deg) : DEFAULT_AOI.half_deg,
+        client: aoi.client ?? "",
+        address: "",
+        polygon: aoi.polygon ?? null,
+      });
+      await get().refresh();
+    }
+    get().appendLog(`session imported: ${lat.toFixed(5)}, ${lon.toFixed(5)}`);
+  },
+
+  resetSandbox: async () => {
+    const api = get().api;
+    try {
+      localStorage.removeItem("wb:sandbox-session-auto");
+    } catch { /* convenience only */ }
+    set({
+      aoiPolygon: null,
+      vectors: [],
+      styles: {},
+      layerOrder: [],
+      runSources: {},
+      runComposite: { year: 2023, window: "annual" },
+      log: [],
+    });
+    if (api) {
+      try {
+        await api.setTarget({
+          lat: DEFAULT_AOI.lat, lon: DEFAULT_AOI.lon, half_deg: DEFAULT_AOI.half_deg,
+          client: "", address: "", polygon: null,
+        });
+      } catch { /* refresh below surfaces engine state as-is */ }
+      try {
+        await api.clearCache("outputs");
+        await api.clearCache("raw");
+      } catch { /* cache clear is best-effort on reset */ }
+    }
+    await get().refresh();
+    get().appendLog("New sandbox — blank canvas at the default AOI (Gweru). Set a place to begin.");
+  },
 
   connect: async () => {
     const appendLog = get().appendLog;
@@ -97,9 +240,38 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({ connection: "offline", api: null });
       return;
     }
-    const api = new EngineApi(connection.port);
+    const api = new EngineApi(connection.port, { baseUrl: connection.baseUrl, token: connection.token });
     set({ connection: "ready", api });
-    await get().refresh();
+    await pushStoredDeafricaToken(api);
+    try {
+      await get().refresh();
+    } catch {
+      set({ connection: "offline", api: null });
+    }
+  },
+
+  connectHosted: async (url, token) => {
+    const base = url.trim().replace(/\/$/, "");
+    if (!base) return;
+    try {
+      localStorage.setItem(HOSTED_ENGINE_URL_KEY, base);
+      if (token.trim()) localStorage.setItem(HOSTED_ENGINE_TOKEN_KEY, token.trim());
+      else localStorage.removeItem(HOSTED_ENGINE_TOKEN_KEY);
+    } catch {
+      // Storage unavailable -- the in-memory connection below still works.
+    }
+    set({ connection: "connecting" });
+    const api = new EngineApi(undefined, { baseUrl: base, token: token.trim() || undefined });
+    set({ connection: "ready", api });
+    await pushStoredDeafricaToken(api);
+    try {
+      await get().refresh();
+    } catch (error) {
+      set({ connection: "offline", api: null });
+      get().appendLog(
+        `hosted engine unreachable at ${base}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   },
 
   refresh: async () => {
@@ -113,9 +285,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       api.sites(),
       api.files(),
     ]);
+    // The source registry is additive: an older engine without it must not
+    // blank the workbench.
+    let sources: SourceRegistry | null = get().sources;
+    try {
+      sources = await api.sources();
+    } catch { /* keep previous */ }
     set((state) => {
-      // Keep styles stable across refreshes: a re-run keeps the operator's
-      // choices; new layers start hidden with their suggested colormap.
       const styles: Record<string, LayerStyle> = {};
       for (const layer of layers) {
         const previous = state.styles[layer.id];
@@ -123,15 +299,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           ? { ...previous, cmap: previous.cmap === "viridis" ? layer.suggested_cmap : previous.cmap }
           : { visible: false, opacity: 1, cmap: layer.suggested_cmap };
       }
+      const activeSources = sources?.active.sources ?? health.sources ?? state.runSources;
+      const activeComposite = sources?.active.composite ?? health.composite ?? state.runComposite;
+      const known = new Set(layers.map((l) => l.id));
+      const layerOrder = [
+        ...state.layerOrder.filter((id) => known.has(id)),
+        ...layers.map((l) => l.id).filter((id) => !state.layerOrder.includes(id)),
+      ];
       return {
         health,
         layers,
-        categories: status.categories,
+        layerOrder,
         hasApiKey: status.has_api_key,
         weights,
         sites,
         files,
         styles,
+        sources,
+        runSources: Object.keys(state.runSources).length ? state.runSources : activeSources,
+        runComposite: state.runComposite.year ? state.runComposite : activeComposite,
+        aoiPolygon: health.aoi?.polygon ? (health.aoi.polygon as Array<[number, number]>) : state.aoiPolygon,
       };
     });
   },
@@ -165,7 +352,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     await api.setTarget(payload);
     await get().refresh();
     get().appendLog(
-      `target set: ${payload.lat.toFixed(5)}, ${payload.lon.toFixed(5)} (${payload.half_deg}° half)`,
+      `target set: ${payload.lat.toFixed(5)}, ${payload.lon.toFixed(5)} (${payload.half_deg}° half)` +
+        (payload.polygon ? " [polygon AOI]" : ""),
     );
   },
 }));

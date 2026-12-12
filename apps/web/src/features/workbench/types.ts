@@ -13,6 +13,23 @@ export interface EngineAoi {
   utm_zone: number;
   epsg: number;
   cell_m: number;
+  polygon?: Array<[number, number]> | null;
+}
+
+export interface ProviderCoverage {
+  id: string;
+  label: string;
+  available: boolean;
+  detail: string;
+}
+
+export interface CoverageInfo {
+  latitude: number;
+  longitude: number;
+  bbox_wgs84: number[];
+  providers: ProviderCoverage[];
+  recommended: string;
+  note: string;
 }
 
 export interface EngineHealth {
@@ -22,6 +39,11 @@ export interface EngineHealth {
   client: string;
   has_api_key: boolean;
   dirs: { raw: string; external: string; out: string };
+  cache?: { raw_bytes: number; raw_files: number; out_bytes: number; out_files: number };
+  sources?: Record<string, string>;
+  composite?: { year: number; window: string };
+  coverage?: CoverageInfo;
+  auth_required?: boolean;
 }
 
 export interface LayerInfo {
@@ -34,11 +56,27 @@ export interface LayerInfo {
   width: number;
   height: number;
   count: number;
+  /** Band descriptions (or "1".."n" when unnamed) -- the band picker's options. */
+  bands?: string[];
   dtype: string;
   nodata: number | null;
   suggested_cmap: string;
   size_bytes: number;
   mtime: number;
+}
+
+export interface LayerStats {
+  id: string;
+  vmin: number;
+  vmax: number;
+  suggested_cmap: string;
+  min: number | null;
+  max: number | null;
+  mean: number | null;
+  std: number | null;
+  count: number;
+  histogram: number[];
+  edges: number[];
 }
 
 export interface CategoryStatus {
@@ -55,6 +93,37 @@ export interface EngineStatus {
 }
 
 export type WeightSets = Record<string, Record<string, number>>;
+
+export interface WeightPreset {
+  name: string;
+  label: string;
+  description: string;
+  weights: WeightSets;
+}
+
+export interface OpticalProductInfo {
+  label: string;
+  years: number[];
+  years_range: [number, number];
+  windows: string[];
+  credit: string;
+  family: string;
+}
+
+export interface SourceRegistry {
+  data_sources: Record<string, { label: string; layer: string; default: string; options: Record<string, string> }>;
+  optical_products: Record<string, OpticalProductInfo>;
+  composite_windows: Record<string, string>;
+  active: { sources: Record<string, string>; composite: { year: number; window: string } };
+  fixed: Record<string, string>;
+}
+
+export interface RunOptions {
+  sources?: Record<string, string>;
+  composite?: { year?: number; window?: string };
+  constraints?: Record<string, string[]>;
+  preset?: string;
+}
 
 export interface JobInfo {
   id: string;
@@ -94,11 +163,72 @@ export interface IdentifyResult {
   value: number;
 }
 
+export interface OutcomeRecord {
+  id?: string;
+  category: string;
+  latitude: number;
+  longitude: number;
+  observed: boolean;
+  kind?: string;
+  predicted_positive?: boolean | null;
+  source?: string;
+  notes?: string | null;
+  recorded_at?: string;
+}
+
+export interface OutcomeSummary {
+  observations: number;
+  observed_successes: number;
+  observed_failures: number;
+  success_rate: number | null;
+  judged_predictions: number;
+  accuracy: number | null;
+  accuracy_ci95: [number, number] | null;
+  kinds: string[];
+  skipped_corrupt_lines?: number;
+  category?: string;
+  by_category?: Record<string, OutcomeSummary>;
+}
+
+/** A saved sandbox session: everything needed to recreate the canvas. */
+export interface SandboxSession {
+  version: 1;
+  exportedAt: string;
+  aoi: {
+    lat: number;
+    lon: number;
+    half_deg: number;
+    client?: string;
+    polygon?: Array<[number, number]> | null;
+  };
+  sources: Record<string, string>;
+  composite: { year: number; window: string };
+  styles: Record<string, LayerStyle>;
+  layerOrder: string[];
+  vectors: Array<{ name: string; data: unknown; featureCount: number }>;
+}
+
+/** An uploaded vector layer (GeoJSON/KML), held client-side in the canvas. */
+export interface UploadedVector {
+  id: string;
+  name: string;
+  /** GeoJSON FeatureCollection (as parsed -- kept untyped-opaque for Leaflet). */
+  data: unknown;
+  featureCount: number;
+}
+
 /** Per-layer display state the operator controls from the layer tree. */
 export interface LayerStyle {
   visible: boolean;
   opacity: number;
   cmap: string;
+  /** Band index (1-based) or band name; undefined = first band. */
+  band?: string;
+  /** Explicit stretch bounds; null/undefined = percentile stretch. */
+  vmin?: number | null;
+  vmax?: number | null;
+  /** True-colour composite from the red/green/blue bands. */
+  rgb?: boolean;
 }
 
 export const COLORMAPS = [
@@ -125,4 +255,12 @@ export const CATEGORY_LABELS: Record<string, string> = {
   minerals: "Minerals — multi-commodity prospectivity screening",
   soil: "Soil — land capability & erosion risk",
   hazard: "Hazard — multi-hazard screening & safety siting",
+};
+
+/** Constraint options per category (mirrors CONSTRAINT_OPTIONS in src/config.py). */
+export const CONSTRAINT_OPTIONS: Record<string, string[]> = {
+  water: ["open_water", "wetland", "very_steep", "builtup"],
+  minerals: ["open_water", "builtup"],
+  soil: ["open_water", "wetland", "builtup"],
+  hazard: ["open_water", "floodway", "very_steep"],
 };

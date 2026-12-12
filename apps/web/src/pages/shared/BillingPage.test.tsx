@@ -42,8 +42,6 @@ vi.mock("../../lib/repositories/paymentMethods.ts", () => ({
 
 vi.mock("../../lib/repositories/workspaces.ts", () => ({
   getMyWorkspaceMembership: vi.fn(),
-  getMarketplaceWallet: vi.fn().mockResolvedValue(null),
-  updateMarketplaceWallet: vi.fn(),
 }));
 
 vi.mock("../../features/phantom/hooks/useSiteSurveyorWallet.ts", () => ({

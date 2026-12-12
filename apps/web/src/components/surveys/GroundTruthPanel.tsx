@@ -4,17 +4,20 @@ import { FlaskConical, Save } from "lucide-react";
 
 import { Button } from "@/components/ui/button.tsx";
 
-import { BlockTitle } from "./BlockTitle.tsx";
+import { WorkbenchSection } from "./WorkbenchSection.tsx";
 
 import {
   coerceGroundTruth,
   confusionMatrix,
+  haversineKm,
   parseGroundTruthCsv,
   type GroundTruthPoint,
 } from "../../lib/surveys/groundTruth.ts";
 
 import {
+  recordSurveyOutcome,
   setSurveyRunGroundTruth,
+  type SurveyCategory,
   type SurveyRun,
   type SurveyTarget,
 } from "../../lib/repositories/satelliteSurveys.ts";
@@ -43,6 +46,8 @@ export default function GroundTruthPanel({ run, targets, onSaved }: GroundTruthP
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recordLedger, setRecordLedger] = useState(true);
+  const [ledgerNote, setLedgerNote] = useState<string | null>(null);
 
   const truth: GroundTruthPoint[] = useMemo(() => {
     const parsed = parseGroundTruthCsv(text);
@@ -58,11 +63,53 @@ export default function GroundTruthPanel({ run, targets, onSaved }: GroundTruthP
     setSaving(true);
     setError(null);
     setSaved(false);
+    setLedgerNote(null);
     try {
       const points = parseGroundTruthCsv(text);
       await setSurveyRunGroundTruth(run.id, points);
       setSaved(true);
       onSaved(points);
+      // Close the calibration loop: newly saved points also enter the
+      // validation ledger as field outcomes (present = observed true,
+      // predicted positive = a same-category target within 250 m). Best
+      // effort -- a ledger failure must not lose the ground truth itself.
+      const existing = JSON.stringify(coerceGroundTruth(run.groundTruth));
+      if (recordLedger && JSON.stringify(points) !== existing) {
+        const categoryMap: Record<string, SurveyCategory> = {
+          water: "water", minerals: "minerals", soil: "soil", soil_land: "soil",
+          hazard: "hazard", hazard_safety: "hazard",
+        };
+        let recorded = 0;
+        for (const point of points) {
+          const category = categoryMap[point.category];
+          if (!category) continue;
+          const predictedPositive = targets.some(
+            (t) =>
+              (t.category === point.category || categoryMap[t.category] === category) &&
+              haversineKm(point.lng, point.lat, t.longitude, t.latitude) <= 0.25,
+          );
+          try {
+            await recordSurveyOutcome({
+              workspaceId: run.workspaceId,
+              category,
+              latitude: point.lat,
+              longitude: point.lng,
+              observed: true,
+              kind: "ground_truth_point",
+              predictedPositive,
+              source: "ground_truth_panel",
+              surveyRunId: run.id,
+              notes: point.label ?? null,
+            });
+            recorded += 1;
+          } catch {
+            // Ledger is advisory here; keep recording the rest.
+          }
+        }
+        if (recorded > 0) {
+          setLedgerNote(`${recorded} point(s) recorded in the validation ledger.`);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "The ground truth could not be saved.");
     } finally {
@@ -70,9 +117,19 @@ export default function GroundTruthPanel({ run, targets, onSaved }: GroundTruthP
     }
   }
 
+  /** Folded, the block keeps its point count and the accuracy it measured. */
+  const summary = `${truth.length} point${truth.length === 1 ? "" : "s"}${
+    matrix ? ` · accuracy ${(matrix.accuracy * 100).toFixed(1)}%` : ""
+  }`;
+
   return (
-    <section className="sw-block space-y-2 px-3.5 py-3">
-      <BlockTitle>Field validation (ground truth)</BlockTitle>
+    <WorkbenchSection
+      title="Field validation (ground truth)"
+      count={truth.length > 0 ? truth.length : undefined}
+      summary={summary}
+      padding="px-3.5 py-3"
+      bodyClassName="mt-1.5 space-y-2"
+    >
       <p className="text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
         One field observation per line:{" "}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">lng,lat,category[,label]</code>.
@@ -107,7 +164,18 @@ export default function GroundTruthPanel({ run, targets, onSaved }: GroundTruthP
             Saved — the report will include it.
           </span>
         ) : null}
+        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={recordLedger}
+            onChange={(event) => setRecordLedger(event.target.checked)}
+          />
+          record in validation ledger
+        </label>
       </div>
+      {ledgerNote ? (
+        <p role="status" className="text-[11px] text-muted-foreground">{ledgerNote}</p>
+      ) : null}
 
       {error ? (
         <p role="alert" className="text-xs text-destructive">
@@ -148,6 +216,6 @@ export default function GroundTruthPanel({ run, targets, onSaved }: GroundTruthP
           </p>
         </div>
       ) : null}
-    </section>
+    </WorkbenchSection>
   );
 }

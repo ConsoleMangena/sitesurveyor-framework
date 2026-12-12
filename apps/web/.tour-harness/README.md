@@ -7,9 +7,9 @@ query, RPC, auth and storage call from the seeded dummy workspace in
 `fixtures.ts` ("Moyo Geomatics"). No live database, wallet, payment gateway or
 tile host is contacted; names, hashes, signatures and amounts are synthetic.
 
-`public/fixtures/media/` holds the three marketplace photographs shown in the
-fixtures (total station CC0, GNSS rover CC BY 4.0, UAV CC BY-SA 4.0, all via
-Wikimedia Commons; credited in the paper captions).
+`public/fixtures/media/` holds the three fixture photographs (total station CC0,
+GNSS rover CC BY 4.0, UAV CC BY-SA 4.0, all via Wikimedia Commons; credited in
+the paper captions).
 
 ## Usage
 

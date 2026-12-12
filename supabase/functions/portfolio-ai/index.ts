@@ -175,7 +175,7 @@ async function refund(
 
 // ── Prompt + output shape ──────────────────────────────────────────────────
 const SYSTEM_PROMPT = [
-  "You are the portfolio studio editor for SiteSurveyor, a marketplace for",
+  "You are the portfolio studio editor for SiteSurveyor, an operations platform for",
   "surveying and geomatics professionals. The user has ALREADY filled in a",
   "portfolio — your job is to IMPROVE that existing draft, not write from",
   "scratch. Preserve every fact the user wrote (name, years, location, real",

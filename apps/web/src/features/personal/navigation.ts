@@ -38,12 +38,6 @@ export const personalNavGroups: WorkspaceNavGroup[] = [
     ],
   },
   {
-    label: "MARKETPLACE",
-    items: [
-      { view: "marketplace", label: "Marketplace", icon: "shopping" },
-    ],
-  },
-  {
     label: "ACCOUNT",
     items: [
       { view: "settings", label: "Settings", icon: "settings" },

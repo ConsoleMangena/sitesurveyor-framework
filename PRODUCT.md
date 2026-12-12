@@ -18,15 +18,14 @@ work on a laptop between site visits, run quotes, jobs, dispatch, time tracking 
 upload evidence (plans, point clouds, site photos) from phones and desktops.
 
 **Also:** firm leads and workspace owners (pricing, team, assets, billing); clients of surveying
-firms, who arrive through the public market to find and hire surveyors and compare instruments,
-services and training; platform operators, who sit above both in the admin area.
+firms, who arrive through the work the workspace publishes; platform operators, who sit above both
+in the admin area.
 
 ## Product Purpose
 
 An operating system for the surveying trade. It captures the work (quotes, projects, jobs,
 dispatch, time and expenses, invoices), keeps the evidence (files, assets, photos, CAD), and settles
-the money through separate Solana and fiat rails. The public market publishes the same profession's
-instruments, professionals, jobs, firms and training, so demand and supply meet in one place.
+the money through separate Solana and fiat rails.
 
 SiteSurveyor AI queries real operational and CAD data, prepares reports, and executes allowlisted
 record workflows. Solana supplies wallet-native identity, USDC settlement, and tamper-evident file
@@ -37,11 +36,10 @@ workspace, and a client engages a surveyor without knowing the firm's internal t
 
 ## Positioning
 
-An AI-powered field-service operating system for the surveying trade that owns its own
-supply-and-demand marketplace, with a Web3 trust layer for identity, settlement and evidence
-integrity. The neighbouring products cannot copy that combination because each piece feeds the
-others: the marketplace lists what the workspace produces, the AI works on the same records the
-surveyor is editing, and the chain carries proofs and settlement rather than content.
+An AI-powered field-service operating system for the surveying trade, with a Web3 trust layer for
+identity, settlement and evidence integrity. The neighbouring products cannot copy that combination
+because each piece feeds the others: the AI works on the same records the surveyor is editing, and
+the chain carries proofs and settlement rather than content.
 
 Hybrid by default: confidential files and operational records stay off-chain while explicit
 transactions and minimal SHA-256 anchor statements go to Solana.
@@ -71,8 +69,7 @@ transactions and minimal SHA-256 anchor statements go to Solana.
   and digest on-chain) and full-file (file split into ordered chunks, each encrypted in the browser
   with a fresh AES-256 key sealed under a user passphrase, stored privately; one Memo commits the
   file digest, manifest digest and chunk count). Both keep file bytes off-chain.
-- **Market:** listings by category (instruments, professionals, jobs, firms, training), geo map,
-  search and filters, and a terminal showing a Solana-priced index, chart, ticker and portfolio.
+- **Market data:** a terminal showing a Solana-priced index, chart, ticker and portfolio.
 - **Payments:** Solana USDC and a card/mobile-money prepaid rail, kept visually and behaviourally
   distinct so the two settlement paths never read as one. The UI names the rail by method ("Card &
   mobile money", "Prepaid balance"), never by the provider behind it.
@@ -93,19 +90,17 @@ transactions and minimal SHA-256 anchor statements go to Solana.
   in primary documentation and about surfaces.
 - Logo lockup and mark are confirmed assets; do not redesign them.
 - Signature red `#d92d20` is the accent. The 2026 decision is the shadcn-admin template's structure,
-  component language and neutral slate palette, with red kept for brand marks, primary actions, live
-  indicators and market highlights rather than a bespoke red-and-dark console theme.
+  component language and neutral slate palette, with red kept for brand marks, primary actions and
+  live indicators rather than a bespoke red-and-dark console theme.
 - Voice: practical, field-competent, plain. Controls name their action; errors name the problem and
   the recovery.
-- The public market keeps its own character (map, chart, ticker, mono data chrome) on the shared
-  tokens and primitives.
 
 ## Evidence on Hand
 
-- Real product surface inside the app: navigation, dashboards, forms, market listings, payment rails
-  and error states.
-- Market listings, portfolio balances and chart series are synthetic demo data generated in-app and
-  labelled as such where presented as real.
+- Real product surface inside the app: navigation, dashboards, forms, payment rails and error
+  states.
+- Portfolio balances and chart series are synthetic demo data generated in-app and labelled as such
+  where presented as real.
 - No customer testimonials, case studies, press or public pricing exist. Do not fabricate them.
 - Brand artwork lives in `apps/web/public` and `apps/web/src/assets`.
 
@@ -114,10 +109,9 @@ transactions and minimal SHA-256 anchor statements go to Solana.
 1. The job is the unit of work — everything hangs off a job, a quote or an invoice.
 2. Evidence travels with the work and stays findable from the job it documents.
 3. Two settlement paths, never one: crypto and fiat are equal citizens with distinct affordances.
-4. The market is two-way — a workspace publishes into it, a visitor becomes a workspace customer.
-5. One design language: shared tokens and primitives govern every surface.
-6. Security travels with digitisation; efficiency and cybersecurity are designed together.
-7. Open by default — MIT-licensed, with boundaries and claims kept inspectable.
+4. One design language: shared tokens and primitives govern every surface.
+5. Security travels with digitisation; efficiency and cybersecurity are designed together.
+6. Open by default — MIT-licensed, with boundaries and claims kept inspectable.
 
 ## Accessibility & Inclusion
 

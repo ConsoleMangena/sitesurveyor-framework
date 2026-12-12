@@ -55,15 +55,16 @@ Beyond the window and installers, the shell now provides (all granted in
   storage is backed by the OS credential manager (shell commands
   `keychain_store` / `keychain_load` / `keychain_delete`) instead of
   localStorage.
-- **EO workbench window** — the "EO Workbench" button in the workspace header
+- **Sandbox window** — the "Sandbox" button in the workspace header
   (desktop only) opens a QGIS-style window over the Earth Observation engine:
   a Python sidecar (`apps/engine`, `python -m src.api`) is spawned on a free
   127.0.0.1 port, the window loads the shared app's `/workbench` route, and the
   two talk over localhost — layer tree with visibility/opacity/colormap,
-  engine-rendered map tiles, click-to-identify, AHP weight tuning, fetch and
-  survey runs with a live log, candidate-site tables and artifact exports
-  through the OS save dialog. The sidecar is killed when the app exits
-  (`src-tauri/src/engine.rs`).
+  engine-rendered map tiles, click-to-identify, layer fetching and a Python
+  console with a live log, candidate-site tables and artifact exports
+  through the OS save dialog. The sandbox is category-free by design; guided
+  survey categories live in the workspace EO flow. The sidecar is killed when
+  the app exits (`src-tauri/src/engine.rs`).
 - **Offline outbox** — when offline, attachment uploads are staged under the
   app data dir and flushed automatically when connectivity returns (the
   offline banner shows the queued count).

@@ -98,7 +98,6 @@ so either surface uses the same workspace and the same account.
 | Evidence | File manager with versions and soft delete; hash-only or optional encrypted full-file anchoring on Solana |
 | AI | Streaming chat with conversation memory and allowlisted tools over workspace data, files and CAD records |
 | Surveying tools | Project CAD models (drawings, layers, entity metrics) readable by the AI, and job-scoped Earth Observation reports from the Python engine |
-| Market | Instruments, professionals, firms, jobs, training and map discovery, with on-chain payment |
 | Workspaces | Personal and business workspaces with row-level security, plus platform administration views |
 
 The **web app is the shared frontend**. `apps/desktop` is a Tauri (Rust) shell that packages it as a

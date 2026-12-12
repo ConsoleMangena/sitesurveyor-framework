@@ -9,7 +9,7 @@ import {
   meterWidth,
   scoreValueText,
 } from "../../lib/surveys/workbench.ts";
-import { BlockTitle } from "./BlockTitle.tsx";
+import { WorkbenchSection } from "./WorkbenchSection.tsx";
 
 /** The domain scores. Only the category selected for the job is displayed. */
 export default function IndicatorsPanel({
@@ -30,9 +30,21 @@ export default function IndicatorsPanel({
     (category) => byCategory.get(category)?.score !== null && byCategory.get(category)?.score !== undefined,
   ).length;
 
+  /** Folded, the block keeps stating the score it exists to report. */
+  const summary = categoriesToShow
+    .map((category) => {
+      const entry = byCategory.get(category);
+      const band = bandFor(entry?.score ?? null);
+      return `${CATEGORY_LABELS[category].name} ${scoreValueText(entry?.score ?? null)}${band ? ` ${BAND_LABELS[band]}` : ""}`;
+    })
+    .join(" · ");
+
   return (
-    <section className="sw-block px-4 py-3.5">
-      <BlockTitle count={`${scored} / ${categoriesToShow.length}`}>Indicators</BlockTitle>
+    <WorkbenchSection
+      title="Indicators"
+      count={`${scored} / ${categoriesToShow.length}`}
+      summary={summary}
+    >
       {note ? (
         <p className="mt-1.5 text-[12.5px] sm:text-[11.5px] leading-snug text-muted-foreground">{note}</p>
       ) : null}
@@ -48,7 +60,7 @@ export default function IndicatorsPanel({
           />
         ))}
       </div>
-    </section>
+    </WorkbenchSection>
   );
 }
 

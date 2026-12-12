@@ -39,7 +39,6 @@ import WalletMethodsCard from "../../features/phantom/components/WalletMethodsCa
 import PaymentRails from "../../components/finance/PaymentRails.tsx";
 import MetricsTiles from "../../components/finance/MetricsTiles.tsx";
 import TransactionTable from "../../components/finance/TransactionTable.tsx";
-import MarketplaceWalletCard from "../../components/finance/MarketplaceWalletCard.tsx";
 import { formatCurrency } from "../../components/finance/FinanceUtils.ts";
 import { cn } from "@/lib/utils";
 
@@ -1593,18 +1592,6 @@ export default function BillingPage({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4">
-          <MarketplaceWalletCard
-            workspaceId={workspaceId}
-            connectedAddress={phantomWallet.address}
-            connectedWalletName={connectedWalletName}
-            cryptoMethods={paymentMethods.filter(
-              (method) => method.type === "Crypto Wallet" && method.detail,
-            )}
-            canManage={canManageBilling}
-            onAddWallet={scrollToWalletMethods}
-            onNotice={showNotice}
-          />
-
           {/* ── Settlement ───────────────────────────────── */}
           <Card className="gap-0 border-border" aria-labelledby="settlement-title">
             <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-4">

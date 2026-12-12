@@ -22,11 +22,21 @@ import {
 
 const CATEGORY_IDS = ["water", "minerals", "soil", "hazard"] as const;
 
-// The Digital Earth Africa envelope. Outside it the honest answer is "no coverage", not
-// a survey built from rasters that failed to warp -- and because the check lives here, a
-// hand-edited request cannot queue a job that is certain to fail after being paid for.
-const COVERAGE_LON: [number, number] = [-30.0, 66.0];
-const COVERAGE_LAT: [number, number] = [-56.0, 41.0];
+// Coverage envelope. Inside the Digital Earth Africa box the calibrated
+// coverages serve the AOI; outside it the engine falls back to Sentinel-2 /
+// Copernicus DEM via STAC. The remaining hard limits are the ones no
+// provider can answer: UTM is not valid beyond ~80 degrees latitude, and a
+// hand-edited request must not queue a job that is certain to fail.
+const COVERAGE_LON: [number, number] = [-180.0, 180.0];
+const COVERAGE_LAT: [number, number] = [-80.0, 80.0];
+
+/** Exclusion constraints per category (mirror of the engine's registry). */
+const CONSTRAINT_IDS: Record<string, readonly string[]> = {
+  water: ["open_water", "wetland", "very_steep", "builtup"],
+  minerals: ["open_water", "builtup"],
+  soil: ["open_water", "wetland", "builtup"],
+  hazard: ["open_water", "floodway", "very_steep"],
+};
 
 const MAX_HALF_DEG = 0.5;
 
@@ -42,6 +52,15 @@ interface StartInput {
   address: string;
   dataSources: Record<string, string>;
   composite: Record<string, unknown>;
+  /** Caller-tuned overlay weights; {} = engine defaults. Layer names are
+   *  validated by the worker against its registry before scoring. */
+  weights: Record<string, Record<string, number>>;
+  /** Hard exclusion constraints per category; {} = none. */
+  constraints: Record<string, string[]>;
+  /** Optional WGS84 AOI ring [[lon, lat], ...]; null = square AOI. */
+  aoiPolygon: Array<[number, number]> | null;
+  /** Sandbox session snapshot from promote-to-project; null for form runs. */
+  sandboxSession: Record<string, unknown> | null;
   /** Queue priority: higher claims first, ties stay FIFO. -100..100, 0 = normal. */
   priority: number;
   /** Runs queued together in one multi-AOI batch share this id. */
@@ -146,6 +165,97 @@ export function validate(rawBody: unknown): { input?: StartInput; problems: stri
     problems.push("Recurrence must be one of: none, weekly, monthly.");
   }
 
+  // Caller-tuned weights (sandbox weight lab / presets). Shape-checked here;
+  // layer-name validation is the worker's registry job.
+  const weights: Record<string, Record<string, number>> = {};
+  if (body.weights !== undefined && body.weights !== null) {
+    if (typeof body.weights !== "object" || Array.isArray(body.weights)) {
+      problems.push("Weights must be an object of category to layer weights.");
+    } else {
+      for (const [category, layers] of Object.entries(body.weights as Record<string, unknown>)) {
+        if (!(CATEGORY_IDS as readonly string[]).includes(category)) {
+          problems.push(`Unknown weight category: ${category}.`);
+          continue;
+        }
+        if (!layers || typeof layers !== "object" || Array.isArray(layers)) {
+          problems.push(`Weights for ${category} must be an object of layer to number.`);
+          continue;
+        }
+        const parsed: Record<string, number> = {};
+        let sum = 0;
+        for (const [layer, value] of Object.entries(layers as Record<string, unknown>)) {
+          const number = Number(value);
+          if (!Number.isFinite(number) || number < 0 || number > 1) {
+            problems.push(`Weight ${category}.${layer} must be a number between 0 and 1.`);
+            continue;
+          }
+          parsed[layer] = number;
+          sum += number;
+        }
+        if (Object.keys(parsed).length && sum <= 0) {
+          problems.push(`Weights for ${category} must sum to more than zero.`);
+        }
+        weights[category] = parsed;
+      }
+    }
+  }
+
+  // Hard exclusion constraints, validated against the known ids per category.
+  const constraints: Record<string, string[]> = {};
+  if (body.constraints !== undefined && body.constraints !== null) {
+    if (typeof body.constraints !== "object" || Array.isArray(body.constraints)) {
+      problems.push("Constraints must be an object of category to constraint names.");
+    } else {
+      for (const [category, names] of Object.entries(body.constraints as Record<string, unknown>)) {
+        const known = CONSTRAINT_IDS[category];
+        if (!known) {
+          problems.push(`Unknown constraint category: ${category}.`);
+          continue;
+        }
+        if (!Array.isArray(names) || names.some((n) => typeof n !== "string")) {
+          problems.push(`Constraints for ${category} must be a list of names.`);
+          continue;
+        }
+        const unknownNames = names.filter((n) => !known.includes(n as string));
+        if (unknownNames.length) {
+          problems.push(`Unknown ${category} constraint: ${unknownNames.join(", ")}.`);
+          continue;
+        }
+        constraints[category] = [...new Set(names as string[])];
+      }
+    }
+  }
+
+  // Optional polygon AOI: a WGS84 ring of [lon, lat] corners.
+  let aoiPolygon: Array<[number, number]> | null = null;
+  if (body.aoiPolygon !== undefined && body.aoiPolygon !== null) {
+    const ring = body.aoiPolygon;
+    const valid = Array.isArray(ring) && ring.length >= 3 && ring.every((pt) =>
+      Array.isArray(pt) && pt.length === 2 &&
+      Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])) &&
+      Math.abs(Number(pt[0])) <= 180 && Math.abs(Number(pt[1])) <= 90
+    );
+    if (!valid) {
+      problems.push("The AOI polygon must be at least 3 [lon, lat] corners within lon/lat ranges.");
+    } else {
+      aoiPolygon = (ring as unknown[][]).map((pt) => [Number(pt[0]), Number(pt[1])] as [number, number]);
+    }
+  }
+
+  // Sandbox session snapshot (promote-to-project): a plain object, size-capped
+  // so a run row cannot become a file store for embedded vector payloads.
+  let sandboxSession: Record<string, unknown> | null = null;
+  if (body.sandboxSession !== undefined && body.sandboxSession !== null) {
+    const raw = body.sandboxSession;
+    if (typeof raw !== "object" || Array.isArray(raw)) {
+      problems.push("The sandbox session must be an object.");
+    } else if (JSON.stringify(raw).length > 1_000_000) {
+      problems.push("The sandbox session is too large (over 1 MB).");
+    } else {
+      sandboxSession = raw as Record<string, unknown>;
+    }
+  }
+
   if (problems.length) return { problems };
 
   return {
@@ -171,6 +281,10 @@ export function validate(rawBody: unknown): { input?: StartInput; problems: stri
       priority,
       batchId: isUuid(batchId) ? batchId.toLowerCase() : null,
       recurrence: recurrence as "none" | "weekly" | "monthly",
+      weights,
+      constraints,
+      aoiPolygon,
+      sandboxSession,
     },
   };
 }
@@ -307,6 +421,10 @@ export async function start(
       address: input.address || null,
       data_sources: input.dataSources,
       composite: input.composite,
+      weights: input.weights,
+      constraints: input.constraints,
+      aoi_polygon: input.aoiPolygon,
+      sandbox_session: input.sandboxSession,
       estimated_minutes: estimatedMinutes(input.categories),
       priority: input.priority,
       surface_area_km2: surfaceAreaKm2,

@@ -5,7 +5,7 @@ import { useAsyncAction } from "../../hooks/useAsyncAction.ts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { BlockTitle } from "./BlockTitle.tsx";
+import { WorkbenchSection } from "./WorkbenchSection.tsx";
 import {
   getSurveyRunDetail,
   type SurveyRun,
@@ -134,20 +134,27 @@ export default function ChangeDetectionPanel({ runs }: ChangeDetectionPanelProps
 
   if (comparable.length < 2) {
     return (
-      <section className="sw-block px-3.5 py-3">
-        <BlockTitle>Compare runs</BlockTitle>
+      <WorkbenchSection
+        title="Compare runs"
+        summary="needs two completed runs"
+        padding="px-3.5 py-3"
+      >
         <p className="mt-1.5 text-[12.5px] sm:text-[11.5px] leading-snug text-muted-foreground">
           Change detection needs two completed surveys over the same area. Queue a second run to
           compare against the first.
         </p>
-      </section>
+      </WorkbenchSection>
     );
   }
 
   return (
-    <section className="sw-block space-y-3 px-3.5 py-3">
-      <BlockTitle>Compare runs</BlockTitle>
-
+    <WorkbenchSection
+      title="Compare runs"
+      count={comparable.length}
+      summary={summary ? summary.headline : "one run has no result yet"}
+      padding="px-3.5 py-3"
+      bodyClassName="mt-1.5 space-y-3"
+    >
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
         <Select value={effectiveBaseline ?? undefined} onValueChange={setBaselineId}>
           <SelectTrigger aria-label="Baseline run" className="h-8 text-xs">
@@ -297,6 +304,6 @@ export default function ChangeDetectionPanel({ runs }: ChangeDetectionPanelProps
         </div>
       )}
       {loading ? <Loader2 className="sr-only" aria-hidden="true" /> : null}
-    </section>
+    </WorkbenchSection>
   );
 }

@@ -69,10 +69,11 @@ def run_hazard_survey(
     half_deg: float = 0.12,
     client: str | None = None,
     address: str | None = None,
+    polygon=None,
 ) -> dict:
     """Execute complete Category 5: HAZARD & ENVIRONMENTAL RISK survey."""
     if target_lat is not None and target_lon is not None:
-        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address)
+        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address, polygon=polygon)
 
     # Ensure required raw rasters exist for active AOI, from the selected coverages
     from src.fetch_data import ensure_raw
@@ -177,15 +178,42 @@ def run_hazard_survey(
     fire_hazard[np.isfinite(fire_hazard) & ((lc == 50) | (lc == 80))] = 0.1
 
     # Layer 5: Drought Vulnerability
-    # Lower rainfall relative to region + high bare soil ratio
+    # Lower rainfall relative to region + high bare soil ratio. The rainfall
+    # anomaly raster (standardised recent-vs-climatology, built at fetch time)
+    # sharpens "dry here" into "drier than this place usually is" when present.
     rain_norm = robust_norm(rain)
     rain_deficit = 1.0 - rain_norm
-    drought_hazard = robust_norm(0.6 * rain_deficit + 0.4 * (fc_bs if fc_bs is not None else bsi_norm))
+    _bare = fc_bs if fc_bs is not None else bsi_norm
+    rain_anomaly = None
+    if (cfg.RAW / "rain_anomaly.tif").exists():
+        try:
+            rain_anomaly = warp(cfg.RAW / "rain_anomaly.tif", 1)
+        except Exception as _exc:
+            print(f"      [warn] rain_anomaly unreadable ({_exc}); drought uses rainfall mean only")
+    if rain_anomaly is not None and np.isfinite(rain_anomaly).any():
+        _anomaly_deficit = robust_norm(-rain_anomaly)
+        drought_hazard = robust_norm(0.45 * rain_deficit + 0.35 * _anomaly_deficit + 0.2 * _bare)
+    else:
+        drought_hazard = robust_norm(0.6 * rain_deficit + 0.4 * _bare)
 
     # ------------------------------------------------------------------
     # 5. Composite Hazard Index (0 to 100)
     # ------------------------------------------------------------------
-    print("[5/6] Computing Composite Site Hazard Index (AHP weighted sum)...")
+    print("[5/6] Computing Composite Site Hazard Index (weighted overlay)...")
+    _constraint_masks = {
+        "open_water": (lc == 80),
+        "floodway": np.where(
+            np.isfinite(slope) & np.isfinite(wofs_freq),
+            (wofs_freq > 0.5) & (slope < 2.5), False,
+        ),
+        "very_steep": np.where(np.isfinite(slope), slope > 30.0, False),
+    }
+    _active_constraints = list((getattr(cfg, "ACTIVE_CONSTRAINTS", {}) or {}).get("hazard", ()))
+    _exclude = None
+    for _name in _active_constraints:
+        _m = _constraint_masks.get(_name)
+        if _m is not None:
+            _exclude = _m.copy() if _exclude is None else (_exclude | _m)
     hazard_index = weighted_overlay(
         {
             "flood_inundation": flood_hazard,
@@ -198,7 +226,12 @@ def run_hazard_survey(
         scale=100.0,
         min_coverage=0.6,
         require_finite=slope,
+        exclude_mask=_exclude,
+        sensitivity=True,
     )
+    from src.utils.classification import last_sensitivity as _last_sensitivity
+
+    _sensitivity = _last_sensitivity()
 
     water_mask = (lc == 80)
     builtup_mask = (lc == 50)
@@ -345,6 +378,12 @@ def run_hazard_survey(
             },
         },
         "model_weights": cfg.HAZARD_WEIGHTS,
+        "method": "weighted_linear_combination",
+        "score_basis": "relative_to_aoi_percentile",
+        "sensitivity": _sensitivity,
+        "constraints_applied": _active_constraints,
+        "aoi_polygon": [list(p) for p in cfg.POLYGON] if getattr(cfg, "POLYGON", None) else None,
+        "rain_anomaly_integrated": rain_anomaly is not None,
         "jenks_breaks": [round(float(b), 2) for b in breaks],
         "deafrica_sandbox": {
             "fractional_cover_integrated": fc_bs is not None and fc_npv_peak is not None,

@@ -103,9 +103,14 @@ def test_a_dossier_without_categories_costs_an_empty_block_not_a_key_error() -> 
 @pytest.fixture
 def _isolated_out(tmp_path: Path):
     saved = cfg.OUT
+    saved_state = cfg.STATE_DIR
     cfg.OUT = tmp_path
+    # survey_site now isolates outputs per AOI under STATE_DIR/outputs/<slug>;
+    # pointing STATE_DIR at the temp dir keeps that isolation inside the test.
+    cfg.STATE_DIR = tmp_path
     yield tmp_path
     cfg.OUT = saved
+    cfg.STATE_DIR = saved_state
 
 
 @pytest.mark.parametrize("categories", [["water"], ["all"]], ids=["water-only", "all-categories"])
@@ -150,7 +155,7 @@ def test_survey_assembles_current_results_with_no_borehole_candidate(
     with ExitStack() as stack:
         # Restore all geometry globals after running the real site setter; keep its
         # cache directory and the real dossier JSON inside the temporary directory.
-        stack.enter_context(patch.dict(vars(cfg), {"RAW_BASE": _isolated_out}))
+        stack.enter_context(patch.object(cfg, "RAW_BASE", _isolated_out))
         stack.enter_context(patch.object(server, "_ensure_data_present"))
         engines = {
             key: stack.enter_context(patch(
@@ -185,7 +190,9 @@ def test_survey_assembles_current_results_with_no_borehole_candidate(
     assert result["primary_recommendations"]["top_borehole_drilling_site"] is None
     assert result["candidates"]["water"] == []
     assert "top borehole site N/A km away" in result["executive_summary"]
-    stored = json.loads((_isolated_out / "master_site_dossier.json").read_text(encoding="utf-8"))
+    dossier_files = list((_isolated_out / "outputs").glob("*/master_site_dossier.json"))
+    assert len(dossier_files) == 1, f"expected one isolated dossier, found {dossier_files}"
+    stored = json.loads(dossier_files[0].read_text(encoding="utf-8"))
     assert stored["categories"] == expected_categories
     assert stored["executive_scorecard"]["groundwater"]["primary_borehole_candidate"] is None
     assert result["provenance"] == stored["provenance"]

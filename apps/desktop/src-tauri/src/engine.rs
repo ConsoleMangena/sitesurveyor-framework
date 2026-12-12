@@ -1,4 +1,4 @@
-//! The Earth Observation engine sidecar and workbench window.
+//! The Earth Observation engine sidecar and Sandbox window.
 //!
 //! The engine (`apps/engine`) is a Python pipeline: it fetches satellite
 //! layers, runs the AHP/MCDA surveys and writes maps, tables and dossiers.
@@ -10,7 +10,7 @@
 //!    process bound to 127.0.0.1 on a free port,
 //! 2. waits for the `ENGINE_API_READY port=…` handshake line on its stdout,
 //! 3. tells the frontend over the `engine://ready` event,
-//! 4. opens the workbench window on the `/workbench` route, and
+//! 4. opens the Sandbox window on the `/workbench` route, and
 //! 5. kills the child when the app exits, so no orphaned Python is left
 //!    behind after the window closes.
 //!
@@ -30,7 +30,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 /// Workbench window label. Capabilities grant it the same surface as `main`.
 pub const WORKBENCH_WINDOW: &str = "workbench";
 
-/// The route the workbench window navigates to once the SPA has loaded.
+/// The route the Sandbox window navigates to once the SPA has loaded.
 const WORKBENCH_ROUTE: &str = "/workbench";
 
 /// The line the sidecar prints once its HTTP server is bound.
@@ -47,7 +47,7 @@ pub struct EngineState {
 }
 
 /// Where the engine checkout lives.
-fn engine_dir() -> Result<PathBuf, String> {
+pub(crate) fn engine_dir() -> Result<PathBuf, String> {
     if let Ok(from_env) = std::env::var("SITESURVEYOR_ENGINE_DIR") {
         let path = PathBuf::from(from_env);
         if path.join("main.py").exists() {
@@ -71,13 +71,9 @@ fn engine_dir() -> Result<PathBuf, String> {
     )
 }
 
-/// The venv interpreter inside the engine checkout.
-fn python_exe(engine: &PathBuf) -> PathBuf {
-    if cfg!(windows) {
-        engine.join(".venv").join("Scripts").join("python.exe")
-    } else {
-        engine.join(".venv").join("bin").join("python")
-    }
+/// The engine checkout, for the interpreter setup screen.
+pub(crate) fn engine_dir_for_setup() -> Result<PathBuf, String> {
+    engine_dir()
 }
 
 /// A free localhost port for the sidecar. The listener is dropped before the
@@ -121,17 +117,14 @@ pub fn engine_start(app: AppHandle) -> Result<serde_json::Value, String> {
     }
 
     let engine = engine_dir()?;
-    let python = python_exe(&engine);
-    if !python.exists() {
-        return Err(format!(
-            "engine Python not found at {} — build the venv first (pip install -r requirements.txt -r requirements-workbench.txt)",
-            python.display()
-        ));
-    }
+    // Which Python is the operator's to decide; the shell only checks that it
+    // can import the stack before spawning it (see python_env.rs).
+    let choice = crate::python_env::resolve(&app, &engine)?;
     let port = pick_port()?;
 
-    let mut command = Command::new(&python);
+    let mut command = Command::new(&choice.program);
     command
+        .args(&choice.args)
         .args(["-m", "src.api"])
         .current_dir(&engine)
         .env("ENGINE_API_PORT", port.to_string())
@@ -222,7 +215,7 @@ pub fn engine_shutdown(app: &AppHandle) {
     state.port.store(0, Ordering::Relaxed);
 }
 
-/// Open the EO workbench window, starting the engine sidecar with it.
+/// Open the Sandbox window, starting the engine sidecar with it.
 ///
 /// The window loads the SPA entry and then navigates to the workbench route:
 /// a direct route URL would 404 on the packaged asset server, which serves
@@ -233,7 +226,12 @@ pub fn engine_shutdown(app: &AppHandle) {
 /// synchronous command would hold the thread that has to answer it.
 #[tauri::command]
 pub async fn workbench_open(app: AppHandle) -> Result<(), String> {
-    engine_start(app.clone())?;
+    // A failed start must not keep the window shut: the Sandbox is where the
+    // operator picks or repairs the interpreter (see the setup screen), so the
+    // window opens either way and the page reports what is wrong.
+    if let Err(error) = engine_start(app.clone()) {
+        eprintln!("desktop shell: engine did not start: {error}");
+    }
 
     if let Some(window) = app.get_webview_window(WORKBENCH_WINDOW) {
         let _ = window.unminimize();
@@ -247,10 +245,13 @@ pub async fn workbench_open(app: AppHandle) -> Result<(), String> {
 
     let navigation_handle = app.clone();
     let new_window_handle = app.clone();
+    // Opened a little under the main window size: the sandbox is a workspace,
+    // not the whole app, and a frame taller than the screen loses its bottom
+    // strip -- the status bar -- to the window manager.
     WebviewWindowBuilder::new(&app, WORKBENCH_WINDOW, WebviewUrl::App("index.html".into()))
-        .title("SiteSurveyor — Earth Observation Workbench")
-        .inner_size(1440.0, 900.0)
-        .min_inner_size(1100.0, 720.0)
+        .title("SiteSurveyor — Sandbox")
+        .inner_size(1000.0, 620.0)
+        .min_inner_size(900.0, 560.0)
         .resizable(true)
         .center()
         .on_navigation(move |url| super::on_navigation(&navigation_handle, url))

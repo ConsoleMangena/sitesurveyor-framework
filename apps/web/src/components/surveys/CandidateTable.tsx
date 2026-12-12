@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import type { MapCandidate } from "../../lib/surveys/workbench.ts";
 import { coordText, distanceText, scoreText, type DossierCategory } from "../../lib/surveys/labels.ts";
-import { BlockTitle } from "./BlockTitle.tsx";
+import { WorkbenchSection } from "./WorkbenchSection.tsx";
 
 /** The ranked targets behind the map markers, in one sortable-free table.
  *
@@ -29,11 +29,17 @@ export default function CandidateTable({
     ? rows.filter((r) => r.category === activeDossierCategory)
     : rows;
 
+  /** Folded, the block still names the target at the top of the ranking. */
+  const lead = displayRows[0];
+  const summary = lead ? `${lead.letter} ${scoreText(lead.score)} · ${lead.kind}` : "no candidates";
+
   return (
-    <section className="sw-block px-4 py-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <BlockTitle count={displayRows.length}>Candidate attributes</BlockTitle>
-        {onClose ? (
+    <WorkbenchSection
+      title="Candidate attributes"
+      count={displayRows.length}
+      summary={summary}
+      actions={
+        onClose ? (
           <Button
             type="button"
             variant="ghost"
@@ -45,9 +51,12 @@ export default function CandidateTable({
             <X className="size-3.5" aria-hidden="true" />
             <span className="sr-only">Close the attribute table</span>
           </Button>
-        ) : null}
-      </div>
-
+        ) : null
+      }
+      // The docked table fills the dock, so its block has to keep passing the
+      // remaining height down to the scrolling rows.
+      bodyClassName={onClose ? "flex min-h-0 flex-1 flex-col" : undefined}
+    >
       <div className="sw-attr-scroll mt-2 rounded-md border border-input">
         <table className="sw-attr-table">
           <thead>
@@ -99,6 +108,6 @@ export default function CandidateTable({
           </tbody>
         </table>
       </div>
-    </section>
+    </WorkbenchSection>
   );
 }

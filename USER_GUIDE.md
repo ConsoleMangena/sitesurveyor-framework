@@ -70,7 +70,11 @@ labelled **unencrypted (legacy)**. Deleting a record removes private copies only
 **Earth Observation.** A session is tied to a workspace job. Enter the target coordinate and the
 observation extent (AOI) — those two inputs measure the ground the survey covers — pick the survey
 type and launch. Surveying is free: no credits are charged, however many surveys you run.
-The engine classifies the imagery and the workbench drapes the result over the basemap. A mineral run
+The engine classifies the imagery and the map drapes the result over the basemap. Earth
+Observation reads Digital Earth Africa coverages with a sandbox token: set your workspace's
+token in **Workspace Settings → DE Africa token** (owners/admins only) and it applies to this
+workspace's runs and to the local Sandbox on this machine; without one, the server's env key
+(if any) is used. A mineral run
 screens nine deposit styles (gold, iron ore, nickel and PGM, chromium, copper-zinc-lead, lithium
 pegmatite, manganese, bauxite, REE) and lists what this sensor set cannot screen (kimberlite diamonds,
 coal, gemstones) rather than scoring them. A system is only **indicated** when its top decile clears
@@ -79,6 +83,39 @@ vector PDF at the paper's true resolution (up to 320 DPI): graticule in UTM (def
 2–12 divisions per axis rounded to a whole metre or degree step, dashed red AOI, markers and a
 resolution note when imagery had to be upscaled. No commodity result is a grade, tonnage or economic
 assessment.
+
+**Choosing inputs and exclusions.** The survey form's data choices (elevation model, land-cover
+edition, optical source and composite year/season) are recorded on the run and credited in the
+report — a switch that silently kept the old cached layer is never allowed. You can also tick
+hard exclusions per category (for example open water or floodway): excluded cells score as
+no-data rather than merely scoring low. Scores are **relative to the survey area**: a 70 in one
+AOI is not comparable with a 70 in another, and every result carries a sensitivity read (how far
+the ranking moves if each weight is perturbed ±50%). Treat low-stability rankings as indicative
+only.
+
+**Sandbox.** **Open Sandbox** on the survey form opens the desktop
+sandbox over the local Python engine: layer tree with band picker, true-colour toggle and
+min/max stretch, click-to-identify, a measure tool, drawn or uploaded polygon AOIs (GeoJSON/KML/
+shapefile), your own GeoJSON/KML vectors on the canvas, your own GeoTIFFs dropped onto the map
+or imported in the layer panel, and a Python console against the real engine (optionally a
+persistent kernel whose variables survive between runs). The sandbox is deliberately
+category-free — it opens on a blank canvas with no preset survey type, so you start afresh:
+set a place, fetch its layers, drive the engines however you like from the console. Guided
+categories (water, minerals, soil, hazard, with their weights and exclusions) belong to the
+Earth Observation flow above. Your session (place, sources, styles, vectors) auto-saves and
+restores on reopen; **New** in the header resets to a blank canvas, and the save/load buttons
+export/import it as a `.sandbox.json` file. Work there is experimental on your machine;
+**Promote to a project run** (Artifacts tab) queues the place you set up as a full guided
+Earth Observation run on a job — with the session snapshot attached — so the project holds
+the reproducible record. Without the desktop app, the sandbox connect screen can also pair
+with a hosted engine instance (console execution there is off unless the operator enables it).
+
+**Field validation.** After fieldwork, record what you found: in the web run view, ground-truth
+points (`lng,lat,category[,label]`, one per line) produce a confusion matrix against the detected
+targets and, with the ledger box ticked, enter the validation ledger; in the sandbox, the ✓/✗
+buttons on a candidate row record a hit/miss. Aggregated hit-rates with confidence intervals then
+travel with later dossiers. Until enough outcomes exist for a category, its status honestly reads
+not validated against field measurements.
 
 **5. Invoice and settle.** Confirm delivered work, time, expenses and quote details, then create or
 review the invoice. In Billing & Payments pick the rail: **Solana USDC** (verify cluster, recipient,
@@ -94,7 +131,7 @@ requests: summarise open quotes and overdue invoices; show upcoming jobs and fla
 create a contact and confirm the saved record; prepare a quote and read back the total; list CAD layers
 and count points by layer; inspect a CAD entity's recorded properties.
 
-It can query allowlisted project, financial, scheduling, asset, marketplace and CAD data; count and
+It can query allowlisted project, financial, scheduling, asset and CAD data; count and
 summarise from returned results rather than inventing numbers; create and update allowlisted records
 with read-back verification; schedule work through jobs and job events; inspect CAD layers and
 entities; and retain history, rolling summaries and selected memory.
@@ -106,28 +143,7 @@ datums, units, totals, dates and record IDs; AI output is not a substitute for a
 independent QA. Prompts and tool context go to the configured AI provider — check your client contract
 before submitting restricted information.
 
-## 4. Marketplace
-
-`/market` lists instruments, professionals, firms, open jobs and training, with search, category
-filters, maps and detail views. The registry search matches exact records; the **concierge** is for
-the other case — you know what the job needs, not what the listing is called ("a total station that
-does reflectorless work in Harare"). The concierge is read-only, needs no account, and is limited to 8
-messages per visitor per minute, 2,000 characters per message, remembering the last 8 turns.
-
-The cart lives in this browser, so the public market and the dashboard share one basket. Checkout
-sends **one request per listing** to each seller and takes no payment; money moves only after a seller
-accepts, from that request's payment panel. The order is saved as **pending** before your wallet signs,
-so a cancelled transaction still leaves a record; the signature attaches and moves it to
-**submitted**; SiteSurveyor verifies the transfer on chain and only then marks it **completed**, paying
-the seller's current workspace wallet. If the wallet declines, the order is cancelled and nothing is
-charged.
-
-Professionals and firms carry ratings and reviews. Any signed-in workspace member can review — reviews
-are not limited to completed work, so treat them as community input. A fresh database ships **Sample**
-rows (badged in the registry and in the detail dialog) that belong to a demo workspace and cannot
-accept requests or orders.
-
-## 5. Security habits
+## 4. Security habits
 
 Use private storage for client evidence and share only through approved access control. Keep recovery
 phrases offline and verify every signature request. Use a strong PIN for the built-in wallet and prefer
@@ -136,13 +152,13 @@ from production. Restrict workspace membership and admin access. Review prompts 
 Keep originals, hashes, versions, signatures and network labels together. Maintain backups and a
 retention policy outside the anchor. Read the [security model](SECURITY.md) before production use.
 
-## 6. Offline and mobile
+## 5. Offline and mobile
 
 The app is responsive with PWA caching, offline status and cached-session handling. Live queries, AI
 calls, uploads, payment confirmation and anchoring still need the network. An offline-cached screen is
 never proof that a remote write or payment completed — reconnect and verify.
 
-## 7. Troubleshooting
+## 6. Troubleshooting
 
 **Wallet sign-in does not complete** — confirm the wallet is unlocked, the browser flow is supported,
 and a mobile hand-off returned to the same session. If the account is partially configured, finish the
@@ -165,7 +181,7 @@ evidence-handling procedure.
 **AI chat is unavailable** — the deployment needs the `ai-chat` Edge Function or a configured gateway;
 the browser holds no NVIDIA key. Admins should check server-side secrets without exposing them.
 
-## 8. Terms
+## 7. Terms
 
 | Term | Meaning |
 | --- | --- |

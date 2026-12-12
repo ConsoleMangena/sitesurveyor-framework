@@ -8,7 +8,6 @@ import {
   GraduationCap,
   RefreshCw,
   Sparkles,
-  Store,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -40,8 +39,6 @@ interface AdminPlatformDashboardProps {
   loading: boolean;
   lastRefreshed: Date | null;
   onRefresh: () => void;
-  /** Global marketplace listings count, null while unknown. */
-  listingsCount: number | null;
   /** Global professionals count, null while unknown. */
   professionalsCount: number | null;
   /** Latest platform-wide audit entries. */
@@ -71,7 +68,6 @@ export function AdminPlatformDashboard({
   loading,
   lastRefreshed,
   onRefresh,
-  listingsCount,
   professionalsCount,
   recentActivity,
   activityActorLabels,
@@ -102,7 +98,7 @@ export function AdminPlatformDashboard({
         className="mb-2"
         title="Platform overview"
         badge={<Badge variant="secondary">Platform admin</Badge>}
-        description="Every workspace, account and market listing across SiteSurveyor — the system dashboard."
+        description="Every workspace and account across SiteSurveyor — the system dashboard."
         subtitle={format(new Date(), "EEEE, MMMM d, yyyy")}
         actions={
           <>
@@ -151,14 +147,6 @@ export function AdminPlatformDashboard({
               value={userCount === null ? "—" : formatStat(userCount)}
               icon={<Users className="h-4 w-4" />}
               onClick={() => go("admin_users")}
-            />
-            <KpiCard
-              title="Market listings"
-              value={listingsCount === null ? "—" : formatStat(listingsCount)}
-              subtext="Global catalog"
-              tone="info"
-              icon={<Store className="h-4 w-4" />}
-              onClick={() => go("admin_activity")}
             />
             <KpiCard
               title="Professionals"

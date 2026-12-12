@@ -4,7 +4,7 @@ import type {
 } from "../../lib/repositories/satelliteSurveys.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import { bandFor } from "../../lib/surveys/workbench.ts";
-import { BlockTitle } from "./BlockTitle.tsx";
+import { WorkbenchSection } from "./WorkbenchSection.tsx";
 
 /**
  * Which minerals this ground is indicated for.
@@ -26,18 +26,24 @@ export default function MineralsPanel({
   const indicated = commodities.filter((item) => item.indicated);
   const rest = commodities.filter((item) => !item.indicated);
 
+  /** Folded, the block names the systems this ground is indicated for. */
+  const summary = indicated.length > 0
+    ? indicated.map((item) => item.name).join(", ")
+    : "none indicated";
+
   return (
-    <section className="sw-block px-4 py-3.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <BlockTitle count={`${indicated.length} / ${commodities.length}`}>
-          Mineral systems indicated
-        </BlockTitle>
-        {unscreenable.length > 0 ? (
+    <WorkbenchSection
+      title="Mineral systems indicated"
+      count={`${indicated.length} / ${commodities.length}`}
+      summary={summary}
+      actions={
+        unscreenable.length > 0 ? (
           <Badge variant="outline" className="text-muted-foreground" title="Systems this dataset cannot screen — absence here is not evidence of absence">
             Not screened: {unscreenable.length}
           </Badge>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       <div className="mt-2.5 grid gap-2">
         {[...indicated, ...rest].map((item) => (
           <CommodityRow key={item.key} item={item} />
@@ -64,7 +70,7 @@ export default function MineralsPanel({
           </ul>
         </details>
       ) : null}
-    </section>
+    </WorkbenchSection>
   );
 }
 

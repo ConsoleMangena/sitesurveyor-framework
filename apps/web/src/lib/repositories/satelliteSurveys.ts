@@ -2,6 +2,7 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from "../supabase/client.ts
 import type { Tables } from "../supabase/types.ts";
 
 export type SurveyRunRow = Tables<"survey_runs">;
+export type EoOutcomeRow = Tables<"eo_outcomes">;
 export type SurveyTargetRow = Tables<"survey_targets">;
 export type SurveyDeliverableRow = Tables<"survey_deliverables">;
 
@@ -158,6 +159,14 @@ export interface SurveyRun {
   groundTruth: unknown[];
   /** The data-source selections the run was queued with (including `geodetic` overlays). */
   dataSources: Record<string, string>;
+  /** Caller-tuned overlay weights the run was queued with; {} = engine defaults. */
+  weights: Record<string, Record<string, number>>;
+  /** Hard exclusion constraints the run was queued with; {} = none. */
+  constraints: Record<string, string[]>;
+  /** Optional WGS84 AOI ring [[lon, lat], ...]; null = square AOI. */
+  aoiPolygon: Array<[number, number]> | null;
+  /** Sandbox session snapshot attached at promote time; null for form runs. */
+  sandboxSession: Record<string, unknown> | null;
   createdAt: string;
   completedAt: string | null;
   result: SurveyResult | null;
@@ -208,6 +217,15 @@ export interface StartSurveyInput {
   address: string;
   dataSources?: Record<string, string>;
   composite?: Record<string, unknown>;
+  /** Caller-tuned overlay weights (sandbox weight lab). Layer names are
+   *  validated by the worker against its registry before scoring. */
+  weights?: Record<string, Record<string, number>>;
+  /** Hard exclusion constraints per category. */
+  constraints?: Record<string, string[]>;
+  /** Optional WGS84 AOI ring [[lon, lat], ...]. */
+  aoiPolygon?: Array<[number, number]> | null;
+  /** Sandbox session snapshot (promote-to-project); capped at 1 MB server-side. */
+  sandboxSession?: Record<string, unknown> | null;
   /** Runs queued together in one multi-AOI batch share this id. */
   batchId?: string | null;
   /** How the run repeats: none, weekly or monthly — the next occurrence is queued on completion. */
@@ -438,6 +456,21 @@ export function toSurveyRun(row: SurveyRunRow): SurveyRun {
     dataSources: (row.data_sources && typeof row.data_sources === "object"
       ? (row.data_sources as Record<string, unknown>)
       : {}) as Record<string, string>,
+    weights: (row.weights && typeof row.weights === "object" && !Array.isArray(row.weights)
+      ? (row.weights as Record<string, Record<string, number>>)
+      : {}),
+    constraints: (row.constraints && typeof row.constraints === "object" && !Array.isArray(row.constraints)
+      ? (row.constraints as Record<string, string[]>)
+      : {}),
+    aoiPolygon: Array.isArray(row.aoi_polygon)
+      ? (row.aoi_polygon as unknown[]).filter(
+          (pt): pt is [number, number] =>
+            Array.isArray(pt) && pt.length === 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])),
+        ).map((pt) => [Number(pt[0]), Number(pt[1])] as [number, number])
+      : null,
+    sandboxSession: (row.sandbox_session && typeof row.sandbox_session === "object" && !Array.isArray(row.sandbox_session)
+      ? (row.sandbox_session as Record<string, unknown>)
+      : null),
     createdAt: row.created_at,
     completedAt: row.completed_at,
     result: parseSurveyResult(row.result),
@@ -569,6 +602,10 @@ export async function startSurvey(input: StartSurveyInput): Promise<StartSurveyO
       address: input.address,
       dataSources: input.dataSources ?? {},
       composite: input.composite ?? {},
+      weights: input.weights ?? {},
+      constraints: input.constraints ?? {},
+      aoiPolygon: input.aoiPolygon ?? null,
+      sandboxSession: input.sandboxSession ?? null,
       priority: input.priority,
       batchId: input.batchId ?? null,
       recurrence: input.recurrence ?? "none",
@@ -920,3 +957,69 @@ export async function deleteSurveyRunsForJob(
   }
 }
 
+
+/** One field-verified outcome in the validation ledger (see eo_outcomes). */
+export interface SurveyOutcomeInput {
+  workspaceId: string;
+  category: SurveyCategory;
+  latitude: number;
+  longitude: number;
+  observed: boolean;
+  kind?: string;
+  predictedPositive?: boolean | null;
+  predicted?: Record<string, unknown> | null;
+  source?: string;
+  surveyRunId?: string | null;
+  notes?: string | null;
+}
+
+/**
+ * Record one field outcome against a screening prediction.
+ *
+ * This is the calibration loop: aggregated hit-rates per category are what
+ * eventually let a score carry a measured accuracy. Rows are inserted by
+ * the signed-in member (RLS requires created_by = auth.uid()) and are
+ * immutable by policy once written.
+ */
+export async function recordSurveyOutcome(input: SurveyOutcomeInput): Promise<EoOutcomeRow> {
+  const { data: userData } = await supabase.auth.getUser();
+  const userId = userData?.user?.id;
+  if (!userId) throw new Error("Sign in to record a field outcome.");
+  const { data, error } = await supabase
+    .from("eo_outcomes")
+    .insert({
+      workspace_id: input.workspaceId,
+      survey_run_id: input.surveyRunId ?? null,
+      created_by: userId,
+      category: input.category,
+      kind: input.kind ?? "field_outcome",
+      latitude: input.latitude,
+      longitude: input.longitude,
+      observed: input.observed,
+      predicted_positive: input.predictedPositive ?? null,
+      predicted: (input.predicted ?? null) as never,
+      source: input.source ?? "field",
+      notes: input.notes ?? null,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function listSurveyOutcomes(
+  workspaceId: string,
+  category?: SurveyCategory,
+  limit = 200,
+): Promise<EoOutcomeRow[]> {
+  let query = supabase
+    .from("eo_outcomes")
+    .select("*")
+    .eq("workspace_id", workspaceId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (category) query = query.eq("category", category);
+  const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
+}

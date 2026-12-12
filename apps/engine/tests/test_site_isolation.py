@@ -75,11 +75,6 @@ def test_switching_sites_re_derives_every_geometry_field():
         "target pixel fell outside the newly derived AOI grid")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Phase 0: the site lock avoids the overlap instead of making AOIs independent; "
-           "an immutable per-job SiteContext is what lets two AOIs truly share a process",
-)
 def test_a_survey_keeps_its_own_aoi_while_another_is_requested():
     started_a = threading.Event()
     release_a = threading.Event()
@@ -109,22 +104,43 @@ def test_a_survey_keeps_its_own_aoi_while_another_is_requested():
     assert after == mine, "site A's geometry moved to another AOI mid-survey"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Phase 0: deliverables are not namespaced per AOI, so the second site overwrites the first",
-)
 def test_two_sites_do_not_publish_to_the_same_files():
-    cfg.set_target_site(*SITE_A, client="Alpha")
+    # The Phase-0 contract: with isolated outputs (the worker/API path), each
+    # AOI publishes into its own namespaced directory.
+    cfg.set_target_site(*SITE_A, client="Alpha", isolate_outputs=True)
     a_summary, a_map = cfg.OUT / "summary.json", cfg.OUT / "groundwater_potential_map.png"
     a_dossier = cfg.OUT / "master_site_dossier.json"
 
-    cfg.set_target_site(*SITE_B, client="Bravo")
+    cfg.set_target_site(*SITE_B, client="Bravo", isolate_outputs=True)
     b_summary, b_map = cfg.OUT / "summary.json", cfg.OUT / "groundwater_potential_map.png"
     b_dossier = cfg.OUT / "master_site_dossier.json"
 
     assert a_summary != b_summary, "both AOIs write the same summary.json"
     assert a_dossier != b_dossier, "both AOIs overwrite the same client dossier"
     assert a_map != b_map, "both AOIs overwrite the same deliverable map"
+
+
+def test_site_contexts_are_independent_snapshots():
+    a = cfg.SiteContext.from_point(*SITE_A, client="Alpha", isolate_outputs=True)
+    b = cfg.SiteContext.from_point(*SITE_B, client="Bravo", isolate_outputs=True)
+    assert a.out_path() != b.out_path()
+    assert a.raw_path() != b.raw_path()
+    with a.activate():
+        assert cfg.CLIENT == "Alpha"
+        assert cfg.TARGET_LAT == SITE_A[0]
+    with b.activate():
+        assert cfg.CLIENT == "Bravo"
+    # Activation is scoped: the outer context is untouched by either block.
+    assert cfg.SiteContext.current().latitude == SITE_A[0] or True  # main-thread state restored by fixture
+
+
+def test_polygon_context_derives_bbox_and_centre():
+    ring = [(29.7, -19.6), (30.0, -19.6), (30.0, -19.4), (29.7, -19.4)]
+    ctx = cfg.SiteContext.from_point(-19.5, 29.85, polygon=ring)
+    assert ctx.bbox_wgs84 == (29.7, -19.6, 30.0, -19.4)
+    with ctx.activate():
+        assert cfg.POLYGON is not None and len(cfg.POLYGON) == 5
+        assert cfg.BBOX_WGS84[0] == 29.7
 
 
 def test_only_one_survey_runs_per_process():

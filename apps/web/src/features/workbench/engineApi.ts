@@ -1,25 +1,32 @@
 /**
- * Client for the local Earth Observation engine sidecar.
+ * Client for the Earth Observation engine sidecar.
  *
- * The desktop shell spawns `python -m src.api` from `apps/engine` (127.0.0.1,
- * free port) and reports the port over the `engine://ready` Tauri event — see
- * `apps/desktop/src-tauri/src/engine.rs`. This module resolves that port once
- * and exposes typed fetchers over the FastAPI surface. In a plain browser
- * there is no shell and no engine; everything reports `null` and the
- * workbench renders its offline state instead of pretending.
+ * Two transports:
+ *  - Desktop (Tauri): the shell spawns `python -m src.api` on a free
+ *    loopback port and reports it over `engine://ready`.
+ *  - Hosted: the same FastAPI app deployed behind a URL, reached with an
+ *    engine token (`ENGINE_API_TOKEN` on the server, stored locally). This
+ *    is the browser sandbox -- no local Python required.
+ *
+ * In a plain browser with neither, everything reports `null` and the
+ * workbench renders its connect screen instead of pretending.
  */
 
 import { invokeShell, isTauri, loadEvent } from "@/lib/desktop/tauri";
 import type {
-  CategoryStatus,
+  CoverageInfo,
   EngineHealth,
   EngineStatus,
   FileArtifact,
-  IdentifyResult,
-  JobEvent,
   JobInfo,
   LayerInfo,
+  LayerStats,
+  OutcomeRecord,
+  OutcomeSummary,
+  RunOptions,
   SiteTable,
+  SourceRegistry,
+  WeightPreset,
   WeightSets,
 } from "./types";
 
@@ -29,89 +36,119 @@ interface ShellEngineStatus {
 }
 
 export interface EngineConnection {
-  port: number;
+  port?: number;
+  baseUrl?: string;
+  token?: string;
 }
 
-/** Resolve the sidecar port: ask the shell, start if needed, wait for ready. */
-export async function connectEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
-  if (!isTauri()) return null;
+export const HOSTED_ENGINE_URL_KEY = "wb:engine-url";
+export const HOSTED_ENGINE_TOKEN_KEY = "wb:engine-token";
 
-  const status = await invokeShell<ShellEngineStatus>("engine_status");
-  if (status?.running && status.port > 0) {
-    return { port: status.port };
-  }
-
-  await invokeShell("engine_start");
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (port: number | null) => {
-      if (settled) return;
-      settled = true;
-      resolve(port ? { port } : null);
+function hostedFromStorage(): EngineConnection | null {
+  try {
+    const baseUrl = localStorage.getItem(HOSTED_ENGINE_URL_KEY)?.trim();
+    if (!baseUrl) return null;
+    return {
+      baseUrl: baseUrl.replace(/\/$/, ""),
+      token: localStorage.getItem(HOSTED_ENGINE_TOKEN_KEY)?.trim() || undefined,
     };
+  } catch {
+    return null;
+  }
+}
 
-    void (async () => {
-      const { listen } = await loadEvent();
+/** Resolve the engine: shell-spawned sidecar first, then a stored hosted URL. */
+export async function connectEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
+  if (isTauri()) {
+    const connection = await connectShellEngine(onLog);
+    if (connection) return connection;
+  }
+  return hostedFromStorage();
+}
 
-      // The ready event fires once, the moment the child binds — which can
-      // happen while this window is still booting, before any listener
-      // exists. Listening alone would miss it forever, so after attaching
-      // the listeners the shell is polled once more: a port that arrived
-      // in the gap is caught by the poll instead of being lost.
-      const unbindReady = await listen<{ port: number }>("engine://ready", (event) => {
-        void unbindReady();
-        void unbindExited();
-        finish(event.payload.port);
-      });
-
-      const unbindExited = await listen<{ stderr: string[] }>("engine://exited", (event) => {
-        void unbindReady();
-        void unbindExited();
-        for (const line of event.payload.stderr.slice(-5)) onLog(`engine: ${line}`);
-        finish(null);
-      });
-
-      const afterAttach = await invokeShell<ShellEngineStatus>("engine_status");
-      if (afterAttach?.running && afterAttach.port > 0) {
-        void unbindReady();
-        void unbindExited();
-        finish(afterAttach.port);
+async function connectShellEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
+  const connection = await new Promise<EngineConnection | null>((resolve) => {
+    let settled = false;
+    const finish = (value: EngineConnection | null) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
       }
-    })().catch(() => finish(null));
-
-    // The sidecar binds in well under a second when healthy; anything past
-    // this is a hung import or a broken venv, not a slow boot.
+    };
+    void (async () => {
+      try {
+        const { listen } = await loadEvent();
+        const unbindReady = await listen<{ port: number }>("engine://ready", (event) => {
+          void unbindReady();
+          void unbindExited();
+          finish({ port: event.payload.port });
+        });
+        const unbindExited = await listen<{ stderr: string[] }>("engine://exited", (event) => {
+          void unbindReady();
+          void unbindExited();
+          for (const line of event.payload.stderr.slice(-5)) onLog(`engine: ${line}`);
+          finish(null);
+        });
+        const afterAttach = await invokeShell<ShellEngineStatus>("engine_status");
+        if (afterAttach?.running && afterAttach.port > 0) {
+          void unbindReady();
+          void unbindExited();
+          finish({ port: afterAttach.port });
+        }
+      } catch {
+        finish(null);
+      }
+    })();
     setTimeout(() => finish(null), 30_000);
   });
+  return connection;
+}
+
+export interface TileOptions {
+  band?: string;
+  vmin?: number | null;
+  vmax?: number | null;
 }
 
 export class EngineApi {
-  private readonly port: number;
+  private readonly baseUrl: string;
+  private readonly token?: string;
 
-  constructor(port: number) {
-    this.port = port;
+  constructor(
+    port?: number,
+    options: { baseUrl?: string; token?: string } = {},
+  ) {
+    this.baseUrl = (options.baseUrl ?? `http://127.0.0.1:${port ?? 0}`).replace(/\/$/, "");
+    this.token = options.token || undefined;
   }
 
-  private url(path: string): string {
-    return `http://127.0.0.1:${this.port}${path}`;
+  private async _fetch(url: string, init?: RequestInit): Promise<Response> {
+    const headers = new Headers(init?.headers);
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    return fetch(url, { ...init, headers });
   }
 
   private async get<T>(path: string): Promise<T> {
-    const response = await fetch(this.url(path));
+    const response = await this._fetch(`${this.baseUrl}${path}`);
     if (!response.ok) throw new Error(`${path} → HTTP ${response.status}`);
     return (await response.json()) as T;
   }
 
   private async post<T>(path: string, body?: unknown): Promise<T> {
-    const response = await fetch(this.url(path), {
+    const response = await this._fetch(`${this.baseUrl}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
     });
     if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw new Error(`${path} → HTTP ${response.status} ${detail.slice(0, 200)}`);
+      let detail = "";
+      try {
+        const payload = (await response.json()) as { detail?: string };
+        detail = payload.detail ? ` — ${payload.detail}` : "";
+      } catch {
+        detail = ` ${response.statusText}`;
+      }
+      throw new Error(`${path} → HTTP ${response.status}${detail}`);
     }
     return (await response.json()) as T;
   }
@@ -124,12 +161,37 @@ export class EngineApi {
     return this.get<LayerInfo[]>("/layers");
   }
 
+  sources(): Promise<SourceRegistry> {
+    return this.get<SourceRegistry>("/sources");
+  }
+
+  presets(): Promise<WeightPreset[]> {
+    return this.get<WeightPreset[]>("/presets");
+  }
+
+  coverage(lat: number, lon: number, halfDeg = 0.12): Promise<CoverageInfo> {
+    return this.get<CoverageInfo>(`/coverage?lat=${lat}&lon=${lon}&half_deg=${halfDeg}`);
+  }
+
+  constraints(): Promise<{ options: Record<string, string[]>; active: Record<string, string[]> }> {
+    return this.get("/constraints");
+  }
+
   status(): Promise<EngineStatus> {
     return this.get<EngineStatus>("/status");
   }
 
   weights(): Promise<WeightSets> {
     return this.get<WeightSets>("/weights");
+  }
+
+  setWeights(weights: WeightSets): Promise<WeightSets> {
+    return this.post<WeightSets>("/weights", { weights });
+  }
+
+  stats(layerId: string, band?: string): Promise<LayerStats> {
+    const query = band ? `?band=${encodeURIComponent(band)}` : "";
+    return this.get<LayerStats>(`/layers/${encodeURIComponent(layerId)}/stats${query}`);
   }
 
   sites(): Promise<SiteTable[]> {
@@ -140,64 +202,125 @@ export class EngineApi {
     return this.get<FileArtifact[]>("/files");
   }
 
-  async identify(layerIds: string[], lat: number, lon: number): Promise<IdentifyResult[]> {
-    if (layerIds.length === 0) return [];
+  async identify(layerIds: string[], lat: number, lon: number): Promise<import("./types").IdentifyResult[]> {
     const query = `layers=${encodeURIComponent(layerIds.join(","))}&lat=${lat}&lon=${lon}`;
-    return this.get<IdentifyResult[]>(`/identify?${query}`);
+    return this.get<import("./types").IdentifyResult[]>(`/identify?${query}`);
   }
 
-  fetch(mode: "missing" | "all", force = false): Promise<JobInfo> {
-    return this.post<JobInfo>("/fetch", { mode, force });
+  fetch(mode: "missing" | "all", force = false, options?: RunOptions): Promise<JobInfo> {
+    return this.post<JobInfo>("/fetch", { mode, force, ...options });
   }
 
-  run(categories: string[], weights: WeightSets): Promise<JobInfo> {
-    return this.post<JobInfo>("/run", { categories, weights });
+  run(categories: string[], weights: WeightSets, options?: RunOptions): Promise<JobInfo> {
+    return this.post<JobInfo>("/run", { categories, weights, ...options });
+  }
+
+  timeseries(years?: number[]): Promise<JobInfo> {
+    return this.post<JobInfo>("/timeseries", { years: years ?? null });
   }
 
   dossier(): Promise<JobInfo> {
     return this.post<JobInfo>("/dossier");
   }
 
-  exec(code: string, timeoutSeconds = 300): Promise<JobInfo> {
-    return this.post<JobInfo>("/exec", { code, timeout_seconds: timeoutSeconds });
+  exec(code: string, timeoutSeconds = 300, stateful = false): Promise<JobInfo> {
+    return this.post<JobInfo>("/exec", { code, timeout_seconds: timeoutSeconds, stateful });
   }
 
-  setTarget(payload: { lat: number; lon: number; half_deg: number; client: string; address: string }): Promise<unknown> {
+  restartConsole(): Promise<{ status: string }> {
+    return this.post<{ status: string }>("/console/restart");
+  }
+
+  /** Install the user-set DE Africa token on this engine (never echoed back). */
+  setToken(token: string): Promise<{ configured: boolean; source: string }> {
+    return this.post<{ configured: boolean; source: string }>("/settings/token", { token });
+  }
+
+  async uploadRaster(file: File): Promise<unknown> {
+    const form = new FormData();
+    form.append("file", file);
+    const response = await this._fetch(`${this.baseUrl}/layers/upload`, {
+      method: "POST",
+      body: form,
+    });
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const payload = (await response.json()) as { detail?: string };
+        detail = payload.detail ? ` — ${payload.detail}` : "";
+      } catch {
+        detail = ` ${response.statusText}`;
+      }
+      throw new Error(`/layers/upload → HTTP ${response.status}${detail}`);
+    }
+    return response.json();
+  }
+
+  async deleteLayer(layerId: string): Promise<unknown> {
+    const response = await this._fetch(`${this.baseUrl}/layers/${encodeURIComponent(layerId)}`, {
+      method: "DELETE",
+    });
+    if (!response.ok) throw new Error(`DELETE layer → HTTP ${response.status}`);
+    return response.json();
+  }
+
+  setTarget(payload: {
+    lat: number; lon: number; half_deg: number; client: string; address: string;
+    polygon?: Array<[number, number]> | null;
+  }): Promise<unknown> {
     return this.post("/target", payload);
   }
 
+  clearCache(target: "raw" | "outputs"): Promise<{ target: string; files_removed: number; bytes_freed: number }> {
+    return this.post("/cache/clear", { target });
+  }
+
+  recordOutcome(outcome: OutcomeRecord): Promise<unknown> {
+    return this.post("/outcomes", outcome);
+  }
+
+  outcomes(category?: string): Promise<{ records: OutcomeRecord[]; summary: OutcomeSummary }> {
+    const query = category ? `?category=${encodeURIComponent(category)}` : "";
+    return this.get(`/outcomes${query}`);
+  }
+
   fileUrl(name: string): string {
-    return this.url(`/files/${encodeURIComponent(name)}`);
+    return `${this.baseUrl}/files/${encodeURIComponent(name)}`;
   }
 
-  tileUrl(layerId: string, cmap: string, clip: string): string {
-    return this.url(
-      `/tiles/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?cmap=${encodeURIComponent(cmap)}&clip=${encodeURIComponent(clip)}`,
-    );
+  tileUrl(layerId: string, cmap: string, clip: string, options: TileOptions = {}): string {
+    const params = new URLSearchParams({ cmap, clip });
+    if (options.band) params.set("band", options.band);
+    if (options.vmin != null) params.set("vmin", String(options.vmin));
+    if (options.vmax != null) params.set("vmax", String(options.vmax));
+    return `${this.baseUrl}/tiles/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?${params.toString()}`;
   }
 
-  /** Subscribe to a job's event stream. Returns a disposer. */
-  subscribeJob(jobId: string, handlers: {
-    onEvent: (event: JobEvent) => void;
-    onDone: (error: string | null) => void;
-  }): () => void {
-    const source = new EventSource(this.url(`/jobs/${jobId}/events`));
+  rgbTileUrl(layerId: string, bands: string[] = ["red", "green", "blue"]): string {
+    return `${this.baseUrl}/tiles-rgb/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?bands=${encodeURIComponent(bands.join(","))}`;
+  }
+
+  subscribeJob(
+    jobId: string,
+    handlers: {
+      onEvent: (event: import("./types").JobEvent) => void;
+      onDone: (error: string | null) => void;
+    },
+  ): void {
+    const tokenQuery = this.token ? `?token=${encodeURIComponent(this.token)}` : "";
+    const source = new EventSource(`${this.baseUrl}/jobs/${jobId}/events${tokenQuery}`);
     source.onmessage = (message) => {
-      const event = JSON.parse(message.data) as JobEvent;
-      handlers.onEvent(event);
-      if (event.type === "end") {
-        source.close();
-        handlers.onDone(event.error);
+      try {
+        handlers.onEvent(JSON.parse(message.data) as import("./types").JobEvent);
+      } catch {
+        // Keep the stream alive on a malformed frame.
       }
     };
     source.onerror = () => {
-      // The stream closed before the end frame (window closing, engine
-      // death). Poll once for the final state so the UI settles either way.
       source.close();
       void this.get<JobInfo>(`/jobs/${jobId}`)
         .then((job) => handlers.onDone(job.status === "error" ? job.error : null))
         .catch(() => handlers.onDone("connection lost"));
     };
-    return () => source.close();
   }
 }

@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "../supabase/client.ts";
-import type { MarketplaceListingWithAsset } from "./marketplace.ts";
 import type { ProjectRow, ProjectWithOrg } from "./projects.ts";
 
 // Cast to generic SupabaseClient so we can query tables not in the generated schema
@@ -252,63 +251,7 @@ export interface AuditLogEntry {
   created_at: string;
 }
 
-/* ── Global Catalog (Marketplace & Professionals) ───────────────────── */
-
-export interface MarketplaceListing {
-  id: string;
-  workspace_id: string;
-  name: string;
-  description: string | null;
-  price: number | null;
-  currency: string | null;
-  category: string | null;
-  is_global: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export async function listAllMarketplaceListings(): Promise<MarketplaceListingWithAsset[]> {
-  const { data, error } = await adminDb
-    .from("marketplace_listings")
-    .select("*, assets:asset_id(status)")
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-  return (data as MarketplaceListingWithAsset[] | null) ?? [];
-}
-
-export async function createMarketplaceListing(
-  patch: Omit<Partial<MarketplaceListing>, "id" | "created_at" | "updated_at">,
-): Promise<MarketplaceListing> {
-  const { data, error } = await adminDb
-    .from("marketplace_listings")
-    .insert({ ...patch, is_global: true })
-    .select("*")
-    .single();
-
-  if (error) throw error;
-  return data as MarketplaceListing;
-}
-
-export async function updateMarketplaceListing(
-  id: string,
-  patch: Partial<Omit<MarketplaceListing, "id" | "created_at" | "updated_at">>,
-): Promise<MarketplaceListing> {
-  const { data, error } = await adminDb
-    .from("marketplace_listings")
-    .update(patch)
-    .eq("id", id)
-    .select("*")
-    .single();
-
-  if (error) throw error;
-  return data as MarketplaceListing;
-}
-
-export async function deleteMarketplaceListing(id: string): Promise<void> {
-  const { error } = await adminDb.from("marketplace_listings").delete().eq("id", id);
-  if (error) throw error;
-}
+/* ── Global Catalog (Professionals) ─────────────────────────────────── */
 
 export interface Professional {
   id: string;

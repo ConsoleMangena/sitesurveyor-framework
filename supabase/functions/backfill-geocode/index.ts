@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
   let failed = 0;
   let processed = 0;
 
-  for (const table of ["marketplace_listings", "professionals"] as const) {
+  for (const table of ["professionals"] as const) {
     const { data: rows, error } = await admin
       .from(table)
       .select("id, location")

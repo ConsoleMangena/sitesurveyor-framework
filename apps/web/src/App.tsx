@@ -21,7 +21,6 @@ import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
 import AuthCallbackPage from "./pages/auth/AuthCallbackPage";
 import AccountSecurityPage from "./pages/auth/AccountSecurityPage";
 import OnboardingPage from "./pages/auth/OnboardingPage";
-import { AssistantProvider } from "./components/assistant/AssistantProvider.tsx";
 import { useNoIndexAppRoutes } from "./hooks/useNoIndexAppRoutes.ts";
 
 /** Keeps the signed-in routes out of the search index. */
@@ -349,7 +348,6 @@ export default function App() {
         <RecoveryRedirect />
         <PendingOnboardingRedirect />
         <RouteRobots />
-        <AssistantProvider>
         <SessionExpiredBanner />
         <Routes>
           {/* Unified sign-in: email, GitHub, or hand off to the wallet page. */}
@@ -422,7 +420,7 @@ export default function App() {
             <Route path="/workspace/*" element={
               <WorkspaceRouter />
             } />
-            {/* The Earth Observation workbench: a QGIS-style window over the
+            {/* The Sandbox: a QGIS-style window over the
                 local Python engine, opened by the desktop shell. */}
             <Route
               path="/workbench"
@@ -439,7 +437,6 @@ export default function App() {
             element={<Navigate to="/" replace />}
           />
         </Routes>
-        </AssistantProvider>
       </BrowserRouter>
     </ErrorBoundary>
   );

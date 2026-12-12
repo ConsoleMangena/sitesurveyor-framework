@@ -95,8 +95,38 @@ def main():
         action="store_true",
         help="Force redownload of satellite data even if cached",
     )
+    parser.add_argument(
+        "--polygon",
+        default=None,
+        help="GeoJSON file with a Polygon/MultiPolygon AOI; scores are masked to it",
+    )
+    parser.add_argument(
+        "--isolate-outputs",
+        action="store_true",
+        help="Write deliverables to a per-AOI outputs/<slug>_<hash> directory",
+    )
+    parser.add_argument(
+        "--timeseries",
+        nargs="*",
+        type=int,
+        default=None,
+        metavar="YEAR",
+        help="Also run the NDVI Mann-Kendall trend for these years (default: 2019 2021 2023 2025)",
+    )
 
     args = parser.parse_args()
+
+    polygon = None
+    if args.polygon:
+        import json as _json
+
+        data = _json.loads(Path(args.polygon).read_text(encoding="utf-8"))
+        geom = data.get("geometry") or data
+        if geom.get("type") == "MultiPolygon":
+            geom = {"type": "Polygon", "coordinates": geom["coordinates"][0]}
+        if geom.get("type") != "Polygon":
+            parser.error("--polygon file must contain a GeoJSON Polygon or MultiPolygon")
+        polygon = [tuple(map(float, point)) for point in geom["coordinates"][0]]
 
     # Parameterize target site dynamically if specified
     if args.lat is not None and args.lon is not None:
@@ -106,6 +136,16 @@ def main():
             half_deg=args.half_deg,
             client=args.client,
             address=args.address,
+            polygon=polygon,
+            isolate_outputs=args.isolate_outputs,
+        )
+    elif polygon is not None:
+        cfg.set_target_site(
+            half_deg=args.half_deg,
+            client=args.client,
+            address=args.address,
+            polygon=polygon,
+            isolate_outputs=args.isolate_outputs,
         )
     elif args.client or args.address:
         if args.client:
@@ -167,6 +207,16 @@ def main():
         print("#" * 70 + "\n")
         from src.engines.hazard import run_hazard_survey
         run_hazard_survey()
+
+    # 5b. Optional NDVI time-series trend
+    if args.timeseries is not None:
+        print("\n" + "#" * 70)
+        print("#  TIME SERIES — NDVI Mann-Kendall trend")
+        print("#" * 70 + "\n")
+        ensure_raw([])
+        from src.utils.timeseries import run_ndvi_timeseries
+
+        run_ndvi_timeseries(args.timeseries or None)
 
     # 6. Generate Executive Multi-Category Dossier
     if args.report or args.category == "all":

@@ -23,6 +23,29 @@ from src.utils.commodities import (
 )
 from src.utils.raster import pixel_to_lonlat
 
+# Sensitivity report of the most recent weighted_overlay call that asked for
+# one. Engines read it back into their summaries via `last_sensitivity()`.
+_LAST_SENSITIVITY: dict | None = None
+
+
+def last_sensitivity() -> dict | None:
+    return _LAST_SENSITIVITY
+
+
+def apply_polygon_mask(index: np.ndarray) -> np.ndarray:
+    """Set cells outside the active AOI polygon (if any) to NaN, in place copy."""
+    polygon = getattr(cfg, "POLYGON", None)
+    if not polygon:
+        return index
+    from src.utils.geometry import grid_outside_mask
+
+    outside = grid_outside_mask(index.shape, polygon)
+    if outside is None:
+        return index
+    out = np.array(index, copy=True)
+    out[outside] = np.nan
+    return out
+
 # Zone raster class domain. 255 is reserved for pixels with no usable satellite
 # coverage: an unobserved pixel must never be reported as a scored class.
 NODATA_CLASS = 255
@@ -254,6 +277,8 @@ def weighted_overlay(
     scale: float = 100.0,
     min_coverage: float = 0.6,
     require_finite: np.ndarray | None = None,
+    exclude_mask: np.ndarray | None = None,
+    sensitivity: bool = False,
 ) -> np.ndarray:
     """Coverage-aware weighted overlay of normalized (0-1) evidence layers.
 
@@ -261,6 +286,13 @@ def weighted_overlay(
     `min_coverage` of total model weight is observed, preventing a single missing
     auxiliary pixel from voiding the entire composite score. If `require_finite`
     is provided (e.g. terrain slope), pixels where it is non-finite remain NaN.
+
+    `exclude_mask` cells are hard exclusions (constraint layers, and the AOI
+    polygon when one is set): they come back NaN whatever the evidence says,
+    because a constraint must exclude rather than merely down-weight. With
+    `sensitivity=True` the one-at-a-time +/-50% rank-stability report is
+    stashed for `last_sensitivity()` -- engines publish it in their summaries
+    so a score never travels without its fragility attached.
     """
     shape = next(iter(layers.values())).shape
     total = np.zeros(shape, dtype="float64")
@@ -279,7 +311,23 @@ def weighted_overlay(
         valid = valid & np.isfinite(require_finite)
     with np.errstate(invalid="ignore", divide="ignore"):
         out = np.where(valid, (total / mass) * scale, np.nan)
-    return out.astype("float32")
+    result = out.astype("float32")
+    if exclude_mask is not None:
+        result = result.copy()
+        result[np.asarray(exclude_mask, dtype=bool)] = np.nan
+    result = apply_polygon_mask(result).astype("float32")
+    if sensitivity:
+        global _LAST_SENSITIVITY
+        from src.utils.sensitivity import overlay_sensitivity
+
+        _LAST_SENSITIVITY = overlay_sensitivity(layers, weights, result)
+        if _LAST_SENSITIVITY.get("rank_stability_min") is not None:
+            print(
+                f"      [sensitivity] worst-layer rank stability "
+                f"{_LAST_SENSITIVITY['rank_stability_min']:.2f} under +/-50% weight "
+                f"perturbation (mean {_LAST_SENSITIVITY['rank_stability_mean']:.2f})"
+            )
+    return result
 
 
 def paint_zones(
@@ -410,8 +458,14 @@ def find_candidate_sites(
         if too_close:
             continue
 
-        selected_coords.append((r, c))
         lon, lat = pixel_to_lonlat(r, c)
+        polygon = getattr(cfg, "POLYGON", None)
+        if polygon:
+            from src.utils.geometry import point_in_polygon
+
+            if not point_in_polygon(lon, lat, polygon):
+                continue
+        selected_coords.append((r, c))
         cls_val = int(classes[r, c])
 
         candidates.append({

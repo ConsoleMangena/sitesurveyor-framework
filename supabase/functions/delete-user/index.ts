@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
     }
 
     // Delete every workspace the user owns. Cascading FKs clean up projects,
-    // quotes, invoices, jobs, files metadata, marketplace listings, etc.
+    // quotes, invoices, jobs, files metadata, etc.
     const { error: workspacesErr } = await admin
       .from("workspaces")
       .delete()

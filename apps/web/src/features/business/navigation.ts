@@ -39,7 +39,6 @@ export const businessNavGroups: WorkspaceNavGroup[] = [
     label: "NETWORK",
     items: [
       { view: "professionals", label: "Hire Pros", icon: "person" },
-      { view: "marketplace", label: "Marketplace", icon: "marketplace" },
     ],
   },
   {

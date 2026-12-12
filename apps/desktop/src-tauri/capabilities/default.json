@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Baseline permissions for the SiteSurveyor windows. The shell wraps the web frontend, so the app needs the core window/event surface plus the desktop capabilities granted on purpose: native dialogs, scoped filesystem (tile cache + offline outbox in app dirs, exports to download/documents/home), OS notifications, the JSON store for the outbox, the updater, the log, and serial-port GNSS. The workbench window carries the same surface — it is the same frontend, driving the local Earth Observation engine.",
+  "description": "Baseline permissions for the SiteSurveyor windows. The shell wraps the web frontend, so the app needs the core window/event surface plus the desktop capabilities granted on purpose: native dialogs, scoped filesystem (tile cache + offline outbox in app dirs, exports to download/documents/home), OS notifications, the JSON store for the outbox, the updater, the log, and serial-port GNSS. The Sandbox window carries the same surface — it is the same frontend, driving the local Earth Observation engine.",
   "windows": [
     "main",
     "workbench"

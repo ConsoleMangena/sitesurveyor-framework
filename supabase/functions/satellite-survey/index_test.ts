@@ -218,6 +218,66 @@ Deno.test("a missing surface area leaves the column empty, not the survey", asyn
   assertEquals(calls.some((call) => call.path === "rpc/survey_surface_area_km2"), true);
 });
 
+Deno.test("weights/constraints/polygon default empty and validate shape", () => {
+  const base = validate(BODY);
+  assertEquals(base.input?.weights, {});
+  assertEquals(base.input?.constraints, {});
+  assertEquals(base.input?.aoiPolygon, null);
+
+  const ok = validate({
+    ...BODY,
+    weights: { water: { slope: 0.25, twi: 0.2 } },
+    constraints: { hazard: ["floodway"] },
+    aoiPolygon: [[29.7, -19.6], [30.0, -19.6], [30.0, -19.4]],
+  });
+  assertEquals(ok.problems, []);
+  assertEquals(ok.input?.weights, { water: { slope: 0.25, twi: 0.2 } });
+  assertEquals(ok.input?.constraints, { hazard: ["floodway"] });
+  assertEquals(ok.input?.aoiPolygon?.length, 3);
+
+  assertEquals(
+    validate({ ...BODY, weights: { water: { slope: 1.5 } } }).problems,
+    ["Weight water.slope must be a number between 0 and 1."],
+  );
+  assertEquals(
+    validate({ ...BODY, weights: { crypto: { slope: 0.5 } } }).problems,
+    ["Unknown weight category: crypto."],
+  );
+  assertEquals(
+    validate({ ...BODY, constraints: { hazard: ["nope"] } }).problems,
+    ["Unknown hazard constraint: nope."],
+  );
+  assertEquals(
+    validate({ ...BODY, aoiPolygon: [[29.7, -19.6], [30.0, -19.6]] }).problems,
+    ["The AOI polygon must be at least 3 [lon, lat] corners within lon/lat ranges."],
+  );
+});
+
+Deno.test("AOIs outside the DE Africa envelope are accepted for the STAC fallback", () => {
+  assertEquals(validate({ ...BODY, latitude: 51.5, longitude: -0.12 }).problems, []);
+  assertEquals(
+    validate({ ...BODY, latitude: 85 }).problems.some((p) => p.includes("outside the satellite coverage")),
+    true,
+  );
+});
+
+Deno.test("sandbox session defaults null, round-trips, and is size-capped", () => {
+  assertEquals(validate(BODY).input?.sandboxSession, null);
+  const session = { aoi: { lat: -19.5, lon: 29.85 }, sources: { dem: "dem_cop_30" } };
+  const ok = validate({ ...BODY, sandboxSession: session });
+  assertEquals(ok.problems, []);
+  assertEquals(ok.input?.sandboxSession, session);
+  assertEquals(
+    validate({ ...BODY, sandboxSession: [1, 2] }).problems,
+    ["The sandbox session must be an object."],
+  );
+  const big = { blob: "x".repeat(1_100_000) };
+  assertEquals(
+    validate({ ...BODY, sandboxSession: big }).problems,
+    ["The sandbox session is too large (over 1 MB)."],
+  );
+});
+
 Deno.test("geodetic overlay ids are validated inside dataSources.geodetic", () => {
   assertEquals(validate(BODY).problems, []);
   const ok = validate({ ...BODY, dataSources: { geodetic: "swot, grace-fo" } });

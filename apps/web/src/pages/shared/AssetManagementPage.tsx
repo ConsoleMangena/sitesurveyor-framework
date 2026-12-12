@@ -50,21 +50,13 @@ import {
   listMaintenanceEvents,
   type AssetUpdate,
 } from "../../lib/repositories/assets.ts";
-import {
-  getMarketplaceListingByAssetId,
-  createMarketplaceListing,
-  updateMarketplaceListing,
-  deleteMarketplaceListing,
-  listMarketplaceListings,
-  type MarketplaceListingRow,
-} from "../../lib/repositories/marketplace.ts";
-import { getMarketplaceWallet, getWorkspaceById } from "../../lib/repositories/workspaces.ts";
+import { getWorkspaceById } from "../../lib/repositories/workspaces.ts";
 import { listProjects, type ProjectWithOrg } from "../../lib/repositories/projects.ts";
 import { mapAssetRowToInstrument, type UiInstrument } from "../../lib/mappers.ts";
 import { AssetPhotosField } from "../../components/assets/AssetPhotosField.tsx";
 import { assetMediaUrl } from "../../lib/repositories/assetMedia.ts";
 
-type Instrument = UiInstrument & { listing?: MarketplaceListingRow | null };
+type Instrument = UiInstrument;
 
 interface AssetManagementPageProps {
   workspaceId: string;
@@ -195,7 +187,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [workspaceName, setWorkspaceName] = useState<string>("Our Company");
-  const [workspaceMarketplaceWallet, setWorkspaceMarketplaceWallet] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("register");
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -230,18 +221,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
     photos: [] as string[],
   });
 
-  const [listOnMarketplace, setListOnMarketplace] = useState(false);
-  const [marketplaceListingId, setMarketplaceListingId] = useState<string | null>(null);
-  const [listingForm, setListingForm] = useState({
-    listing_type: "sale",
-    price: "",
-    condition: "New",
-    location: "",
-    description: "",
-    seller: workspaceName,
-    seller_wallet_address: "",
-  });
-
   const [projects, setProjects] = useState<ProjectWithOrg[]>([]);
   const [showDeployModal, setShowDeployModal] = useState(false);
   const [deployTargetAssetId, setDeployTargetAssetId] = useState<string | null>(null);
@@ -251,13 +230,12 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
     try {
       setLoading(true);
       setError(null);
-      const [assets, calibrations, maintenance, workspace, projList, listings] = await Promise.all([
+      const [assets, calibrations, maintenance, workspace, projList] = await Promise.all([
         listAssets(workspaceId),
         listCalibrations(workspaceId),
         listMaintenanceEvents(workspaceId),
         getWorkspaceById(workspaceId).catch(() => null),
         listProjects(workspaceId).catch(() => []),
-        listMarketplaceListings(workspaceId).catch(() => []),
       ]);
 
       setProjects(projList);
@@ -277,11 +255,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
         maintByAsset.set(m.asset_id, arr);
       }
 
-      const listingByAsset = new Map<string, MarketplaceListingRow>();
-      for (const l of listings) {
-        if (l.asset_id) listingByAsset.set(l.asset_id, l);
-      }
-
       setInstruments(
         assets.map((a) => ({
           ...mapAssetRowToInstrument(
@@ -289,7 +262,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
             calByAsset.get(a.id) ?? [],
             maintByAsset.get(a.id) ?? [],
           ),
-          listing: listingByAsset.get(a.id) ?? null,
         })),
       );
     } catch (err) {
@@ -307,17 +279,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
     return () => clearTimeout(t);
   }, [successMessage]);
 
-  const fetchWorkspaceWallet = useCallback(async () => {
-    try {
-      const address = await getMarketplaceWallet(workspaceId);
-      setWorkspaceMarketplaceWallet(address);
-    } catch {
-      setWorkspaceMarketplaceWallet(null);
-    }
-  }, [workspaceId]);
-
-  useAsyncAction(fetchWorkspaceWallet, [fetchWorkspaceWallet]);
-
   const handleExportRegister = () => {
     if (instruments.length === 0) return;
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -325,14 +286,12 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
       "Name", "Kind", "Category", "Make", "Model", "Serial", "Status",
       "Book Value (USD)", "Purchase Cost (USD)", "Purchase Date",
       "Assigned Project", "Assigned To", "Last Calibration", "Next Calibration",
-      "Calibration Status", "Marketplace Listing",
     ];
     const rows = instruments.map((i) => [
       i.name, i.kind, i.type, i.make, i.model, i.serial, i.status,
       i.currentValue, i.purchaseCost, i.purchaseDate,
       i.assignedProject, i.assignedTo, i.lastCalibration, i.nextCalibration,
       i.nextCalibration ? calLabel(daysUntil(i.nextCalibration)) : "",
-      i.listing ? (i.listing.listing_type === "hire" ? "Hire" : "Sale") : "",
     ]);
     const csv = [header, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -417,41 +376,13 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
       photos: selectedAsset.photos,
     });
     setEditingAssetId(selectedAsset.dbId);
-
-    try {
-      const listing = await getMarketplaceListingByAssetId(selectedAsset.dbId);
-      if (listing) {
-        setListOnMarketplace(true);
-        setMarketplaceListingId(listing.id);
-        setListingForm({
-          listing_type: listing.listing_type || "sale",
-          price: listing.price.toString(),
-          condition: listing.condition,
-          location: listing.location,
-          description: listing.description || "",
-          seller: listing.seller || workspaceName,
-          seller_wallet_address: listing.seller_wallet_address || "",
-        });
-      } else {
-        setListOnMarketplace(false);
-        setMarketplaceListingId(null);
-        setListingForm({ listing_type: "sale", price: "", condition: "New", location: "", description: "", seller: workspaceName, seller_wallet_address: "" });
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load marketplace listing for this asset.");
-    }
-
     setSelectedAsset(null);
     setShowEditModal(true);
-  }, [selectedAsset, workspaceName]);
+  }, [selectedAsset]);
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editForm.name.trim() || !editingAssetId) return;
-    if (listOnMarketplace && !listingForm.price) {
-      setError("Please specify a price for the marketplace listing.");
-      return;
-    }
     setSaving(true);
     try {
       await updateAsset(editingAssetId, {
@@ -466,39 +397,10 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
         photos: editForm.photos,
       });
 
-      if (listOnMarketplace) {
-        const listingPayload = {
-          asset_id: editingAssetId,
-          listing_type: listingForm.listing_type,
-          name: editForm.name.trim(),
-          type: editForm.category || "Asset",
-          condition: listingForm.condition,
-          price: Number(listingForm.price),
-          currency: "USD",
-          seller: listingForm.seller.trim() || workspaceName,
-          seller_wallet_address: workspaceMarketplaceWallet ?? null,
-          location: listingForm.location || "HQ",
-          description: listingForm.description || "",
-          specs: editForm.model ? [editForm.model] : [],
-        };
-
-        if (marketplaceListingId) {
-          await updateMarketplaceListing(marketplaceListingId, listingPayload);
-        } else {
-          await createMarketplaceListing(workspaceId, listingPayload);
-        }
-      } else if (marketplaceListingId) {
-        await deleteMarketplaceListing(marketplaceListingId);
-      }
-
       setShowEditModal(false);
       setEditingAssetId(null);
       await fetchAssets();
-      setSuccessMessage(
-        listOnMarketplace
-          ? "Asset updated and marketplace listing saved."
-          : "Asset updated successfully.",
-      );
+      setSuccessMessage("Asset updated successfully.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update asset.");
     } finally {
@@ -823,7 +725,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
     return (
       <PageForm
         title="Edit Instrument"
-        description="Update asset details and marketplace settings."
+        description="Update asset details and photos."
         onBack={() => { setShowEditModal(false); setEditingAssetId(null); }}
         footer={
           <>
@@ -1049,163 +951,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                 onError={(msg) => setError(msg)}
               />
 
-              {/* ── Marketplace ──────────────────────────────── */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                      <LayoutGrid size={15} />
-                    </div>
-                    <div className="flex-1">
-                      <CardTitle className="text-base">
-                        Marketplace listing
-                      </CardTitle>
-                      <CardDescription>
-                        Optionally list this asset for sale or hire.
-                      </CardDescription>
-                    </div>
-                    <Switch
-                      id="marketplace"
-                      checked={listOnMarketplace}
-                      onCheckedChange={setListOnMarketplace}
-                    />
-                  </div>
-                </CardHeader>
-                {listOnMarketplace && (
-                  <CardContent>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label>Listing Type</Label>
-                        <Select
-                          value={listingForm.listing_type}
-                          onValueChange={(v) =>
-                            setListingForm((f) => ({
-                              ...f,
-                              listing_type: v,
-                            }))
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="hire">
-                              Available for Hire
-                            </SelectItem>
-                            <SelectItem value="sale">
-                              Available for Sale
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="listing-price">
-                          Price ($) <span className="text-destructive">*</span>
-                        </Label>
-                        <Input
-                          id="listing-price"
-                          type="number"
-                          value={listingForm.price}
-                          onChange={(e) =>
-                            setListingForm((f) => ({
-                              ...f,
-                              price: e.target.value,
-                            }))
-                          }
-                          placeholder="0.00"
-                          required
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label>Condition</Label>
-                        <Select
-                          value={listingForm.condition}
-                          onValueChange={(v) =>
-                            setListingForm((f) => ({
-                              ...f,
-                              condition: v,
-                            }))
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {["New", "Like New", "Good", "Fair"].map((c) => (
-                              <SelectItem key={c} value={c}>
-                                {c}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="listing-location">Location</Label>
-                        <Input
-                          id="listing-location"
-                          value={listingForm.location}
-                          onChange={(e) =>
-                            setListingForm((f) => ({
-                              ...f,
-                              location: e.target.value,
-                            }))
-                          }
-                          placeholder="e.g. Johannesburg, HQ"
-                        />
-                      </div>
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <Label htmlFor="listing-seller">
-                          Seller Name / Company
-                        </Label>
-                        <Input
-                          id="listing-seller"
-                          value={listingForm.seller}
-                          onChange={(e) =>
-                            setListingForm((f) => ({
-                              ...f,
-                              seller: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <Label>Receiving Wallet</Label>
-                        {workspaceMarketplaceWallet ? (
-                          <div className="rounded-lg border border-border/40 bg-muted/30 px-3 py-2">
-                            <p className="text-xs break-all font-mono text-muted-foreground">
-                              {workspaceMarketplaceWallet}
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2">
-                            <p className="text-xs text-warning">
-                              No marketplace wallet selected. Buyers will see
-                              "Seller has no wallet." Set one in Billing.
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <Label htmlFor="listing-description">
-                          Listing Description
-                        </Label>
-                        <Textarea
-                          id="listing-description"
-                          rows={3}
-                          value={listingForm.description}
-                          onChange={(e) =>
-                            setListingForm((f) => ({
-                              ...f,
-                              description: e.target.value,
-                            }))
-                          }
-                          placeholder="Describe the asset condition, included accessories, etc."
-                        />
-                      </div>
-                    </div>
-                  </CardContent>
-                )}
-              </Card>
             </div>
 
             {/* ── Summary ───────────────────────────────────── */}
@@ -1243,12 +988,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                       <dt className="text-muted-foreground">Serial</dt>
                       <dd className="truncate font-mono text-xs">
                         {editForm.serial_number || "—"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Listed</dt>
-                      <dd className="font-medium">
-                        {listOnMarketplace ? "Yes" : "No"}
                       </dd>
                     </div>
                   </dl>
@@ -1454,7 +1193,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                         </div>
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <Badge variant={statusVariant[inst.status] ?? "secondary"}>{inst.status}</Badge>
-                          {inst.listing && <Badge variant="purple">Listed</Badge>}
                           {deployed && <Badge variant="default">In Use</Badge>}
                         </div>
                       </div>
@@ -1682,14 +1420,6 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                       className="h-20 w-28 shrink-0 rounded-lg border object-cover"
                     />
                   ))}
-                </div>
-              )}
-
-              {selectedAsset.listing && (
-                <div className="rounded-lg border p-4 space-y-2 text-sm">
-                  <div className="flex justify-between"><span className="text-muted-foreground">Marketplace listing</span><span>{selectedAsset.listing.listing_type === "hire" ? "Available for Hire" : "Available for Sale"}</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Price</span><span>${selectedAsset.listing.price.toLocaleString()} {selectedAsset.listing.currency}{selectedAsset.listing.listing_type === "hire" ? " / day" : ""}</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Condition</span><span>{selectedAsset.listing.condition}</span></div>
                 </div>
               )}
 

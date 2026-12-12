@@ -31,7 +31,7 @@ export type DialogSize = "sm" | "md" | "lg" | "xl" | "2xl" | "full" | "screen"
 /**
  * `sheet` slides up from the bottom edge on phones and becomes a centred card
  * on wider screens. `card` stays a centred card everywhere — used by the
- * branded auth and marketplace popups that carry their own layout.
+ * branded auth popups that carry their own layout.
  */
 export type DialogVariant = "sheet" | "card"
 

@@ -85,7 +85,7 @@ export function AssetPhotosField({
           <div className="flex-1">
             <CardTitle className="text-base">Photos</CardTitle>
             <CardDescription>
-              Up to {MAX_ASSET_PHOTOS} photos; the first is the marketplace cover.
+              Up to {MAX_ASSET_PHOTOS} photos; the first is the cover photo.
             </CardDescription>
           </div>
           <span className="text-xs text-muted-foreground">

@@ -18,11 +18,7 @@ export const READ_TABLES = new Set([
   "time_entries",
   "expense_entries",
   "notifications",
-  "marketplace_listings",
   "professionals",
-  "market_firms",
-  "market_events",
-  "market_job_posts",
   "project_cad_drawings",
 ]);
 

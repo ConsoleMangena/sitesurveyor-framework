@@ -1,6 +1,6 @@
 /**
  * Platform-admin control layer: user moderation, workspace member management,
- * credit adjustments, money/marketplace/EO oversight, broadcast
+ * credit adjustments, money and EO oversight, broadcast
  * messages, platform settings and ops counters.
  *
  * Everything here relies on the admin RLS policies and SECURITY DEFINER RPCs
@@ -89,54 +89,6 @@ export interface InvoiceAdminRow {
   currency_code: string;
   total: number;
   paid_at: string | null;
-  created_at: string;
-}
-
-export interface MarketReviewAdminRow {
-  id: string;
-  kind: string;
-  item_id: string;
-  author_user_id: string;
-  rating: number;
-  body: string | null;
-  is_hidden: boolean;
-  created_at: string;
-}
-
-export interface ListingReviewAdminRow {
-  id: string;
-  order_id: string;
-  listing_id: string;
-  reviewer_workspace_id: string;
-  rating: number;
-  title: string;
-  body: string;
-  is_hidden: boolean;
-  created_at: string;
-}
-
-export interface OrderAdminRow {
-  id: string;
-  buyer_workspace_id: string;
-  listing_workspace_id: string;
-  listing_id: string;
-  amount: number;
-  currency: string;
-  platform_fee_amount: number;
-  provider: string;
-  payment_status: string;
-  created_at: string;
-}
-
-export interface InquiryAdminRow {
-  id: string;
-  kind: string;
-  item_id: string;
-  requester_user_id: string;
-  requester_name: string | null;
-  requester_email: string | null;
-  message: string | null;
-  status: string;
   created_at: string;
 }
 
@@ -325,76 +277,6 @@ export async function listInvoicesAdmin(limit = 200): Promise<InvoiceAdminRow[]>
     .limit(limit);
   if (error) throw error;
   return (data ?? []) as InvoiceAdminRow[];
-}
-
-// ── Marketplace moderation ─────────────────────────────────────────────────
-
-export async function listMarketReviewsAdmin(): Promise<MarketReviewAdminRow[]> {
-  const { data, error } = await adminDb
-    .from("market_reviews")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(300);
-  if (error) throw error;
-  return (data ?? []) as MarketReviewAdminRow[];
-}
-
-export async function listListingReviewsAdmin(): Promise<ListingReviewAdminRow[]> {
-  const { data, error } = await adminDb
-    .from("marketplace_listing_reviews")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(300);
-  if (error) throw error;
-  return (data ?? []) as ListingReviewAdminRow[];
-}
-
-export async function adminSetReviewHidden(
-  table: "market_reviews" | "marketplace_listing_reviews",
-  reviewId: string,
-  hidden: boolean,
-): Promise<void> {
-  const { error } = await adminDb
-    .from(table)
-    .update({ is_hidden: hidden })
-    .eq("id", reviewId);
-  if (error) throw error;
-}
-
-export async function listOrdersAdmin(): Promise<OrderAdminRow[]> {
-  const { data, error } = await adminDb
-    .from("marketplace_orders")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(300);
-  if (error) throw error;
-  return (data ?? []) as OrderAdminRow[];
-}
-
-export async function adminSetOrderStatus(orderId: string, status: string): Promise<void> {
-  const { error } = await adminDb.rpc("admin_set_order_payment_status", {
-    p_order_id: orderId,
-    p_status: status,
-  });
-  if (error) throw error;
-}
-
-export async function listInquiriesAdmin(): Promise<InquiryAdminRow[]> {
-  const { data, error } = await adminDb
-    .from("market_inquiries")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(300);
-  if (error) throw error;
-  return (data ?? []) as InquiryAdminRow[];
-}
-
-export async function adminSetInquiryStatus(inquiryId: string, status: string): Promise<void> {
-  const { error } = await adminDb.rpc("admin_set_inquiry_status", {
-    p_inquiry_id: inquiryId,
-    p_status: status,
-  });
-  if (error) throw error;
 }
 
 // ── EO surveys ─────────────────────────────────────────────────────────────

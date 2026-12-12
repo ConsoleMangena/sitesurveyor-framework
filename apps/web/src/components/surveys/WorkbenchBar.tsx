@@ -23,16 +23,14 @@ import {
   Sparkles,
   Table2,
   Globe,
-  GraduationCap,
   Link2,
 } from "lucide-react";
 
 
 import { Button } from "@/components/ui/button.tsx";
 import { ThemeToggle } from "@/components/theme/ThemeToggle.tsx";
-import { CATEGORY_LABELS, fromDossierCategory, toDossierCategory, type DossierCategory } from "@/lib/surveys/labels.ts";
+import { CATEGORY_LABELS, type DossierCategory } from "@/lib/surveys/labels.ts";
 import { whatsappShareUrl } from "@/lib/share/shareLinks.ts";
-import SurveyTypePicker from "./SurveyTypePicker.tsx";
 import type { MapViewInfo } from "./SurveyMap.tsx";
 
 export interface EnginePill {
@@ -66,9 +64,12 @@ interface WorkbenchBarProps {
   onClear: () => void;
   /** Hand the survey on screen to SiteSurveyor AI; absent when no run is open. */
   onAskAi?: () => void;
-  /** The process the next run will execute. Exactly one, as the platform requires. */
+  /**
+   * The survey's process, settled when the survey was created: exactly one, as
+   * the platform requires. The console names it on the run button instead of
+   * asking for it again.
+   */
   process: DossierCategory;
-  onProcess: (category: DossierCategory) => void;
   onOpenContents: (tab: ContentsTab) => void;
   onResetView: () => void;
   mapTool: MapTool;
@@ -130,7 +131,6 @@ export function WorkbenchBar({
   onClear,
   onAskAi,
   process,
-  onProcess,
   onOpenContents,
   onResetView,
   mapTool,
@@ -246,18 +246,6 @@ export function WorkbenchBar({
                 {onAskAi ? (
                   <RibbonButton onClick={onAskAi} icon={Sparkles} label="Ask AI" title="Discuss this survey with SiteSurveyor AI" />
                 ) : null}
-                <Button
-                  asChild
-                  variant="outline"
-                  size="sm"
-                  className="h-7 shrink-0 gap-1.5 text-[12.5px] sm:text-[11.5px] font-medium"
-                  title="Learn to use the Earth Observation engine in SiteSurveyor Academy"
-                >
-                  <a href="/academy">
-                    <GraduationCap className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>Learn this</span>
-                  </a>
-                </Button>
                 <RibbonButton onClick={onResetView} icon={RotateCcw} label="Fit AOI" title="Frame the study area again" />
                 <RibbonButton onClick={onReload} icon={RefreshCw} label="Reload" title="Ask the platform for the queue again" />
                 <RibbonButton onClick={onClear} icon={Eraser} label="Clear board" title="Take this survey off the canvas without deleting it" />
@@ -279,15 +267,6 @@ export function WorkbenchBar({
 
             {tab === "analyze" ? (
               <>
-                <div className="sw-ribbon__group" role="group" aria-label="EO process">
-                  <SurveyTypePicker
-                    value={fromDossierCategory(process)}
-                    onChange={(id) => onProcess(toDossierCategory(id))}
-                    triggerPrefix="Process:"
-                    triggerClassName="h-7 w-auto rounded-md px-2 text-[12.5px] sm:text-[11.5px]"
-                    align="start"
-                  />
-                </div>
                 <div className="sw-ribbon__group">
                   <RibbonButton
                     onClick={onRun}

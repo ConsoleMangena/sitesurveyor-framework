@@ -3,6 +3,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import WorkspaceSettingsPage from "./WorkspaceSettingsPage.tsx";
+import {
+  clearWorkspaceDeafricaToken,
+  getWorkspaceDeafricaToken,
+  setWorkspaceDeafricaToken,
+} from "../../lib/repositories/workspaceSettings.ts";
 
 vi.mock("../../lib/hooks/useDatabaseStats.ts", () => ({
   useDatabaseStats: () => ({ totalSizeGB: 0, tablesSizeGB: 0, loading: false, error: null }),
@@ -55,6 +60,9 @@ vi.mock("../../lib/repositories/workspaceSettings.ts", async (importOriginal) =>
     settings: { [key]: value },
   })),
   updateWorkspaceSettings: vi.fn(async (_workspaceId: string, patch: object) => patch),
+  getWorkspaceDeafricaToken: vi.fn(async () => null),
+  setWorkspaceDeafricaToken: vi.fn(async (_workspaceId: string, token: string) => token.trim()),
+  clearWorkspaceDeafricaToken: vi.fn(async () => undefined),
 }));
 
 vi.mock("../../lib/repositories/workspaces.ts", () => ({
@@ -108,5 +116,60 @@ describe("WorkspaceSettingsPage storage", () => {
 
     expect(onNavigate).toHaveBeenCalledWith("billing");
     expect(screen.queryByRole("button", { name: /^Buy 10 GB/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceSettingsPage DE Africa token", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getWorkspaceDeafricaToken).mockResolvedValue(null);
+    vi.mocked(setWorkspaceDeafricaToken).mockImplementation(async (_id, token) => token.trim());
+    vi.mocked(clearWorkspaceDeafricaToken).mockResolvedValue(undefined);
+  });
+
+  async function typeAndSave(token: string) {
+    renderSettings();
+    const input = await screen.findByLabelText("DE Africa token");
+    await userEvent.click(input);
+    await userEvent.paste(token);
+    await userEvent.click(await screen.findByRole("button", { name: "Save" }));
+  }
+
+  it("saves the token, proves it persisted, and says so", async () => {
+    // First read is the mount load, second is the read-back after saving.
+    vi.mocked(getWorkspaceDeafricaToken)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("token-abc-123");
+
+    await typeAndSave("token-abc-123");
+
+    expect(setWorkspaceDeafricaToken).toHaveBeenCalledWith("workspace-1", "token-abc-123");
+    expect(
+      await screen.findByText(
+        /Token saved — Earth Observation runs for this workspace will use it\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("surfaces a rejection instead of pretending the token saved", async () => {
+    vi.mocked(setWorkspaceDeafricaToken).mockRejectedValueOnce(
+      new Error("That token is longer than 512 characters — check you pasted the token alone, with no extra text."),
+    );
+
+    await typeAndSave("x".repeat(600));
+
+    expect(await screen.findByText(/longer than 512 characters/)).toBeInTheDocument();
+    expect(screen.queryByText(/Token saved/)).not.toBeInTheDocument();
+  });
+
+  it("does not claim success when the read-back disagrees", async () => {
+    vi.mocked(setWorkspaceDeafricaToken).mockResolvedValueOnce("token-abc-123");
+    // Round-trip stays null: written, but not readable back.
+    vi.mocked(getWorkspaceDeafricaToken).mockResolvedValue(null);
+
+    await typeAndSave("token-abc-123");
+
+    expect(await screen.findByText(/could not be read back/)).toBeInTheDocument();
+    expect(screen.queryByText(/Token saved/)).not.toBeInTheDocument();
   });
 });

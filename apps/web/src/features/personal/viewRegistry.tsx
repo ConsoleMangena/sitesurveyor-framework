@@ -24,7 +24,6 @@ const FileManagerPage = lazy(() => import("../../pages/shared/FileManagerPage"))
 const AdminActivityPage = lazy(() => import("../../pages/admin/AdminActivityPage"));
 const AdminAuditPage = lazy(() => import("../../pages/admin/AdminAuditPage"));
 const AdminBillingPage = lazy(() => import("../../pages/admin/AdminBillingPage"));
-const AdminMarketplacePage = lazy(() => import("../../pages/admin/AdminMarketplacePage"));
 const AdminOpsPage = lazy(() => import("../../pages/admin/AdminOpsPage"));
 const AdminOverviewPage = lazy(() => import("../../pages/admin/AdminOverviewPage"));
 const AdminPricingPage = lazy(() => import("../../pages/admin/AdminPricingPage"));
@@ -36,7 +35,6 @@ const AdminWorkspacesPage = lazy(() => import("../../pages/admin/AdminWorkspaces
 const ProjectHubPage = lazy(() => import("../../pages/shared/ProjectHubPage"));
 const TimeTrackingPage = lazy(() => import("../../pages/shared/TimeTrackingPage"));
 const AssetManagementPage = lazy(() => import("../../pages/shared/AssetManagementPage"));
-const MarketplacePage = lazy(() => import("../../pages/shared/MarketplacePage"));
 const AssistantPage = lazy(() => import("../../pages/shared/AssistantPage"));
 const TeamChatPage = lazy(() => import("../../pages/shared/TeamChatPage"));
 const SatelliteSurveyPage = lazy(
@@ -154,16 +152,6 @@ export function renderPersonalView(
         </Suspense>
       );
 
-    case "marketplace":
-      return (
-        <Suspense fallback={<PageLoader />}>
-          <MarketplacePage
-            workspaceId={user.workspaceId}
-            isPlatformAdmin={user.isPlatformAdmin}
-          />
-        </Suspense>
-      );
-
     case "assets":
       return (
         <Suspense fallback={<PageLoader />}>
@@ -222,13 +210,6 @@ export function renderPersonalView(
       return (
         <Suspense fallback={<PageLoader />}>
           <AdminBillingPage isPlatformAdmin={user.isPlatformAdmin} />
-        </Suspense>
-      );
-
-    case "admin_marketplace":
-      return (
-        <Suspense fallback={<PageLoader />}>
-          <AdminMarketplacePage isPlatformAdmin={user.isPlatformAdmin} />
         </Suspense>
       );
 

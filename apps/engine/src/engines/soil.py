@@ -96,10 +96,11 @@ def run_soil_survey(
     half_deg: float = 0.12,
     client: str | None = None,
     address: str | None = None,
+    polygon=None,
 ) -> dict:
     """Execute complete Category 3: SOIL & LAND capability survey."""
     if target_lat is not None and target_lon is not None:
-        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address)
+        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address, polygon=polygon)
 
     # Ensure required raw rasters exist for active AOI, from the selected coverages
     from src.fetch_data import ensure_raw
@@ -186,7 +187,29 @@ def run_soil_survey(
     else:
         bare_soil_proxy = np.clip(bsi_layer + 1.0, 0.0, None)
 
-    erosion_raw = slope * robust_norm(rain) * bare_soil_proxy
+    # SoilGrids (when fetched): the first measured soil properties this engine
+    # has ever seen. Clay + organic carbon drive a RUSLE-style erodibility
+    # proxy (more clay / more SOC -> better aggregation -> lower K); it scales
+    # the erosion term only, it does not invent a new weighted layer.
+    soilgrids = {}
+    for _key, _fname in (("ph", "soilgrids_ph.tif"), ("clay", "soilgrids_clay.tif"),
+                         ("sand", "soilgrids_sand.tif"), ("soc", "soilgrids_soc.tif")):
+        _path = cfg.RAW / _fname
+        if _path.exists():
+            try:
+                soilgrids[_key] = warp(_path, 1)
+            except Exception as _exc:
+                print(f"  [warn] SoilGrids {_fname} unreadable: {_exc}")
+    erodibility_note = None
+    if "clay" in soilgrids:
+        _clay = np.clip(soilgrids["clay"], 0.0, 100.0)
+        _soc = np.clip(soilgrids.get("soc", 0.0), 0.0, 60.0)
+        _k = np.clip(1.18 - 0.006 * _clay - 0.002 * _soc, 0.55, 1.30)
+        erosion_raw = slope * robust_norm(rain) * bare_soil_proxy * _k
+        erodibility_note = "SoilGrids clay/SOC erodibility proxy applied (RUSLE K-style)"
+        print(f"  [SoilGrids] Integrated clay/SOC erodibility ({erodibility_note})")
+    else:
+        erosion_raw = slope * robust_norm(rain) * bare_soil_proxy
     erosion_risk_norm = robust_norm(erosion_raw)         # 0=low erosion, 1=high erosion
     erosion_cap  = 1.0 - erosion_risk_norm               # invert: 1=low erosion = good
 
@@ -226,7 +249,18 @@ def run_soil_survey(
     # ------------------------------------------------------------------
     # 5. Weighted index (AHP)
     # ------------------------------------------------------------------
-    print("[5/6] Computing Soil Capability Index (AHP weighted sum)...")
+    print("[5/6] Computing Soil Capability Index (weighted overlay)...")
+    _constraint_masks = {
+        "open_water": water_mask,
+        "wetland": np.isin(lc, (90, 95)),
+        "builtup": builtup_mask,
+    }
+    _active_constraints = list((getattr(cfg, "ACTIVE_CONSTRAINTS", {}) or {}).get("soil", ()))
+    _exclude = None
+    for _name in _active_constraints:
+        _m = _constraint_masks.get(_name)
+        if _m is not None:
+            _exclude = _m.copy() if _exclude is None else (_exclude | _m)
     sci = weighted_overlay(
         {
             "erosion_risk": erosion_cap,
@@ -240,7 +274,12 @@ def run_soil_survey(
         scale=100.0,
         min_coverage=0.6,
         require_finite=slope,
+        exclude_mask=_exclude,
+        sensitivity=True,
     )
+    from src.utils.classification import last_sensitivity as _last_sensitivity
+
+    _sensitivity = _last_sensitivity()
 
     sci[np.isfinite(sci) & (water_mask | builtup_mask)] = 0.0
 
@@ -282,6 +321,12 @@ def run_soil_survey(
         cand["erosion_resistance_pct"] = safe_round(erosion_cap[r, c] * 100.0, 1)
         cand["moisture_pct"] = safe_round(moisture_norm[r, c] * 100.0, 1)
         cand["vegetation_pct"] = safe_round(veg_norm[r, c] * 100.0, 1)
+        if "ph" in soilgrids:
+            cand["soil_ph"] = safe_round(soilgrids["ph"][r, c] / 10.0, 1)
+        if "clay" in soilgrids:
+            cand["soil_clay_pct"] = safe_round(soilgrids["clay"][r, c], 1)
+        if "soc" in soilgrids:
+            cand["soil_soc_gkg"] = safe_round(soilgrids["soc"][r, c], 1)
         cand["landcover"] = cfg.LANDCOVER_NAMES.get(lc_code)
     print(f"  Candidate areas found   : {len(candidates)}")
     if candidates:
@@ -355,6 +400,18 @@ def run_soil_survey(
         "local_150m_mean_score": safe_round(local_mean, 1),
         "local_150m_class": class_names.get(local_class, "?"),
         "candidate_areas": candidates,
+        "method": "weighted_linear_combination",
+        "score_basis": "relative_to_aoi_percentile",
+        "sensitivity": _sensitivity,
+        "constraints_applied": _active_constraints,
+        "aoi_polygon": [list(p) for p in cfg.POLYGON] if getattr(cfg, "POLYGON", None) else None,
+        "soilgrids": {
+            "integrated": sorted(soilgrids.keys()),
+            "erodibility": erodibility_note,
+            "target_ph": safe_round(soilgrids["ph"][cfg.TARGET_ROW, cfg.TARGET_COL] / 10.0, 1) if "ph" in soilgrids else None,
+            "target_clay_pct": safe_round(soilgrids["clay"][cfg.TARGET_ROW, cfg.TARGET_COL], 1) if "clay" in soilgrids else None,
+            "target_soc_gkg": safe_round(soilgrids["soc"][cfg.TARGET_ROW, cfg.TARGET_COL], 1) if "soc" in soilgrids else None,
+        },
         "weights_used": cfg.SOIL_WEIGHTS,
         "jenks_breaks": [round(float(b), 2) for b in breaks],
         "deafrica_sandbox": {
@@ -377,6 +434,8 @@ def run_soil_survey(
         inputs.append("fc_ls_2023.tif")
     if crop_prob is not None:
         inputs.append("crop_mask.tif")
+    for _key in soilgrids:
+        inputs.append(f"soilgrids_{_key}.tif")
     summary["provenance"] = capture_provenance("soil", inputs)
     with open(cfg.OUT / "soil_summary.json", "w") as fh:
         json.dump(summary, fh, indent=2, allow_nan=False)

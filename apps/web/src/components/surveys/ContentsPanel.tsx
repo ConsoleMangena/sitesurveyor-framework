@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { ConfirmDialog } from "@/components/templates/ConfirmDialog.tsx";
-import { BlockTitle } from "./BlockTitle.tsx";
+import { WorkbenchSection } from "./WorkbenchSection.tsx";
 import ChangeDetectionPanel from "./ChangeDetectionPanel.tsx";
 
 import type { SurveyProvenance, SurveyRun } from "../../lib/repositories/satelliteSurveys.ts";
@@ -109,6 +109,16 @@ export default function ContentsPanel({
   const selectedRun = runs.find((run) => run.id === selectedId) ?? null;
   const geodeticOverlays = requestedOverlays(selectedRun?.dataSources);
 
+  /** What the map is set to draw, so the folded layer block can still say it. */
+  const layerStates = [
+    layers.aoi,
+    layers.candidates,
+    ...(hasRaster ? [layers.raster !== false] : []),
+  ];
+  const layersOn = layerStates.filter(Boolean).length;
+  const basemapLabel = BASEMAPS.find((base) => base.id === basemap)?.label ?? basemap;
+  const drapeOn = hasRaster && layers.raster !== false;
+
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [deleteJobId, setDeleteJobId] = useState<string | null>(null);
@@ -161,8 +171,12 @@ export default function ContentsPanel({
       <div className="sw-panel__body flex-1">
         {tab === "layers" ? (
           <>
-        <section className="sw-block px-3.5 py-3">
-          <BlockTitle>Layers</BlockTitle>
+        <WorkbenchSection
+          title="Layers"
+          count={layerStates.length}
+          summary={`${layersOn} on`}
+          padding="px-3.5 py-3"
+        >
           <ul className="mt-1 list-none p-0">
             <li>
               <label className="sw-layer">
@@ -230,10 +244,9 @@ export default function ContentsPanel({
               </li>
             ) : null}
           </ul>
-        </section>
+        </WorkbenchSection>
 
-        <section className="sw-block px-3.5 py-3">
-          <BlockTitle>Basemap</BlockTitle>
+        <WorkbenchSection title="Basemap" summary={basemapLabel} padding="px-3.5 py-3">
           <ul className="mt-1 list-none p-0">
             {BASEMAPS.map((base) => (
               <li key={base.id}>
@@ -250,10 +263,14 @@ export default function ContentsPanel({
               </li>
             ))}
           </ul>
-        </section>
+        </WorkbenchSection>
 
-        <section className="sw-block px-3.5 py-3">
-          <BlockTitle>Legend</BlockTitle>
+        <WorkbenchSection
+          title="Legend"
+          count={legendCategories.length}
+          summary={`${legendCategories.length} symbol${legendCategories.length === 1 ? "" : "s"}${drapeOn ? " · drape" : ""}`}
+          padding="px-3.5 py-3"
+        >
           <ul className="mt-1 list-none p-0">
             {legendCategories.map((category) => (
               <li key={category}>
@@ -298,10 +315,13 @@ export default function ContentsPanel({
               </div>
             </div>
           ) : null}
-        </section>
+        </WorkbenchSection>
 
-        <section className="sw-block px-3.5 py-3">
-          <BlockTitle>Survey snapshot</BlockTitle>
+        <WorkbenchSection
+          title="Survey snapshot"
+          summary={snapshot.target}
+          padding="px-3.5 py-3"
+        >
           <dl className="sw-kv mt-1.5 grid gap-1.5">
             <SnapshotRow label="Target" value={snapshot.target} />
             <SnapshotRow label="CRS" value={snapshot.crs} />
@@ -309,7 +329,7 @@ export default function ContentsPanel({
             <SnapshotRow label="Source" value={snapshot.source} />
             <SnapshotRow label="Basis" value={snapshot.basis} />
           </dl>
-        </section>
+        </WorkbenchSection>
           </>
         ) : null}
 
@@ -317,12 +337,13 @@ export default function ContentsPanel({
         {tab === "compare" ? <ChangeDetectionPanel runs={runs} /> : null}
 
         {tab === "surveys" ? (
-        <section className="sw-block px-3.5 py-3">
-          <div className="flex items-center justify-between">
-            <BlockTitle count={jobs ? jobs.length : runs.length}>
-              {jobs ? "Surveys in this project" : "Surveys here"}
-            </BlockTitle>
-            {onOpenJobSetup ? (
+        <WorkbenchSection
+          title={jobs ? "Surveys in this project" : "Surveys here"}
+          count={jobs ? jobs.length : runs.length}
+          summary={currentJob ? currentJob.title : `${runs.length} run${runs.length === 1 ? "" : "s"}`}
+          padding="px-3.5 py-3"
+          actions={
+            onOpenJobSetup ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -334,9 +355,9 @@ export default function ContentsPanel({
                 <LogOut className="size-3 shrink-0" />
                 <span>Back to project</span>
               </Button>
-            ) : null}
-          </div>
-
+            ) : null
+          }
+        >
           {jobs ? (
             jobs.length === 0 ? (
               <p className="mt-1.5 text-[12.5px] sm:text-[11.5px] leading-snug text-muted-foreground">
@@ -482,7 +503,7 @@ export default function ContentsPanel({
             </ul>
             </>
           )}
-        </section>
+        </WorkbenchSection>
         ) : null}
       </div>
 
@@ -521,13 +542,16 @@ function DataBrowser({
 
   if (rows.length === 0) {
     return (
-      <section className="sw-block px-3.5 py-3">
-        <BlockTitle>EO coverages</BlockTitle>
+      <WorkbenchSection
+        title="EO coverages"
+        summary="nothing recorded yet"
+        padding="px-3.5 py-3"
+      >
         <p className="mt-1.5 text-[12.5px] sm:text-[11.5px] leading-snug text-muted-foreground">
           No survey has recorded its inputs yet. Run one and every coverage it read appears
           here, named by the worker rather than by the form.
         </p>
-      </section>
+      </WorkbenchSection>
     );
   }
 
@@ -536,8 +560,12 @@ function DataBrowser({
       <CoverageGroup title="Chosen for this run" rows={rows.filter((row) => row.chosen)} />
       <CoverageGroup title="Pinned by the engine" rows={rows.filter((row) => !row.chosen)} />
       {overlays.length > 0 ? (
-        <section className="sw-block px-3.5 py-3">
-          <BlockTitle count={overlays.length}>Geodetic overlays requested</BlockTitle>
+        <WorkbenchSection
+          title="Geodetic overlays requested"
+          count={overlays.length}
+          summary={overlays.map((overlay) => overlay.label).join(", ")}
+          padding="px-3.5 py-3"
+        >
           <ul className="mt-1.5 list-none space-y-1.5 p-0">
             {overlays.map((overlay) => (
               <li key={overlay.id} className="border-b border-border/50 pb-1.5 last:border-0 last:pb-0">
@@ -557,7 +585,7 @@ function DataBrowser({
             Free public geodetic data. Cross-check agreement appears in the
             survey report when the engine publishes readings for these sources.
           </p>
-        </section>
+        </WorkbenchSection>
       ) : null}
     </>
   );
@@ -566,8 +594,12 @@ function DataBrowser({
 function CoverageGroup({ title, rows }: { title: string; rows: CoverageRow[] }) {
   if (rows.length === 0) return null;
   return (
-    <section className="sw-block px-3.5 py-3">
-      <BlockTitle count={rows.length}>{title}</BlockTitle>
+    <WorkbenchSection
+      title={title}
+      count={rows.length}
+      summary={rows.map((row) => row.name).join(", ")}
+      padding="px-3.5 py-3"
+    >
       <ul className="mt-1.5 list-none space-y-1.5 p-0">
         {rows.map((row) => (
           <li key={row.key} className="border-b border-border/50 pb-1.5 last:border-0 last:pb-0">
@@ -590,7 +622,7 @@ function CoverageGroup({ title, rows }: { title: string; rows: CoverageRow[] }) 
           </li>
         ))}
       </ul>
-    </section>
+    </WorkbenchSection>
   );
 }
 

@@ -75,7 +75,6 @@ import {
   CATEGORY_ZONE_LABELS,
   GRAVITY_EXPORTS,
   SHARED_EXPORTS,
-  fromDossierCategory,
   outsideCoverage,
   parseCoordinate,
   getJobCategory,
@@ -1134,8 +1133,9 @@ function SurveyWorkbench({
         onReload={() => void refresh()}
         onClear={clearBoard}
         onAskAi={selected && onNavigate ? handleAskAi : undefined}
+        // The survey's type was settled when the survey was created, so the bar
+        // names it on the run button and never asks for it again.
         process={toDossierCategory(values.categories[0] ?? "water")}
-        onProcess={(category) => patch({ categories: [fromDossierCategory(category)] })}
         onOpenContents={openContents}
         onResetView={() => setFitToken((token) => token + 1)}
         mapTool={mapTool}

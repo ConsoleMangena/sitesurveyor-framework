@@ -1,46 +1,156 @@
 /**
- * The EO workbench page: a QGIS-style window over the local Python engine.
+ * The Sandbox page: a QGIS-style window over the local Python engine.
  *
- * Loaded at `/workbench` by the desktop shell's workbench window (see
+ * Loaded at `/workbench` by the desktop shell's sandbox window (see
  * `apps/desktop/src-tauri/src/engine.rs`). The shell spawns the engine sidecar;
  * this page connects to it and lays out the layer tree, map canvas, run panel
  * and the log/sites/artifacts tabs.
  */
 
-import { Crosshair, Loader2, RefreshCw, Satellite, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Crosshair, FilePlus2, FolderOpen, Loader2, PanelLeft, PanelRight, PenTool, RefreshCw, Ruler, Satellite, Save, SquareDashed, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { invokeShell, isTauri, loadWindow } from "@/lib/desktop/tauri";
+import { isTauri, loadWindow } from "@/lib/desktop/tauri";
+import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import ConsoleTab from "./ConsoleTab";
 import LayerTree from "./LayerTree";
 import LogConsole from "./LogConsole";
 import RunPanel from "./RunPanel";
+import SandboxStatusBar from "./SandboxStatusBar";
+import EngineSetupPanel from "./EngineSetupPanel";
+import SidebarSplitter from "./SidebarSplitter";
 import SitesTable from "./SitesTable";
 import FilesPanel from "./FilesPanel";
 import WorkbenchMap from "./WorkbenchMap";
+import { ringAreaKm2, type LatLon } from "./measure";
+import {
+  clampSidebarWidth,
+  readSidebarWidth,
+  saveSidebarWidth,
+  type SidebarSide,
+} from "./sandboxSidebar";
 import { useWorkbenchStore } from "./workbench-store";
 
 type BottomTab = "log" | "sites" | "files" | "console";
 
-function Offline() {
+/** A hairline between tool clusters — grouping without drawing boxes. */
+function Divider() {
+  return <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />;
+}
+
+
+/**
+ * One canvas tool. The pressed state is the armed one, and the name shows on
+ * wide windows only: the icon carries the identity, the label is a reminder.
+ */
+function ToolButton({
+  icon: Icon,
+  label,
+  title,
+  active,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  title: string;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={title}
+      className={cn(
+        "flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px]",
+        active ? "border-primary/40 bg-primary/10 text-primary" : "hover:bg-accent",
+      )}
+    >
+      <Icon className="h-3 w-3" aria-hidden="true" />
+      <span className="hidden xl:inline">{label}</span>
+    </button>
+  );
+}
+
+function HostedEngineForm() {
+  const connectHosted = useWorkbenchStore((s) => s.connectHosted);
+  const connection = useWorkbenchStore((s) => s.connection);
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+
+  return (
+    <form
+      className="space-y-1.5 text-left"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void connectHosted(url, token);
+      }}
+    >
+      <input
+        aria-label="Hosted engine URL"
+        type="url"
+        placeholder="https://eo-engine.example.com"
+        value={url}
+        onChange={(event) => setUrl(event.target.value)}
+        className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
+      />
+      <input
+        aria-label="Engine token"
+        type="password"
+        placeholder="Engine token (if the instance requires one)"
+        value={token}
+        onChange={(event) => setToken(event.target.value)}
+        className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
+      />
+      <button
+        type="submit"
+        disabled={!url.trim() || connection === "connecting"}
+        className="flex w-full items-center justify-center gap-1.5 rounded bg-primary px-2 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+      >
+        {connection === "connecting" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Satellite className="h-3.5 w-3.5" />}
+        Connect to hosted engine
+      </button>
+    </form>
+  );
+}
+
+/**
+ * The engine is not reachable. On the desktop shell that is a setup question
+ * ("which Python?"), so the shell's interpreter report takes the screen; in a
+ * browser there is no Python to find and the hosted engine is the only road.
+ */
+function Offline() {
+  const connect = useWorkbenchStore((s) => s.connect);
+
+  if (isTauri()) {
+    return (
+      <EngineSetupPanel onReady={() => void connect()}>
+        <HostedEngineForm />
+      </EngineSetupPanel>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center">
       <Satellite className="h-10 w-10 text-muted-foreground" />
       <div className="max-w-md space-y-2">
         <h2 className="text-lg font-semibold">The engine is not reachable</h2>
         <p className="text-sm text-muted-foreground">
-          The workbench drives the Earth Observation engine that lives in{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">apps/engine</code> on
-          this machine. It needs the desktop shell (Tauri) to spawn it, and the
-          engine's <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">.venv</code>{" "}
-          built with <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">requirements.txt</code>{" "}
-          and <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">requirements-workbench.txt</code>.
+          The sandbox drives the Earth Observation engine that lives in{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">apps/engine</code> on the
+          machine it runs on. It needs the desktop shell (Tauri) to find and start that Python.
         </p>
-        {!isTauri() && (
-          <p className="text-sm text-muted-foreground">
-            You are in a browser: the local engine only ships with the desktop app.
-          </p>
-        )}
+        <p className="text-sm text-muted-foreground">
+          Or connect to a hosted engine instance (the same app, deployed with{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">ENGINE_API_TOKEN</code> set):
+        </p>
+        <HostedEngineForm />
+        <p className="text-xs text-muted-foreground">
+          The full Python console runs only against a local engine; a hosted instance serves layers,
+          surveys and the time-series tool.
+        </p>
       </div>
     </div>
   );
@@ -51,9 +161,92 @@ export default function WorkbenchPage() {
   const connect = useWorkbenchStore((s) => s.connect);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const health = useWorkbenchStore((s) => s.health);
+  const job = useWorkbenchStore((s) => s.job);
+  const applyTarget = useWorkbenchStore((s) => s.applyTarget);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const exportSession = useWorkbenchStore((s) => s.exportSession);
+  const importSession = useWorkbenchStore((s) => s.importSession);
+  const resetSandbox = useWorkbenchStore((s) => s.resetSandbox);
+  const sessionSource = useWorkbenchStore((s) => s.runSources);
+  const sessionComposite = useWorkbenchStore((s) => s.runComposite);
+  const sessionStyles = useWorkbenchStore((s) => s.styles);
+  const sessionVectors = useWorkbenchStore((s) => s.vectors);
+  const sessionPolygon = useWorkbenchStore((s) => s.aoiPolygon);
+  const layers = useWorkbenchStore((s) => s.layers);
+  const styleFor = useWorkbenchStore((s) => s.styleFor);
+
+  // The status bar's two counts, and the drawn AOI's geodesic area -- the
+  // store keeps polygons as [lon, lat], the geometry helpers take [lat, lon].
+  const layerCount = layers.length;
+  const visibleLayerCount = layers.filter((layer) => styleFor(layer.id).visible).length;
+  const aoiAreaKm2 =
+    sessionPolygon && sessionPolygon.length >= 3
+      ? ringAreaKm2(sessionPolygon.map(([lon, lat]) => [lat, lon] as LatLon))
+      : null;
 
   const [identifyMode, setIdentifyMode] = useState(true);
+  // Collapsible side panels (drawers on small screens), remembered.
+  const [leftOpen, setLeftOpen] = useState(() => {
+    try {
+      return localStorage.getItem("wb:left-open") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [rightOpen, setRightOpen] = useState(() => {
+    try {
+      return localStorage.getItem("wb:right-open") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [armReset, setArmReset] = useState(false);
+  const armTimer = useRef<number | null>(null);
+  const [drawMode, setDrawMode] = useState(false);
+  /** Which measure tool is armed; the readout itself lives in the status bar. */
+  const [measureMode, setMeasureMode] = useState<"distance" | "area" | null>(null);
+  const [measure, setMeasure] = useState<{ distanceKm: number | null; areaKm2: number | null }>({
+    distanceKm: null,
+    areaKm2: null,
+  });
+  const [cursor, setCursor] = useState<LatLon | null>(null);
+
+  // Panel widths are the operator's: dragged to fit the map, remembered here.
+  const [leftWidth, setLeftWidth] = useState(() => readSidebarWidth("left"));
+  const [rightWidth, setRightWidth] = useState(() => readSidebarWidth("right"));
+  const resizeSidebar = (side: SidebarSide, width: number) => {
+    const next = clampSidebarWidth(side, width);
+    if (side === "left") setLeftWidth(next);
+    else setRightWidth(next);
+    saveSidebarWidth(side, next);
+  };
+  const [zoom, setZoom] = useState(12);
   const [tab, setTab] = useState<BottomTab>("log");
+
+  // Callbacks handed to the map must be stable: the map re-subscribes on
+  // identity change, and a fresh function every render would thrash that.
+  const handleMeasure = useCallback(
+    (readout: { distanceKm: number | null; areaKm2: number | null }) => setMeasure(readout),
+    [],
+  );
+  const handleCursor = useCallback((next: LatLon | null) => setCursor(next), []);
+  const handleZoom = useCallback((next: number) => setZoom(next), []);
+
+  /** Below md the panels are drawers over the canvas; this puts them away. */
+  const closeDrawers = useCallback(() => {
+    setLeftOpen(false);
+    setRightOpen(false);
+    try {
+      localStorage.setItem("wb:left-open", "0");
+      localStorage.setItem("wb:right-open", "0");
+    } catch { /* convenience only */ }
+  }, []);
+
+  const armMeasure = (mode: "distance" | "area") => {
+    setDrawMode(false);
+    setMeasure({ distanceKm: null, areaKm2: null });
+    setMeasureMode((current) => (current === mode ? null : mode));
+  };
 
   // The bottom panel is the console's home; it must be able to grow into a
   // real editor. Height is the operator's, remembered across sessions.
@@ -97,9 +290,167 @@ export default function WorkbenchPage() {
       return next;
     });
 
+  // The console is a programming surface, not a log line: opening it raises
+  // the bottom panel to over half the window so code is actually readable.
+  const openConsole = () => {
+    setTab("console");
+    const target = Math.round(window.innerHeight * 0.55);
+    if (bottomHeight < target) {
+      setBottomHeight(target);
+      try {
+        localStorage.setItem("wb:bottom-height", String(target));
+      } catch { /* convenience only */ }
+    }
+  };
+
+  // Ctrl/Cmd+` toggles the console from anywhere in the workbench.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "`") {
+        const target = event.target as HTMLElement | null;
+        if (target && (target.tagName === "INPUT" || target.tagName === "SELECT")) return;
+        event.preventDefault();
+        if (tab === "console" && bottomHeight > 48) toggleBottomPanel();
+        else openConsole();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, bottomHeight]);
+
   useEffect(() => {
     void connect();
   }, [connect]);
+
+  // Escape returns the canvas to panning: the GIS reflex for leaving a tool.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setDrawMode(false);
+      setMeasureMode(null);
+      if (window.matchMedia("(max-width: 767px)").matches) closeDrawers();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [closeDrawers]);
+
+  // Place handoff from the guided EO form: the browser passes lat/lon as
+  // query params on the new-window URL; the desktop shell (whose window
+  // navigates by path only) passes them via a one-shot localStorage key
+  // written just before `workbench_open`. Applied once, the first time the
+  // engine is ready -- the sandbox still starts afresh, just at your place.
+  const handoffApplied = useRef(false);
+  useEffect(() => {
+    if (connection !== "ready" || handoffApplied.current) return;
+    handoffApplied.current = true;
+    const params = new URLSearchParams(window.location.search);
+    let lat = Number(params.get("lat"));
+    let lon = Number(params.get("lon"));
+    let halfDeg = Number(params.get("halfDeg"));
+    let client = params.get("client") ?? "";
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      try {
+        const raw = localStorage.getItem("wb:handoff-aoi");
+        if (raw) {
+          localStorage.removeItem("wb:handoff-aoi");
+          const parsed = JSON.parse(raw) as { lat?: unknown; lon?: unknown; halfDeg?: unknown; client?: unknown };
+          lat = Number(parsed.lat);
+          lon = Number(parsed.lon);
+          halfDeg = Number(parsed.halfDeg);
+          client = typeof parsed.client === "string" ? parsed.client : "";
+        }
+      } catch { /* no handoff -- start at the engine's current AOI */ }
+    }
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      void applyTarget({
+        lat,
+        lon,
+        half_deg: Number.isFinite(halfDeg) && halfDeg > 0 ? halfDeg : 0.12,
+        client,
+        address: "",
+      }).catch((error) => {
+        appendLog(`!! place handoff failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      return;
+    }
+    // No handoff: restore the auto-saved session from last time, if any.
+    try {
+      const raw = localStorage.getItem("wb:sandbox-session-auto");
+      if (raw) {
+        void importSession(JSON.parse(raw)).catch((error) => {
+          appendLog(`!! session restore failed: ${error instanceof Error ? error.message : String(error)}`);
+        });
+      }
+    } catch { /* no saved session -- start at the engine's current AOI */ }
+  }, [connection, applyTarget, appendLog, importSession]);
+
+  // Auto-save the session (debounced) so a reload/reopen lands where you left off.
+  useEffect(() => {
+    if (connection !== "ready") return;
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem("wb:sandbox-session-auto", JSON.stringify(exportSession()));
+      } catch { /* storage full/unavailable -- sessions are a convenience */ }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [connection, exportSession, sessionSource, sessionComposite, sessionStyles, sessionVectors, sessionPolygon, health?.aoi]);
+
+  const toggleLeft = () =>
+    setLeftOpen((value) => {
+      try {
+        localStorage.setItem("wb:left-open", value ? "0" : "1");
+      } catch { /* convenience only */ }
+      return !value;
+    });
+  const toggleRight = () =>
+    setRightOpen((value) => {
+      try {
+        localStorage.setItem("wb:right-open", value ? "0" : "1");
+      } catch { /* convenience only */ }
+      return !value;
+    });
+
+  const saveSessionFile = async () => {
+    const blob = new Blob([JSON.stringify(exportSession(), null, 2)], { type: "application/json" });
+    try {
+      if (canSaveNatively()) {
+        await saveBlobNatively(blob, "sandbox-session.json");
+      } else {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "sandbox-session.json";
+        anchor.click();
+        URL.revokeObjectURL(url);
+      }
+      appendLog("sandbox session saved (sandbox-session.json)");
+    } catch (error) {
+      appendLog(`!! session save failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const loadSessionFile = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text()) as unknown;
+      await importSession(data);
+    } catch (error) {
+      appendLog(`!! session load failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const onNewSandbox = () => {
+    if (!armReset) {
+      setArmReset(true);
+      if (armTimer.current) window.clearTimeout(armTimer.current);
+      armTimer.current = window.setTimeout(() => setArmReset(false), 4000);
+      return;
+    }
+    setArmReset(false);
+    if (armTimer.current) window.clearTimeout(armTimer.current);
+    void resetSandbox();
+  };
 
   const closeWindow = async () => {
     if (!isTauri()) return;
@@ -109,46 +460,175 @@ export default function WorkbenchPage() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Satellite className="h-4 w-4 text-primary" />
-        <h1 className="text-sm font-semibold">Earth Observation Workbench</h1>
-        <span className="text-xs text-muted-foreground">
-          {health
-            ? `${health.aoi.slug} · UTM ${health.aoi.utm_zone} · ${health.aoi.cell_m.toFixed(0)} m · Python ${health.python}`
-            : connection === "connecting"
-              ? "connecting to engine…"
-              : "engine offline"}
-        </span>
-        <div className="ms-auto flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
-          >
-            <RefreshCw className="h-3 w-3" /> Refresh
-          </button>
-          <button
-            type="button"
-            onClick={() => setIdentifyMode((value) => !value)}
-            className={cn(
-              "flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px]",
-              identifyMode ? "bg-primary/10 border-primary/40 text-primary" : "hover:bg-accent",
-            )}
-            aria-pressed={identifyMode}
-          >
-            <Crosshair className="h-3 w-3" /> Identify
-          </button>
-          {isTauri() && (
-            <button
-              type="button"
-              onClick={() => void closeWindow()}
-              aria-label="Close workbench"
-              className="rounded p-1.5 hover:bg-accent"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+        <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+        <h1 className="text-sm font-semibold">Sandbox</h1>
+        <span className="truncate text-xs text-muted-foreground">
+          {health
+            ? `${health.aoi.slug} · UTM ${health.aoi.utm_zone} · ${health.aoi.cell_m.toFixed(0)} m · Python ${health.python}`
+            : connection === "connecting"
+              ? "connecting to engine…"
+              : "engine offline"}
+        </span>
+
+        <div className="ms-auto flex shrink-0 items-center gap-1.5">
+          {/* Canvas tools: each one changes what a click on the map does, so
+              they sit together and only one may be armed at a time. */}
+          <div role="group" aria-label="Canvas tools" className="flex items-center gap-1">
+            <ToolButton
+              icon={Crosshair}
+              label="Identify"
+              title="Click the map to read the layers' values at that pixel"
+              active={identifyMode}
+              onClick={() => {
+                const next = !identifyMode;
+                setIdentifyMode(next);
+                if (next) {
+                  setDrawMode(false);
+                  setMeasureMode(null);
+                }
+              }}
+            />
+            <ToolButton
+              icon={PenTool}
+              label="Draw AOI"
+              title="Draw a polygon AOI on the map"
+              active={drawMode}
+              onClick={() => {
+                setDrawMode((value) => !value);
+                setMeasureMode(null);
+              }}
+            />
+            <ToolButton
+              icon={Ruler}
+              label="Line"
+              title="Measure distance: click points along a line"
+              active={measureMode === "distance"}
+              onClick={() => armMeasure("distance")}
+            />
+            <ToolButton
+              icon={SquareDashed}
+              label="Area"
+              title="Measure area: click an outline, double-click to close it"
+              active={measureMode === "area"}
+              onClick={() => armMeasure("area")}
+            />
+          </div>
+
+          <Divider />
+
+          {/* Session: the document this sandbox is working on. */}
+          <div role="group" aria-label="Session" className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onNewSandbox}
+              title={armReset ? "Click again to confirm: clears place, layers and outputs" : "New Sandbox — start afresh (clears place, layers and outputs)"}
+              className={cn(
+                "flex items-center gap-1 rounded border px-2 py-1 text-[11px]",
+                armReset
+                  ? "border-red-500/60 bg-red-500/10 font-semibold text-red-600 dark:text-red-400"
+                  : "border-border hover:bg-accent",
+              )}
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">{armReset ? "Confirm reset" : "New"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveSessionFile()}
+              title="Save session (.sandbox.json)"
+              aria-label="Save session"
+              className="rounded border border-border p-1.5 hover:bg-accent"
+            >
+              <Save className="h-3.5 w-3.5" />
+            </button>
+            <label
+              title="Load a saved session (.sandbox.json)"
+              aria-label="Load session"
+              className="cursor-pointer rounded border border-border p-1.5 hover:bg-accent"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(event) => void loadSessionFile(event.target.files?.[0] ?? null)}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              title="Reload the engine's layers, sites and artifacts"
+              className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span className="hidden xl:inline">Refresh</span>
+            </button>
+          </div>
+
+          <Divider />
+
+          {/* Views: which panes are on screen. */}
+          <div role="group" aria-label="Panels" className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleLeft}
+              aria-pressed={leftOpen}
+              aria-label={leftOpen ? "Hide layer panel" : "Show layer panel"}
+              title={leftOpen ? "Hide layer panel" : "Show layer panel"}
+              className={cn(
+                "rounded border border-border p-1.5 hover:bg-accent",
+                !leftOpen && "text-muted-foreground",
+              )}
+            >
+              <PanelLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={openConsole}
+              className={cn(
+                "flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] font-medium",
+                tab === "console" && bottomHeight > 48
+                  ? "bg-primary/10 border-primary/40 text-primary"
+                  : "hover:bg-accent",
+              )}
+              title="Python console (Ctrl+`)"
+              aria-label="Python console"
+            >
+              <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-4 w-4" />
+              {job?.kind === "exec" && job.status === "running" ? (
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-label="console running" />
+              ) : tab !== "console" && job?.kind === "exec" && job.status === "error" ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label="console error" />
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={toggleRight}
+              aria-pressed={rightOpen}
+              aria-label={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
+              title={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
+              className={cn(
+                "rounded border border-border p-1.5 hover:bg-accent",
+                !rightOpen && "text-muted-foreground",
+              )}
+            >
+              <PanelRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {isTauri() && (
+            <button
+              type="button"
+              onClick={() => void closeWindow()}
+              aria-label="Close sandbox"
+              title="Close the Sandbox window"
+              className="rounded p-1.5 hover:bg-accent"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </header>
 
       {connection === "connecting" && (
@@ -162,14 +642,39 @@ export default function WorkbenchPage() {
       {connection === "offline" && <Offline />}
 
       {connection === "ready" && (
-        <div className="flex min-h-0 flex-1">
-          <aside className="w-60 shrink-0 border-e border-border">
-            <LayerTree />
-          </aside>
+        <div className="relative flex min-h-0 flex-1">
+          {(leftOpen || rightOpen) ? (
+            <div
+              aria-hidden="true"
+              onClick={closeDrawers}
+              className="fixed inset-0 z-30 bg-black/40 md:hidden"
+            />
+          ) : null}
+          {leftOpen ? (
+            <>
+              <aside
+                style={{ width: leftWidth }}
+                className="shrink-0 overflow-hidden border-e border-border bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:shadow-2xl"
+              >
+                <LayerTree />
+              </aside>
+              <SidebarSplitter side="left" width={leftWidth} onResize={(width) => resizeSidebar("left", width)} />
+            </>
+          ) : null}
 
-          <main className="flex min-w-0 flex-1 flex-col">
+          <main className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
             <div className="min-h-0 flex-1">
-              <WorkbenchMap identifyMode={identifyMode} />
+              <WorkbenchMap
+                identifyMode={identifyMode}
+                drawMode={drawMode}
+                measureMode={measureMode}
+                onDrawDone={() => setDrawMode(false)}
+                onMeasure={handleMeasure}
+                onCursor={handleCursor}
+                onZoom={handleZoom}
+                onOpenConsole={openConsole}
+                onOpenRunPanel={() => setRightOpen(true)}
+              />
             </div>
             <div
               className="relative flex shrink-0 flex-col border-t border-border"
@@ -196,15 +701,23 @@ export default function WorkbenchPage() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setTab(value)}
+                    onClick={() => (value === "console" ? openConsole() : setTab(value))}
                     className={cn(
-                      "rounded px-2.5 py-1 text-[11px]",
+                      "flex items-center gap-1 rounded px-2.5 py-1 text-[11px]",
                       tab === value
                         ? "bg-accent font-semibold"
                         : "text-muted-foreground hover:bg-accent/50",
                     )}
                   >
+                    {value === "console" ? (
+                      <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-3.5 w-3.5" />
+                    ) : null}
                     {label}
+                    {value === "console" && job?.kind === "exec" && job.status === "running" ? (
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-label="console running" />
+                    ) : value === "console" && tab !== "console" && job?.kind === "exec" && job.status === "error" ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label="console error" />
+                    ) : null}
                   </button>
                 ))}
                 <button
@@ -225,11 +738,31 @@ export default function WorkbenchPage() {
             </div>
           </main>
 
-          <aside className="w-80 shrink-0 border-s border-border">
-            <RunPanel />
-          </aside>
+          {rightOpen ? (
+            <>
+              <SidebarSplitter side="right" width={rightWidth} onResize={(width) => resizeSidebar("right", width)} />
+              <aside
+                style={{ width: rightWidth }}
+                className="shrink-0 overflow-hidden border-s border-border bg-background max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-40 max-md:shadow-2xl"
+              >
+                <RunPanel />
+              </aside>
+            </>
+          ) : null}
         </div>
       )}
+      <SandboxStatusBar
+        cursor={cursor}
+        zoom={zoom}
+        aoi={health?.aoi ?? null}
+        visibleLayers={visibleLayerCount}
+        totalLayers={layerCount}
+        measure={measureMode ? { mode: measureMode, ...measure } : null}
+        aoiAreaKm2={aoiAreaKm2}
+        job={job}
+        python={health?.python ?? null}
+        connected={connection === "ready"}
+      />
     </div>
   );
 }

@@ -23,11 +23,9 @@ import {
 import type { JobWithProject } from "../../../lib/repositories/jobs.ts";
 import {
   AOI_CHOICES,
-  SURVEY_CATEGORY_OPTIONS,
   coverageNoteFor,
   parseCoordinate,
 } from "../../../lib/surveys/labels.ts";
-import SurveyTypePicker from "../../../components/surveys/SurveyTypePicker.tsx";
 import {
   DATA_SOURCES,
   DEFAULT_COMPOSITE,
@@ -104,7 +102,6 @@ export default function TargetForm({
     onChange({ dataSources: { ...chosen, [id]: value } });
   }
 
-  const activeCategory = values.categories[0] ?? "water";
 
   return (
     <form
@@ -160,31 +157,12 @@ export default function TargetForm({
         </div>
       </section>
 
-      {/* ── STEP 2: Survey Type / Domain ────────────────────────────────── */}
-      <section className="rounded-lg border border-border/70 bg-card/60 p-3 shadow-xs">
-        <div className="flex items-center gap-2 mb-2">
-          <span className="flex size-5 items-center justify-center rounded-full bg-primary/15 text-[11px] sm:text-[10px] font-bold text-primary">
-            2
-          </span>
-          <legend className={labelClass}>Survey Type</legend>
-        </div>
-
-        <SurveyTypePicker
-          value={activeCategory}
-          onChange={(id) => onChange({ categories: [id] })}
-          triggerClassName="h-9 w-full text-[12.5px] sm:text-[12px]"
-        />
-        <p className="mt-1.5 text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
-          {SURVEY_CATEGORY_OPTIONS.find((option) => option.id === activeCategory)?.blurb}
-        </p>
-      </section>
-
-      {/* ── STEP 3: Earth Observation Data Inputs ───────────────────────── */}
+      {/* ── STEP 2: Earth Observation Data Inputs ───────────────────────── */}
       <section className="rounded-lg border border-border/70 bg-card/60 p-3 shadow-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="flex size-5 items-center justify-center rounded-full bg-primary/15 text-[11px] sm:text-[10px] font-bold text-primary">
-              3
+              2
             </span>
             <Label className={labelClass}>Earth Observation Data</Label>
           </div>
@@ -308,11 +286,11 @@ export default function TargetForm({
         ) : null}
       </section>
 
-      {/* ── STEP 4: Site Coordinates & Extent ───────────────────────────── */}
+      {/* ── STEP 3: Site Coordinates & Extent ───────────────────────────── */}
       <section className="rounded-lg border border-border/70 bg-card/60 p-3 shadow-xs space-y-3">
         <div className="flex items-center gap-2">
           <span className="flex size-5 items-center justify-center rounded-full bg-primary/15 text-[11px] sm:text-[10px] font-bold text-primary">
-            4
+            3
           </span>
           <Label className={labelClass}>Site Coordinates & Extent</Label>
         </div>
