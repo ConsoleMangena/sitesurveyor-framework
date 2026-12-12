@@ -35,6 +35,42 @@ interface ShellEngineStatus {
   port: number;
 }
 
+/** One entry of FastAPI's 422 `detail` list. */
+interface ValidationDetail {
+  loc?: unknown[];
+  msg?: string;
+}
+
+/**
+ * A sentence for whatever the engine put in `detail`.
+ *
+ * FastAPI answers a rejected body with `{"detail": [{"loc": [...], "msg":
+ * "..."}]}` — a list of objects, which interpolating straight into a message
+ * printed as "[object Object]". The field path and the message are what the
+ * operator needs, so both are kept and the rest is dropped.
+ */
+export function describeEngineError(detail: unknown): string {
+  if (typeof detail === "string") return detail.trim();
+  if (!Array.isArray(detail)) return "";
+
+  const parts = detail
+    .map((item) => {
+      if (typeof item === "string") return item;
+      if (!item || typeof item !== "object") return "";
+      const { loc, msg } = item as ValidationDetail;
+      const field = Array.isArray(loc)
+        ? loc
+            .filter((part) => typeof part !== "string" || !["body", "query", "path"].includes(part))
+            .join(".")
+        : "";
+      const message = typeof msg === "string" ? msg.replace(/^Input /, "") : "is invalid";
+      return field ? `${field}: ${message}` : message;
+    })
+    .filter(Boolean);
+
+  return parts.join("; ");
+}
+
 export interface EngineConnection {
   port?: number;
   baseUrl?: string;
@@ -128,9 +164,22 @@ export class EngineApi {
     return fetch(url, { ...init, headers });
   }
 
+  /** Read the engine's own reason out of a failed response, if it gave one. */
+  private async failure(path: string, response: Response): Promise<Error> {
+    let detail = "";
+    try {
+      const payload = (await response.json()) as { detail?: unknown };
+      detail = describeEngineError(payload?.detail);
+    } catch {
+      // A body that is not JSON says nothing more than the status does.
+    }
+    const reason = detail || response.statusText;
+    return new Error(`${path} → HTTP ${response.status}${reason ? ` — ${reason}` : ""}`);
+  }
+
   private async get<T>(path: string): Promise<T> {
     const response = await this._fetch(`${this.baseUrl}${path}`);
-    if (!response.ok) throw new Error(`${path} → HTTP ${response.status}`);
+    if (!response.ok) throw await this.failure(path, response);
     return (await response.json()) as T;
   }
 
@@ -140,16 +189,7 @@ export class EngineApi {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
     });
-    if (!response.ok) {
-      let detail = "";
-      try {
-        const payload = (await response.json()) as { detail?: string };
-        detail = payload.detail ? ` — ${payload.detail}` : "";
-      } catch {
-        detail = ` ${response.statusText}`;
-      }
-      throw new Error(`${path} → HTTP ${response.status}${detail}`);
-    }
+    if (!response.ok) throw await this.failure(path, response);
     return (await response.json()) as T;
   }
 
@@ -243,16 +283,7 @@ export class EngineApi {
       method: "POST",
       body: form,
     });
-    if (!response.ok) {
-      let detail = "";
-      try {
-        const payload = (await response.json()) as { detail?: string };
-        detail = payload.detail ? ` — ${payload.detail}` : "";
-      } catch {
-        detail = ` ${response.statusText}`;
-      }
-      throw new Error(`/layers/upload → HTTP ${response.status}${detail}`);
-    }
+    if (!response.ok) throw await this.failure("/layers/upload", response);
     return response.json();
   }
 

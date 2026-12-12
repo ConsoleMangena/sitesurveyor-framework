@@ -8,6 +8,16 @@ import type { UploadedVector } from "./types";
 
 type LngLat = [number, number];
 
+/** The AOI half-size the engine accepts (`TargetPayload.half_deg`). */
+export const MIN_HALF_DEG = 0.02;
+export const MAX_HALF_DEG = 0.5;
+
+/** Keep a half-size derived from a ring or a bbox inside the engine's range. */
+export function clampHalfDeg(halfDeg: number): number {
+  if (!Number.isFinite(halfDeg)) return MIN_HALF_DEG;
+  return Math.min(MAX_HALF_DEG, Math.max(MIN_HALF_DEG, halfDeg));
+}
+
 function featureCollection(features: unknown[]): UploadedVector["data"] {
   return { type: "FeatureCollection", features };
 }
@@ -124,5 +134,5 @@ export function ringAoi(ring: LngLat[]): { lat: number; lon: number; halfDeg: nu
   const lon = (Math.min(...lons) + Math.max(...lons)) / 2;
   const lat = (Math.min(...lats) + Math.max(...lats)) / 2;
   const halfDeg = Math.max(Math.max(...lons) - Math.min(...lons), Math.max(...lats) - Math.min(...lats)) / 2;
-  return { lat, lon, halfDeg: Math.max(halfDeg, 0.02) };
+  return { lat, lon, halfDeg: clampHalfDeg(halfDeg) };
 }

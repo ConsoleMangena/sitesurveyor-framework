@@ -12,6 +12,7 @@
 
 import { create } from "zustand";
 import { EngineApi, connectEngine, HOSTED_ENGINE_TOKEN_KEY, HOSTED_ENGINE_URL_KEY } from "./engineApi";
+import { targetProblem } from "./aoiTarget";
 import type {
   EngineHealth,
   FileArtifact,
@@ -349,6 +350,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   applyTarget: async (payload) => {
     const api = get().api;
     if (!api) return;
+    // The engine answers an out-of-range AOI with HTTP 422 and a list of
+    // details; say what is wrong in the panel instead of posting it.
+    const problem = targetProblem(payload);
+    if (problem) throw new Error(problem);
     await api.setTarget(payload);
     await get().refresh();
     get().appendLog(

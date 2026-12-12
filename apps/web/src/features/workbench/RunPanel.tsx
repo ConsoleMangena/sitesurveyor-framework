@@ -21,6 +21,11 @@ import { aoiFromShapefile } from "@/lib/surveys/shapefile";
 import { useWorkbenchStore } from "./workbench-store";
 import { polygonRingFromGeoJson, ringAoi } from "./vectors";
 
+/** An emptied number input is missing, not zero. */
+function fieldNumber(value: string): number {
+  return value.trim() === "" ? Number.NaN : Number(value);
+}
+
 function AoiForm() {
   const health = useWorkbenchStore((s) => s.health);
   const applyTarget = useWorkbenchStore((s) => s.applyTarget);
@@ -106,7 +111,7 @@ function AoiForm() {
             type="number"
             step="0.0001"
             value={lat}
-            onChange={(event) => setLat(Number(event.target.value))}
+            onChange={(event) => setLat(fieldNumber(event.target.value))}
             className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
           />
         </label>
@@ -116,7 +121,7 @@ function AoiForm() {
             type="number"
             step="0.0001"
             value={lon}
-            onChange={(event) => setLon(Number(event.target.value))}
+            onChange={(event) => setLon(fieldNumber(event.target.value))}
             className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
           />
         </label>
@@ -131,7 +136,7 @@ function AoiForm() {
           min="0.02"
           max="0.5"
           value={halfDeg}
-          onChange={(event) => setHalfDeg(Number(event.target.value))}
+          onChange={(event) => setHalfDeg(fieldNumber(event.target.value))}
           className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
         />
       </label>

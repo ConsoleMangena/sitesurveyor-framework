@@ -31,6 +31,7 @@ import {
   type SidebarSide,
 } from "./sandboxSidebar";
 import { useWorkbenchStore } from "./workbench-store";
+import { clampHalfDeg } from "./vectors";
 
 type BottomTab = "log" | "sites" | "files" | "console";
 
@@ -366,7 +367,9 @@ export default function WorkbenchPage() {
       void applyTarget({
         lat,
         lon,
-        half_deg: Number.isFinite(halfDeg) && halfDeg > 0 ? halfDeg : 0.12,
+        // A handoff carries the place the operator came from; keep its box
+        // inside the range the engine accepts instead of failing the jump.
+        half_deg: Number.isFinite(halfDeg) ? clampHalfDeg(halfDeg) : 0.12,
         client,
         address: "",
       }).catch((error) => {
