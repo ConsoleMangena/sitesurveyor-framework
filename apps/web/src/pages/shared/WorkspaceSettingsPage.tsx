@@ -55,9 +55,7 @@ import { useDatabaseStats } from "../../lib/hooks/useDatabaseStats.ts";
 import {
   getWorkspaceSettings,
   readPreference,
-  readSettingsValue,
   setWorkspacePreference,
-  setWorkspaceSettingsValue,
   updateWorkspaceSettings,
   type WorkspacePreferenceKey,
   type WorkspaceSettingsRow,
@@ -278,23 +276,6 @@ export default function WorkspaceSettingsPage({
     }
   };
 
-  /** Saves one value inside the settings jsonb blob (budget cap, webhook URL, …). */
-  const changeSettingsValue = async (key: string, value: unknown) => {
-    if (!canManage || fieldSaving) return;
-    setFieldSaving(true);
-    setSettingsError(null);
-    try {
-      const next = await setWorkspaceSettingsValue(workspaceId, key, value);
-      setSettingsRow(next);
-    } catch (saveError) {
-      setSettingsError(
-        saveError instanceof Error ? saveError.message : "Unable to save workspace preferences.",
-      );
-    } finally {
-      setFieldSaving(false);
-    }
-  };
-
   const storageUsedGB = usedMb / 1024;
   const storageLimitGB = limitMb / 1024;
   const isNearLimit = percent >= 80;
@@ -470,30 +451,6 @@ export default function WorkspaceSettingsPage({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="ws-webhook-url">Survey status webhook URL</Label>
-              <Input
-                id="ws-webhook-url"
-                key={`wh-${settingsLoaded}-${String(readSettingsValue(settingsRow, "webhook_url") ?? "")}`}
-                type="url"
-                placeholder="https://example.com/hooks/survey"
-                defaultValue={String(readSettingsValue(settingsRow, "webhook_url") ?? "")}
-                disabled={!settingsLoaded || !canManage || fieldSaving}
-                onBlur={(event) => {
-                  const raw = event.target.value.trim();
-                  if (String(readSettingsValue(settingsRow, "webhook_url") ?? "") === raw) return;
-                  if (raw !== "" && !/^https:\/\/.+/.test(raw)) {
-                    setSettingsError("The webhook URL must be an https:// URL, or empty to disable it.");
-                    return;
-                  }
-                  void changeSettingsValue("webhook_url", raw === "" ? null : raw);
-                }}
-              />
-              <p className="text-xs text-muted-foreground">
-                POSTed a JSON event whenever a survey run changes status (queued, running,
-                succeeded, failed…).
-              </p>
             </div>
             {!canManage && settingsLoaded && (
               <p className="text-xs text-muted-foreground sm:col-span-2">
