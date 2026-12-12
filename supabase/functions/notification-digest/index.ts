@@ -11,14 +11,17 @@
  *      workspace's email_notifications preference.
  *   2. Groups them per user; workspaces that opted out of email contribute
  *      nothing, and users left with zero items get no email.
- *   3. Sends one digest per user through Resend when RESEND_API_KEY and
- *      DIGEST_FROM_EMAIL are set; otherwise it reports what it would have sent
- *      (useful for cron logs and manual testing).
+ *   3. Sends one digest per user through the configured mailer (_shared/
+ *      mailer.ts: Resend when RESEND_API_KEY is set, SendGrid when
+ *      SENDGRID_API_KEY is). From is MAIL_FROM_EMAIL, falling back to
+ *      DIGEST_FROM_EMAIL. With no provider configured it reports what it
+ *      would have sent (useful for cron logs and manual testing).
  *
  * Scheduled daily at 07:00 UTC by migration 20261212000000 (pg_cron).
  */
 
 import { corsHeaders, json, adminClient, getCaller } from "../_shared/supabase.ts";
+import { mailerConfigured, sendEmail } from "../_shared/mailer.ts";
 import {
   buildDigestEmail,
   groupUnreadByUser,
@@ -36,25 +39,6 @@ function isServiceRole(req: Request): boolean {
 async function isPlatformAdmin(admin: ReturnType<typeof adminClient>, userId: string): Promise<boolean> {
   const { data } = await admin.from("profiles").select("account_type").eq("user_id", userId).maybeSingle();
   return data?.account_type === "platform_admin";
-}
-
-async function sendViaResend(to: string, subject: string, html: string, text: string): Promise<void> {
-  const apiKey = Deno.env.get("RESEND_API_KEY");
-  const from = Deno.env.get("DIGEST_FROM_EMAIL");
-  if (!apiKey || !from) {
-    throw new Error("RESEND_API_KEY / DIGEST_FROM_EMAIL not configured");
-  }
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ from, to, subject, html, text }),
-  });
-  if (!res.ok) {
-    throw new Error(`Resend returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  }
 }
 
 Deno.serve(async (req) => {
@@ -120,7 +104,7 @@ Deno.serve(async (req) => {
         .map((u) => [u.id, { email: u.email as string, name: (u.user_metadata?.name as string | null) ?? null }]),
     );
 
-    const resendConfigured = Boolean(Deno.env.get("RESEND_API_KEY") && Deno.env.get("DIGEST_FROM_EMAIL"));
+    const canSend = mailerConfigured();
     let sent = 0;
     const skipped: string[] = [];
     const failures: string[] = [];
@@ -132,9 +116,9 @@ Deno.serve(async (req) => {
         continue;
       }
       const digest = buildDigestEmail({ userId, email: info.email, name: info.name }, items as DigestNotification[], appUrl);
-      if (!resendConfigured) continue; // dry run: nothing to send through
+      if (!canSend) continue; // dry run: nothing to send through
       try {
-        await sendViaResend(info.email, digest.subject, digest.html, digest.text);
+        await sendEmail({ to: info.email, subject: digest.subject, html: digest.html, text: digest.text });
         sent += 1;
       } catch (cause) {
         failures.push(`${info.email}: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -145,7 +129,7 @@ Deno.serve(async (req) => {
       ok: true,
       users: byUser.size,
       sent,
-      dryRun: !resendConfigured,
+      dryRun: !canSend,
       skippedNoEmail: skipped.length,
       failures,
     });
