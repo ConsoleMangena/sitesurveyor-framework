@@ -645,7 +645,7 @@ export default function WorkbenchPage() {
       {connection === "offline" && <Offline />}
 
       {connection === "ready" && (
-        <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 w-full min-w-0 flex-1 overflow-hidden">
           {(leftOpen || rightOpen) ? (
             <div
               aria-hidden="true"
@@ -665,8 +665,8 @@ export default function WorkbenchPage() {
             </>
           ) : null}
 
-          <main className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
-            <div className="min-h-0 flex-1">
+          <main className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
+            <div className="min-h-0 min-w-0 flex-1">
               <WorkbenchMap
                 identifyMode={identifyMode}
                 drawMode={drawMode}
@@ -680,7 +680,7 @@ export default function WorkbenchPage() {
               />
             </div>
             <div
-              className="relative flex shrink-0 flex-col border-t border-border"
+              className="relative flex min-w-0 shrink-0 flex-col border-t border-border"
               style={{ height: bottomHeight }}
             >
               <div
@@ -692,7 +692,7 @@ export default function WorkbenchPage() {
               >
                 <div className="mx-auto h-1 w-16 rounded-full bg-transparent transition-colors group-hover:bg-border" />
               </div>
-              <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-2">
+              <div className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2">
                 {(
                   [
                     ["log", "Log"],

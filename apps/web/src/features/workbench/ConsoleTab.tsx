@@ -588,22 +588,22 @@ export default function ConsoleTab() {
       ) : null}
     <div
       className={cn(
-        "flex flex-col overflow-hidden",
+        "flex min-w-0 flex-col overflow-hidden",
         focused
           ? "fixed inset-3 z-50 rounded-lg border border-border bg-background shadow-2xl"
           : "h-full",
       )}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1">
+      <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1">
         <h2 className="flex items-center" aria-label="Python console" title="Python console">
           <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-5 w-5" />
           <span className="sr-only">Python console</span>
         </h2>
-        <span className="hidden text-[10px] text-muted-foreground md:inline">
+        <span className="hidden min-w-0 truncate text-[10px] text-muted-foreground md:inline">
           engine env · <code className="font-mono">import src.config as cfg</code> · Ctrl+Enter run · Ctrl+F find · Ctrl+S save
         </span>
 
-        <div className="ms-auto flex items-center gap-1.5">
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           <span className="flex items-center gap-0.5" aria-label="Editor font size">
             <button
               type="button"
@@ -930,7 +930,7 @@ export default function ConsoleTab() {
                 {elapsed(job, nowTick) ? ` · ${elapsed(job, nowTick)}` : ""}
               </span>
             )}
-            <div className="ms-auto flex items-center gap-1">
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
               {!stickBottom && output.length ? (
                 <button
                   type="button"
