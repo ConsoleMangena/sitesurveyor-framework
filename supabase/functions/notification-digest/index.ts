@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const appUrl = (Deno.env.get("APP_URL") ?? "https://sqkvhbzgbifvysfhxvrd.supabase.co").replace(/\/$/, "");
+    const appUrl = (Deno.env.get("APP_URL") ?? "https://sitesurveyor.tech").replace(/\/$/, "");
 
     // Unread notifications with workspace name + email preference.
     const { data: rows, error } = await admin

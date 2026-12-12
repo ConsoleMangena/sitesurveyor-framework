@@ -223,7 +223,7 @@ stops a push from silently blanking the hosted provider). Never push `[auth.sms.
 code on the hosted project defeats the second factor. For an email-only deployment, generate a temporary CLI workdir
 containing `supabase/config.toml` with only the `[auth.email.template.*]` and
 `[auth.email.notification.*]` blocks plus `supabase/templates/`, then run
-`supabase config push --workdir <temporary-workdir> --project-ref sqkvhbzgbifvysfhxvrd`.
+`supabase config push --workdir <temporary-workdir> --project-ref synjfveewyoyuwytaasr`.
 This is safer than using a full-project push when unrelated hosted settings have drifted. Security
 notifications are already enabled in production; the committed blocks retain those existing events
 without adding new ones.
