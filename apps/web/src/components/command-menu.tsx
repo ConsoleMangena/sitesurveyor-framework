@@ -11,7 +11,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { getNavIcon } from "@/components/workspace/navIcons";
+import { NavIcon } from "@/components/workspace/navIcons";
 import { useSearch } from "@/context/search-provider";
 import { useThemeMode } from "@/hooks/use-theme";
 
@@ -48,7 +48,7 @@ export function CommandMenu() {
                   }
                 >
                   <div className="flex size-4 items-center justify-center">
-                    {getNavIcon(item.icon)}
+                    <NavIcon icon={item.icon} />
                   </div>
                   <span>{item.label}</span>
                   {item.view === activeView ? (
