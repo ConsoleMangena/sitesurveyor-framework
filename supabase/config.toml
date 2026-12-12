@@ -330,9 +330,6 @@ subject = "A verification method was removed from your SiteSurveyor account"
 content_path = "./supabase/templates/mfa_factor_unenrolled_notification.html"
 
 [auth.sms]
-# Twilio carries one-time codes and nothing else. No account is created from a
-# phone number and nobody signs in with one: a code proves that a phone belongs
-# to an account that already exists (auth.updateUser -> phone_change).
 # Allow/disallow new user signups via SMS to your project.
 enable_signup = false
 # If enabled, users need to confirm their phone number before signing in.
@@ -342,16 +339,9 @@ template = "Your code is {{ `{{ .Code }}` }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.
 max_frequency = "5s"
 
-# Fixed codes for local development ONLY. Enrol one of these numbers in the
-# security screen and the code below verifies the factor without any SMS being
-# sent, so the whole MFA flow is testable with zero Twilio credit. The two key
-# spellings both appear because GoTrue matches the number as the client sends
-# it; the app submits E.164 (with +). NEVER push this block to the hosted
-# project — a fixed code in production defeats the second factor. The scoped
-# push pattern in AUTHENTICATION.md (email blocks only) keeps it local.
-[auth.sms.test_otp]
-"+14155552671" = "123456"
-"14155552671" = "123456"
+# Use pre-defined map of phone number to OTP for testing.
+# [auth.sms.test_otp]
+# 4152127777 = "123456"
 
 # Configure logged in session timeouts.
 # [auth.sessions]
@@ -372,13 +362,9 @@ max_frequency = "5s"
 
 # Configure one of the supported SMS providers: `twilio`, `twilio_verify`, `messagebird`, `textlocal`, `vonage`.
 [auth.sms.twilio]
-# On, because a verification code has to travel somehow. Values come from the
-# environment so no credential is ever committed.
-enabled = true
-account_sid = "env(SUPABASE_AUTH_SMS_TWILIO_ACCOUNT_SID)"
-# Preferred over a from-number: the Messaging Service carries the per-country
-# sender pool and the delivery callbacks. Leave it empty to use one number.
-message_service_sid = "env(SUPABASE_AUTH_SMS_TWILIO_MESSAGE_SERVICE_SID)"
+enabled = false
+account_sid = ""
+message_service_sid = ""
 # DO NOT commit your Twilio auth token to git. Use environment variable substitution instead:
 auth_token = "env(SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN)"
 
@@ -393,16 +379,12 @@ enroll_enabled = false
 verify_enabled = false
 
 # Configure MFA via Phone Messaging
-# This is what Twilio is for on SiteSurveyor: a code sent to a phone at sign-in
-# as the second factor. Both flags are on because the pair is the point — a
-# factor you can enrol but never verify locks people out, and one you can verify
-# but never enrol is decoration.
 [auth.mfa.phone]
-enroll_enabled = true
-verify_enabled = true
+enroll_enabled = false
+verify_enabled = false
 otp_length = 6
-template = "Your SiteSurveyor code is {{ `{{ .Code }}` }}"
-max_frequency = "30s"
+template = "Your code is {{ `{{ .Code }}` }}"
+max_frequency = "5s"
 
 # Configure MFA via WebAuthn
 # [auth.mfa.web_authn]

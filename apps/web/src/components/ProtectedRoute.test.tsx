@@ -1,15 +1,9 @@
-import { describe, expect, it, beforeEach, vi } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "./ProtectedRoute";
 import { useAuthStore } from "../lib/auth/auth-store";
 import type { UiUser } from "../features/workspace/types";
-
-// This file is about which route a session may reach, not about the second
-// factor: the gate is exercised in its own test, so it passes through here.
-vi.mock("./auth/SecondFactorGate", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
 
 function fakeUser(): UiUser {
   return {

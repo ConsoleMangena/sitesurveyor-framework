@@ -42,7 +42,6 @@ import {
   type EthereumProvider,
 } from "../../lib/auth/ethereum-wallet.ts";
 import { CUSTOM_WALLET_NAME } from "../../features/phantom/lib/customWalletAdapter";
-import PhoneTwoFactor from "./PhoneTwoFactor";
 
 type BusyKey = string | null;
 
@@ -193,8 +192,6 @@ export default function AccountSecurity({
           {notice}
         </ErrorNotice>
       ) : null}
-
-      <PhoneTwoFactor onChanged={onChanged} />
 
       <div>
         <div className="border-b pb-3">
