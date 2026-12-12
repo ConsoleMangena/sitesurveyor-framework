@@ -19,7 +19,7 @@ import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { aoiFromShapefile } from "@/lib/surveys/shapefile";
 import { useWorkbenchStore } from "./workbench-store";
-import { polygonRingFromGeoJson, ringAoi } from "./vectors";
+import { clampHalfDeg, polygonRingFromGeoJson, ringAoi } from "./vectors";
 
 /** An emptied number input is missing, not zero. */
 function fieldNumber(value: string): number {
@@ -78,9 +78,13 @@ function AoiForm() {
       const lower = file.name.toLowerCase();
       if (lower.endsWith(".shp") || lower.endsWith(".zip")) {
         const bounds = await aoiFromShapefile(file, file.name);
+        // aoiFromShapefile clamps to the guided survey's floor (0.005); the
+        // sandbox engine starts at 0.02, so the box is widened here or every
+        // Apply would be refused.
+        const halfDeg = clampHalfDeg(bounds.halfDeg);
         setLat(bounds.latitude);
         setLon(bounds.longitude);
-        setHalfDeg(bounds.halfDeg);
+        setHalfDeg(halfDeg);
         setAoiPolygon(null);
         appendLog(`AOI from ${file.name}: bbox centre ${bounds.latitude.toFixed(5)}, ${bounds.longitude.toFixed(5)}`);
         return;

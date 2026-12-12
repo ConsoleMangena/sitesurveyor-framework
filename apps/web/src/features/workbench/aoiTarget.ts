@@ -42,7 +42,7 @@ export function targetProblem(target: TargetDraft): string | null {
     target.half_deg < MIN_HALF_DEG ||
     target.half_deg > MAX_HALF_DEG
   ) {
-    return `AOI half-size must be between ${MIN_HALF_DEG}° and ${MAX_HALF_DEG}° — it is the box the engine fetches around the site.`;
+    return `AOI half-size must be between ${MIN_HALF_DEG}° and ${MAX_HALF_DEG}°.`;
   }
 
   const polygon = target.polygon ?? [];

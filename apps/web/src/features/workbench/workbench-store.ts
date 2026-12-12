@@ -13,6 +13,7 @@
 import { create } from "zustand";
 import { EngineApi, connectEngine, HOSTED_ENGINE_TOKEN_KEY, HOSTED_ENGINE_URL_KEY } from "./engineApi";
 import { targetProblem } from "./aoiTarget";
+import { clampHalfDeg } from "./vectors";
 import type {
   EngineHealth,
   FileArtifact,
@@ -194,7 +195,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (api) {
       await api.setTarget({
         lat, lon,
-        half_deg: Number(aoi.half_deg) > 0 ? Number(aoi.half_deg) : DEFAULT_AOI.half_deg,
+        half_deg: Number(aoi.half_deg) > 0 ? clampHalfDeg(Number(aoi.half_deg)) : DEFAULT_AOI.half_deg,
         client: aoi.client ?? "",
         address: "",
         polygon: aoi.polygon ?? null,

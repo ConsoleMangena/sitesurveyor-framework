@@ -48,6 +48,13 @@ describe("clampHalfDeg", () => {
     expect(clampHalfDeg(Number.NaN)).toBe(MIN_HALF_DEG);
   });
 
+  it("widens the guided survey's 0.005 floor into the sandbox range", () => {
+    // aoiFromShapefile keeps 0.005–0.5 for the satellite flow, so a small
+    // shapefile seeded the sandbox form below its own minimum and every
+    // Apply came back with the half-size message.
+    expect(clampHalfDeg(0.005)).toBe(MIN_HALF_DEG);
+  });
+
   it("clamps a ring wider than the engine allows, which used to 422", () => {
     const wide: Array<[number, number]> = [
       [28, -20],
