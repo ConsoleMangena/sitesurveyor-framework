@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { BadgeCheck, ChevronsUpDown, GraduationCap, Info, LogOut, Store } from "lucide-react";
+import { BadgeCheck, ChevronsUpDown, GraduationCap, Info, LogOut, ShieldCheck, Store } from "lucide-react";
 
 import {
   AccountMenu,
@@ -104,6 +104,17 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
                   <BadgeCheck className="size-4 shrink-0 text-muted-foreground" />
                   <span>Edit profile</span>
                 </button>
+                <Link
+                  to="/account/security"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setOpenMobile(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent text-start transition-colors"
+                >
+                  <ShieldCheck className="size-4 shrink-0 text-muted-foreground" />
+                  <span>Account security</span>
+                </Link>
                 {!isDesktopShell() && (
                   <>
                     <Link
@@ -193,6 +204,11 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
                 icon={BadgeCheck}
                 label="Edit profile"
                 onClick={handleProfile}
+              />
+              <AccountMenuItem
+                icon={ShieldCheck}
+                label="Account security"
+                to="/account/security"
               />
               {!isDesktopShell() && (
                 <>

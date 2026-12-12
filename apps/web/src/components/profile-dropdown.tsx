@@ -1,4 +1,4 @@
-import { CreditCard, GraduationCap, Settings, Store, User } from "lucide-react";
+import { CreditCard, GraduationCap, Settings, ShieldCheck, Store, User } from "lucide-react";
 
 import { AccountMenu, AccountMenuAvatar, AccountMenuItem } from "@/components/account-menu";
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,14 @@ export function ProfileDropdown({
           onClick={() => onChangeView("settings")}
         />
       ) : null}
+      {/* Credentials live on their own page, not in a workspace view: the
+          second factor and the method list belong to the account, not to the
+          workspace whose data the session can see. */}
+      <AccountMenuItem
+        icon={ShieldCheck}
+        label="Account security"
+        to="/account/security"
+      />
       {!isDesktopShell() && (
         <>
           <AccountMenuItem icon={Store} label="Public Market" to="/market" />
