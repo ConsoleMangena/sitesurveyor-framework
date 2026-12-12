@@ -1,20 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import WorkspaceSettingsPage from "./WorkspaceSettingsPage.tsx";
-import {
-  getPesepayWallet,
-  initiateWalletDeposit,
-  listPesepayTransactions,
-  listStoragePurchases,
-  verifyWalletDeposit,
-} from "../../lib/repositories/pesepay.ts";
-import type {
-  PesepayTransactionRow,
-  PesepayWalletRow,
-  StoragePurchaseRow,
-} from "../../lib/repositories/pesepay.ts";
 
 vi.mock("../../lib/hooks/useDatabaseStats.ts", () => ({
   useDatabaseStats: () => ({ totalSizeGB: 0, tablesSizeGB: 0, loading: false, error: null }),
@@ -73,66 +61,6 @@ vi.mock("../../lib/repositories/workspaces.ts", () => ({
   getMyWorkspaceMembership: vi.fn(async () => ({ role: "owner", status: "active" })),
 }));
 
-const initialWallet: PesepayWalletRow = {
-  id: "wallet-1",
-  workspace_id: "workspace-1",
-  user_id: "user-1",
-  currency_code: "USD",
-  balance: 20,
-  created_at: "2026-10-31T09:00:00Z",
-  updated_at: "2026-10-31T09:00:00Z",
-};
-
-const fundedWallet: PesepayWalletRow = { ...initialWallet, balance: 145 };
-
-const depositTransaction: PesepayTransactionRow = {
-  id: "deposit-1",
-  wallet_id: "wallet-1",
-  workspace_id: "workspace-1",
-  user_id: "user-1",
-  kind: "deposit",
-  amount: 125,
-  currency_code: "USD",
-  status: "completed",
-  description: "Prepaid balance deposit",
-  pesepay_reference: "PESE-DEPOSIT",
-  refund_reason: null,
-  refunded_at: null,
-  refunded_by: null,
-  related_id: null,
-  package_id: null,
-  credit_amount: null,
-  storage_mb: null,
-  duration_days: null,
-  estimated_infrastructure_cost: 0,
-  estimated_payment_fee: 0,
-  provider_status: "SUCCESS",
-  created_at: "2026-10-31T10:00:00Z",
-  completed_at: "2026-10-31T10:02:00Z",
-};
-
-const timedPurchase: StoragePurchaseRow = {
-  id: "purchase-1",
-  workspace_id: "workspace-1",
-  purchased_by: "user-1",
-  plan_id: "storage-10gb",
-  storage_mb: 10240,
-  amount: 5,
-  currency_code: "USD",
-  payment_method: "balance",
-  starts_at: "2026-10-31T10:10:00Z",
-  expires_at: "2027-02-01T00:00:00Z",
-  included_in_base_quota: false,
-  created_at: "2026-10-31T10:10:00Z",
-  paid_at: "2026-10-31T10:10:00Z",
-};
-
-const expiredPurchase: StoragePurchaseRow = {
-  ...timedPurchase,
-  id: "purchase-0",
-  expires_at: "2026-01-01T00:00:00Z",
-};
-
 function renderSettings(entry = "/?view=settings", onNavigate = vi.fn()) {
   render(
     <MemoryRouter initialEntries={[entry]}>
@@ -142,76 +70,25 @@ function renderSettings(entry = "/?view=settings", onNavigate = vi.fn()) {
   return onNavigate;
 }
 
-async function enabledButton(name: string | RegExp) {
-  const button = await screen.findByRole("button", { name });
-  await waitFor(() => expect(button).toBeEnabled());
-  return button;
-}
-
-describe("WorkspaceSettingsPage prepaid balance", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(listStoragePurchases).mockResolvedValue([]);
-    vi.mocked(getPesepayWallet).mockResolvedValue(initialWallet);
-    vi.mocked(listPesepayTransactions).mockResolvedValue([]);
-    vi.mocked(verifyWalletDeposit).mockResolvedValue({ status: "pending" });
-  });
-
-  it("opens a deposit checkout for the entered amount", async () => {
-    vi.mocked(initiateWalletDeposit).mockImplementation(() => new Promise(() => {}));
+describe("WorkspaceSettingsPage billing placement", () => {
+  it("does not host the prepaid balance top-up any more", async () => {
     renderSettings();
+    await screen.findByText("How this quota is built");
+    expect(screen.queryByRole("button", { name: "Add funds by card" })).not.toBeInTheDocument();
 
-    const input = await screen.findByLabelText("Add money");
-    await userEvent.clear(input);
-    await userEvent.type(input, "125");
-    await userEvent.click(await enabledButton("Add funds by card"));
-
-    expect(initiateWalletDeposit).toHaveBeenCalledWith({ amount: 125, workspaceId: "workspace-1" });
-    expect(screen.getByRole("button", { name: "Opening…" })).toBeDisabled();
-  });
-
-  it("confirms a returning deposit and shows it in the user's transaction history", async () => {
-    vi.mocked(verifyWalletDeposit).mockResolvedValue({ status: "completed" });
-    vi.mocked(getPesepayWallet).mockResolvedValue(fundedWallet);
-    vi.mocked(listPesepayTransactions).mockResolvedValue([depositTransaction]);
-    renderSettings("/?view=settings&pesepay=wallet-return&deposit=deposit-1");
-
-    expect(await screen.findByText("Deposit confirmed. Your prepaid balance is ready to use.")).toBeInTheDocument();
-    expect(verifyWalletDeposit).toHaveBeenCalledWith({ depositId: "deposit-1", workspaceId: "workspace-1" });
-    expect(screen.getByText("$145.00")).toBeInTheDocument();
-    expect(screen.getByText("+ $125.00")).toBeInTheDocument();
-    expect(screen.getByText("Completed")).toBeInTheDocument();
-  });
-
-  it("lets a pending deposit be checked again", async () => {
-    renderSettings("/?view=settings&pesepay=wallet-return&deposit=deposit-1");
-
-    const checkButton = await enabledButton("Check deposit status");
-    expect(screen.getByText("This deposit has not been confirmed yet. If you completed payment, check again in a moment.")).toBeInTheDocument();
-    await userEvent.click(checkButton);
-
-    await waitFor(() => expect(verifyWalletDeposit).toHaveBeenCalledTimes(2));
-  });
-
-  it("still shows the prepaid balance top-up for platform admins", async () => {
     render(
       <MemoryRouter initialEntries={["/?view=settings"]}>
         <WorkspaceSettingsPage workspaceId="workspace-1" isPlatformAdmin />
       </MemoryRouter>,
     );
-
-    expect(await screen.findByRole("button", { name: "Add funds by card" })).toBeInTheDocument();
-    expect(screen.getByText("System Settings")).toBeInTheDocument();
-    expect(screen.getByText("$20.00")).toBeInTheDocument();
+    expect(await screen.findByText("System Settings")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add funds by card" })).not.toBeInTheDocument();
   });
 });
 
 describe("WorkspaceSettingsPage storage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getPesepayWallet).mockResolvedValue(initialWallet);
-    vi.mocked(listPesepayTransactions).mockResolvedValue([]);
-    vi.mocked(verifyWalletDeposit).mockResolvedValue({ status: "pending" });
   });
 
   it("splits the quota into base allowance and purchased storage", async () => {
@@ -231,15 +108,5 @@ describe("WorkspaceSettingsPage storage", () => {
 
     expect(onNavigate).toHaveBeenCalledWith("billing");
     expect(screen.queryByRole("button", { name: /^Buy 10 GB/ })).not.toBeInTheDocument();
-  });
-
-  it("shows the validity of each purchased package", async () => {
-    vi.mocked(listStoragePurchases).mockResolvedValue([timedPurchase, expiredPurchase]);
-    renderSettings();
-
-    expect(await screen.findByRole("cell", { name: "Active" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "Expired" })).toBeInTheDocument();
-    expect(screen.getAllByRole("cell", { name: "Prepaid balance" })).toHaveLength(2);
-    expect(screen.getAllByText("$5.00").length).toBeGreaterThan(0);
   });
 });

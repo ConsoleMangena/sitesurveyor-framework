@@ -56,6 +56,7 @@ import {
 import BillingOverviewSection from "../../components/finance/BillingOverviewSection.tsx";
 import AiCreditsSection from "../../components/finance/AiCreditsSection.tsx";
 import StorageSection from "../../components/finance/StorageSection.tsx";
+import PrepaidBalanceSection from "../../components/finance/PrepaidBalanceSection.tsx";
 import BillingLedgerSection from "../../components/finance/BillingLedgerSection.tsx";
 import FinancialInsightsSection from "../../components/finance/FinancialInsightsSection.tsx";
 import type { PurchaseMessage } from "../../components/finance/PackageCatalog.tsx";
@@ -1461,6 +1462,11 @@ export default function BillingPage({
 
       {activeSection === "methods" ? (
         <>
+        {/* The prepaid balance leads the methods tab: it is the account the
+            credits and storage packages are bought from, and the one an
+            invoice can be settled with, so it sits above the rails it is
+            funded through. */}
+        <PrepaidBalanceSection workspaceId={workspaceId} />
         {paymentRails}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.62fr)_minmax(300px,1fr)] lg:items-start">
         <div className="flex min-w-0 flex-col gap-4">

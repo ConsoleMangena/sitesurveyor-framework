@@ -214,7 +214,11 @@ export default function StorageSection({
                         {purchase.expires_at ? formatDate(purchase.expires_at) : "Base allowance"}
                       </TableCell>
                       <TableCell data-label="Paid" className="hidden md:table-cell whitespace-nowrap text-sm text-muted-foreground">
-                        {purchase.payment_method}
+                        {purchase.payment_method === "balance"
+                          ? "Prepaid balance"
+                          : purchase.payment_method === "pesepay"
+                            ? "Card checkout"
+                            : purchase.payment_method}
                       </TableCell>
                       <TableCell data-label="Amount" className="text-right font-mono text-sm tabular-nums">
                         ${Number(purchase.amount).toFixed(2)}

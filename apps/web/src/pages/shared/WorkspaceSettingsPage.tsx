@@ -68,11 +68,6 @@ import { getMyWorkspaceMembership } from "../../lib/repositories/workspaces.ts";
 
 import type { TablesUpdate } from "../../lib/supabase/types.ts";
 import { useWorkspaceStorage } from "../../lib/hooks/useWorkspaceStorage.ts";
-import {
-  listStoragePurchases,
-  type StoragePurchaseRow,
-} from "../../lib/repositories/pesepay.ts";
-import PrepaidBalanceSection from "../../components/finance/PrepaidBalanceSection.tsx";
 
 interface WorkspaceSettingsProps {
   workspaceId: string;
@@ -85,15 +80,6 @@ const usdFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
-
-function formatPurchaseAmount(purchase: {
-  amount: number;
-  currency_code: string;
-}): string {
-  return purchase.currency_code === "USD"
-    ? usdFormatter.format(Number(purchase.amount))
-    : `${purchase.currency_code} ${Number(purchase.amount).toFixed(2)}`;
-}
 
 const TIMEZONES = [
   "Africa/Harare",
@@ -177,10 +163,6 @@ export default function WorkspaceSettingsPage({
     loading: storageLoading,
     error: storageError,
   } = useWorkspaceStorage(workspaceId);
-  const [purchases, setPurchases] = useState<StoragePurchaseRow[]>([]);
-  const [purchasesLoaded, setPurchasesLoaded] = useState(false);
-  const [purchasesLoadedAt, setPurchasesLoadedAt] = useState(0);
-  const [purchasesError, setPurchasesError] = useState<string | null>(null);
   const [settingsRow, setSettingsRow] = useState<WorkspaceSettingsRow | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -189,26 +171,6 @@ export default function WorkspaceSettingsPage({
   const [canManage, setCanManage] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-
-  const purchasesLoading = !purchasesLoaded;
-
-  const loadPurchases = useCallback(async () => {
-    if (isPlatformAdmin) return;
-    try {
-      const rows = await listStoragePurchases(workspaceId);
-      setPurchases(rows);
-      setPurchasesLoadedAt(Date.now());
-      setPurchasesError(null);
-    } catch (loadError) {
-      setPurchasesError(loadError instanceof Error ? loadError.message : "Unable to load storage purchases.");
-    } finally {
-      setPurchasesLoaded(true);
-    }
-  }, [workspaceId, isPlatformAdmin]);
-
-  useEffect(() => {
-    void loadPurchases();
-  }, [loadPurchases]);
 
   const loadSettings = useCallback(async () => {
     if (isPlatformAdmin) return;
@@ -377,21 +339,8 @@ export default function WorkspaceSettingsPage({
             </KpiGrid>
           )}
         </DashboardSection>
-
-        <PrepaidBalanceSection workspaceId={workspaceId} />
-      </DashboardShell>
     );
   }
-
-  const expiredPurchaseIds = new Set(
-    purchases
-      .filter(
-        (purchase) =>
-          purchase.expires_at !== null &&
-          new Date(purchase.expires_at).getTime() <= purchasesLoadedAt,
-      )
-      .map((purchase) => purchase.id),
-  );
 
   return (
     <DashboardShell className="w-full max-w-full">
@@ -555,9 +504,6 @@ export default function WorkspaceSettingsPage({
         </Card>
       </DashboardSection>
 
-      <PrepaidBalanceSection workspaceId={workspaceId} />
-
-      <DashboardSection title="Storage">
         <Card>
           <CardContent className="space-y-5">
             {storageLoading ? (
@@ -695,100 +641,6 @@ export default function WorkspaceSettingsPage({
         </Card>
       </DashboardSection>
 
-      <DashboardSection title="Storage purchases">
-        <Card>
-          <CardContent className="pt-4">
-            {purchasesLoading ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-                <Loader2 size={18} className="animate-spin" />
-                Loading purchases…
-              </div>
-            ) : purchasesError ? (
-              <ErrorNotice
-                tone="danger"
-                layout="banner"
-                title="Unable to load storage purchases"
-                action={<Button variant="outline" size="sm" onClick={() => void loadPurchases()}>Try again</Button>}
-              >
-                {purchasesError}
-              </ErrorNotice>
-            ) : purchases.length === 0 ? (
-              <Empty className="gap-4 border border-dashed p-8">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <CreditCard />
-                  </EmptyMedia>
-                  <EmptyTitle className="text-base">
-                    No storage purchases yet
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    Storage packages bought from Billing appear here with their validity dates.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <ResponsiveTable records>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Add-on</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Amount</TableHead>
-                      <TableHead>Method</TableHead>
-                      <TableHead>Valid until</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {purchases.map((purchase) => {
-                      const expired = expiredPurchaseIds.has(purchase.id);
-                      return (
-                        <TableRow key={purchase.id}>
-                          <TableCell data-label="Add-on">
-                            {purchase.storage_mb / 1024} GB
-                          </TableCell>
-                          <TableCell data-label="Date">
-                            <time dateTime={purchase.paid_at}>
-                              {dateFormatter.format(new Date(purchase.paid_at))}
-                            </time>
-                          </TableCell>
-                          <TableCell
-                            data-label="Amount"
-                            className="font-mono tabular-nums"
-                          >
-                            {formatPurchaseAmount(purchase)}
-                          </TableCell>
-                          <TableCell data-label="Method">
-                            {purchase.payment_method === "balance"
-                              ? "Prepaid balance"
-                              : purchase.payment_method === "pesepay"
-                                ? "Card checkout"
-                                : purchase.payment_method}
-                          </TableCell>
-                          <TableCell data-label="Valid until">
-                            {purchase.expires_at ? (
-                              <time dateTime={purchase.expires_at}>
-                                {dateFormatter.format(new Date(purchase.expires_at))}
-                              </time>
-                            ) : (
-                              "No expiry"
-                            )}
-                          </TableCell>
-                          <TableCell data-label="Status">
-                            <Badge variant={expired ? "secondary" : "success"}>
-                              {expired ? "Expired" : "Active"}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </ResponsiveTable>
-            )}
-          </CardContent>
-        </Card>
-      </DashboardSection>
 
       <DashboardSection title="Team">
         <Card>
