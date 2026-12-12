@@ -1,5 +1,6 @@
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuthStore } from "../lib/auth/auth-store";
+import SecondFactorGate from "./auth/SecondFactorGate";
 
 export interface ProtectedRouteProps {
   /**
@@ -24,5 +25,10 @@ export default function ProtectedRoute({
     return <Navigate to="/login" replace />;
   }
 
-  return <Outlet />;
+  // A session that is signed in but still owes a code renders the gate instead.
+  return (
+    <SecondFactorGate>
+      <Outlet />
+    </SecondFactorGate>
+  );
 }
