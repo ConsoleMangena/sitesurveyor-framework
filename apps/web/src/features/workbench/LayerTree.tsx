@@ -7,9 +7,26 @@
  * optical rasters, an explicit min/max stretch with a histogram read from
  * the engine's stats endpoint. Uploaded GeoJSON/KML vectors from below are
  * drawn client-side on the canvas.
+ *
+ * The panel reads top-down the way an operator thinks about it: which rasters
+ * exist (searchable, counted, grouped by where they came from), then one row
+ * per raster with its visibility and colour, then the style editor for the row
+ * that is open, then the operator's own vectors.
  */
 
-import { ChevronDown, ChevronUp, Eye, EyeOff, Palette, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  FilePlus2,
+  Layers,
+  RotateCw,
+  Search,
+  Trash2,
+  TriangleAlert,
+  Upload,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
@@ -33,6 +50,28 @@ function legendCategoryFor(layer: LayerInfo): DossierCategory | null {
   return null;
 }
 
+/**
+ * A readable swatch per colormap, so a row says what it looks like on the map
+ * instead of naming a scheme. Names are the engine's matplotlib list.
+ */
+const COLORMAP_SWATCHES: Record<string, string> = {
+  viridis: "linear-gradient(90deg, #440154, #3b528b, #21918c, #5ec962, #fde725)",
+  terrain: "linear-gradient(90deg, #333399, #00cc00, #ffff99, #cc6600, #ffffff)",
+  turbo:
+    "linear-gradient(90deg, #30123b, #4675ed, #1bcfd4, #61fc6c, #d1e834, #fe9b2d, #cb2a04, #7a0403)",
+  RdYlGn: "linear-gradient(90deg, #a50026, #f46d43, #fee08b, #a6d96a, #1a9850, #006837)",
+  RdBu: "linear-gradient(90deg, #67001f, #d6604d, #fddbc7, #f7f7f7, #92c5de, #2166ac, #053061)",
+  gray: "linear-gradient(90deg, #000000, #ffffff)",
+  magma: "linear-gradient(90deg, #000004, #3b0f70, #8c2981, #de4968, #fe9f6d, #fcfdbf)",
+  YlOrBr: "linear-gradient(90deg, #ffffe5, #fee391, #fec44f, #ec7014, #993404, #662506)",
+  OrRd: "linear-gradient(90deg, #fff7ec, #fdbb84, #ef6548, #d7301f, #7f0000)",
+  Blues: "linear-gradient(90deg, #f7fbff, #c6dbef, #6baed6, #2171b5, #08306b)",
+};
+
+function swatchFor(cmap: string): string {
+  return COLORMAP_SWATCHES[cmap] ?? "linear-gradient(90deg, #64748b, #cbd5e1)";
+}
+
 function LegendBox({ layer }: { layer: LayerInfo }) {
   const category = legendCategoryFor(layer);
   if (!category) return null;
@@ -40,7 +79,7 @@ function LegendBox({ layer }: { layer: LayerInfo }) {
   const palette = CATEGORY_RASTER_PALETTE[category];
   return (
     <div className="space-y-0.5">
-      <p className="text-[10px] font-medium text-muted-foreground">Legend</p>
+      <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Legend</p>
       {CATEGORY_LEGEND_CODES[category].map((code) => (
         <div key={code} className="flex items-center gap-1.5 text-[10px]">
           <span
@@ -84,6 +123,22 @@ function Histogram({ stats }: { stats: LayerStats }) {
   );
 }
 
+/** A labelled row inside the open layer's editor. */
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
+        {hint ? <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{hint}</span> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const controlClass =
+  "w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-[11px] text-foreground";
+
 function LayerRow({ layer }: { layer: LayerInfo }) {
   const styleFor = useWorkbenchStore((s) => s.styleFor);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
@@ -97,10 +152,13 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
   const [open, setOpen] = useState(false);
   const [stats, setStats] = useState<LayerStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const style = styleFor(layer.id);
   const bands = layer.bands?.length ? layer.bands : undefined;
   const activeBand = style.band ?? bands?.[0] ?? "1";
   const canRgb = ["red", "green", "blue"].every((b) => bands?.includes(b));
+  const order = layerOrder.length ? layerOrder : allLayers.map((l) => l.id);
+  const index = order.indexOf(layer.id);
 
   useEffect(() => {
     if (!open || !api) return;
@@ -131,75 +189,187 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
     return Number.isFinite(parsed) ? parsed : null;
   };
 
+  const removeLayer = async () => {
+    if (!api) return;
+    setDeleting(true);
+    try {
+      await api.deleteLayer(layer.id);
+      appendLog(`deleted layer file ${layer.name}`);
+      await refresh();
+    } catch (error) {
+      appendLog(`!! could not delete ${layer.name}: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div
       className={cn(
-        "group border-b border-border/40 last:border-0",
-        open && "border-s-2 border-s-primary bg-accent/40",
-        !style.visible && "opacity-60",
+        "border-b border-border/40 last:border-b-0",
+        open && "bg-accent/30",
+        !style.visible && "text-muted-foreground",
       )}
     >
-      <div className="flex items-center gap-1 px-2 py-1.5">
+      <div className="flex items-start gap-1.5 px-2 py-1.5">
         <button
           type="button"
           aria-label={style.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
-          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-pressed={style.visible}
+          title={style.visible ? "Hide on the map" : "Show on the map"}
+          className={cn(
+            "mt-0.5 rounded p-1 hover:bg-accent hover:text-foreground",
+            style.visible ? "text-foreground" : "text-muted-foreground/70",
+          )}
           onClick={() => toggleLayer(layer.id)}
         >
           {style.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
         </button>
+
         <button
           type="button"
-          className="min-w-0 flex-1 text-left"
-          onClick={toggleOpen}
+          aria-expanded={open}
+          aria-label={`Style ${layer.name}`}
           title={layer.path}
+          onClick={toggleOpen}
+          className="group min-w-0 flex-1 rounded text-left"
         >
-          <span className="block truncate font-mono text-[11px]">{layer.name}</span>
-          <span className="block text-[10px] text-muted-foreground">
-            {layer.width}×{layer.height} · {layer.dtype} · {formatBytes(layer.size_bytes)}
+          <span className="flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="h-2.5 w-6 shrink-0 rounded-[2px] border border-border/70"
+              style={{ backgroundImage: style.rgb ? "linear-gradient(90deg,#dc2626,#16a34a,#2563eb)" : swatchFor(style.cmap) }}
+            />
+            <span className="truncate font-mono text-[11px] text-foreground">{layer.name}</span>
+            {style.rgb ? (
+              <span className="rounded border border-border/70 px-1 font-mono text-[9px] uppercase tracking-wider">rgb</span>
+            ) : null}
+          </span>
+          <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+            {layer.width}×{layer.height} · {layer.dtype} · {formatBytes(layer.size_bytes)} · {style.cmap}
           </span>
         </button>
+
         <button
           type="button"
-          aria-label={`Style ${layer.name}`}
-          className={cn(
-            "rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100",
-            open && "bg-accent opacity-100",
-          )}
+          aria-label={open ? `Collapse style for ${layer.name}` : `Expand style for ${layer.name}`}
+          aria-expanded={open}
           onClick={toggleOpen}
+          className="mt-0.5 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          <Palette className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label={`Delete layer file ${layer.name}`}
-          title="Delete this layer file from the engine (downloaded/uploaded raster or output)"
-          className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 dark:hover:text-red-400"
-          onClick={() => {
-            if (!api) return;
-            void api
-              .deleteLayer(layer.id)
-              .then(async () => {
-                appendLog(`deleted layer file ${layer.name}`);
-                await refresh();
-              })
-              .catch((error) =>
-                appendLog(`!! could not delete ${layer.name}: ${error instanceof Error ? error.message : String(error)}`),
-              );
-          }}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
+          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !open && "-rotate-90")} />
         </button>
       </div>
 
       {open && (
-        <div className="space-y-2 bg-muted/40 px-3 py-2">
-          <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            <span className="mr-1 uppercase tracking-wider">Stacking</span>
+        <div className="space-y-2.5 border-t border-border/40 px-3 py-2.5">
+          <Field label="Opacity" hint={`${Math.round(style.opacity * 100)}%`}>
+            <input
+              type="range"
+              min={0.1}
+              max={1}
+              step={0.05}
+              aria-label={`Opacity for ${layer.name}`}
+              value={style.opacity}
+              onChange={(event) => setStyle(layer.id, { opacity: Number(event.target.value) })}
+              className="w-full accent-primary"
+            />
+          </Field>
+
+          {bands && bands.length > 1 ? (
+            <Field label="Band">
+              <select
+                aria-label={`Band for ${layer.name}`}
+                value={activeBand}
+                onChange={(event) =>
+                  setStyle(layer.id, { band: event.target.value, rgb: false, vmin: null, vmax: null })
+                }
+                className={controlClass}
+              >
+                {bands.map((band, i) => (
+                  <option key={`${band}-${i}`} value={band}>{band}</option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
+
+          {canRgb ? (
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+              <input
+                type="checkbox"
+                aria-label={`True colour for ${layer.name}`}
+                checked={Boolean(style.rgb)}
+                onChange={(event) => setStyle(layer.id, { rgb: event.target.checked })}
+              />
+              True colour (red / green / blue)
+            </label>
+          ) : null}
+
+          {!style.rgb ? (
+            <>
+              <Field label="Colormap">
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label={`Colormap for ${layer.name}`}
+                    value={style.cmap}
+                    onChange={(event) => setStyle(layer.id, { cmap: event.target.value })}
+                    className={controlClass}
+                  >
+                    {COLORMAPS.map((cmap) => (
+                      <option key={cmap} value={cmap}>{cmap}</option>
+                    ))}
+                  </select>
+                  <span
+                    aria-hidden
+                    className="h-6 w-10 shrink-0 rounded border border-border"
+                    style={{ backgroundImage: swatchFor(style.cmap) }}
+                  />
+                </div>
+              </Field>
+
+              <Field label="Stretch" hint="blank = auto">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label={`Stretch minimum for ${layer.name}`}
+                    value={style.vmin ?? ""}
+                    placeholder={stats?.min != null ? String(Number(stats.min.toFixed(3))) : "min"}
+                    onChange={(event) => setStyle(layer.id, { vmin: numberOrNull(event.target.value) })}
+                    className={controlClass}
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label={`Stretch maximum for ${layer.name}`}
+                    value={style.vmax ?? ""}
+                    placeholder={stats?.max != null ? String(Number(stats.max.toFixed(3))) : "max"}
+                    onChange={(event) => setStyle(layer.id, { vmax: numberOrNull(event.target.value) })}
+                    className={controlClass}
+                  />
+                </div>
+              </Field>
+              {stats ? <Histogram stats={stats} /> : null}
+              {statsError ? <p className="text-[10px] text-muted-foreground">{statsError}</p> : null}
+            </>
+          ) : null}
+
+          <LegendBox layer={layer} />
+
+          <Field label="Extent" hint={`${layer.width}×${layer.height} px`}>
+            <p className="font-mono text-[10px] leading-relaxed text-muted-foreground">
+              {layer.crs}
+              <br />
+              {layer.bounds_wgs84.map((value) => value.toFixed(3)).join(", ")}
+            </p>
+          </Field>
+
+          <div className="flex items-center gap-1.5 border-t border-border/40 pt-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Stacking</span>
             <button
               type="button"
               aria-label={`Move ${layer.name} up`}
-              disabled={(layerOrder.length ? layerOrder : allLayers.map((l) => l.id)).indexOf(layer.id) <= 0}
+              disabled={index <= 0}
               onClick={() => reorderLayer(layer.id, "up")}
               className="rounded border border-border p-0.5 hover:bg-accent disabled:opacity-40"
             >
@@ -208,99 +378,24 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
             <button
               type="button"
               aria-label={`Move ${layer.name} down`}
-              disabled={(layerOrder.length ? layerOrder : allLayers.map((l) => l.id)).indexOf(layer.id) >= (layerOrder.length ? layerOrder : allLayers.map((l) => l.id)).length - 1}
+              disabled={index < 0 || index >= order.length - 1}
               onClick={() => reorderLayer(layer.id, "down")}
               className="rounded border border-border p-0.5 hover:bg-accent disabled:opacity-40"
             >
               <ChevronDown className="h-3 w-3" />
             </button>
-            <span className="ms-auto font-mono tabular-nums">
-              {layer.crs} · {layer.bounds_wgs84.map((v) => v.toFixed(2)).join(", ")}
-            </span>
+            <button
+              type="button"
+              aria-label={`Delete layer file ${layer.name}`}
+              title="Delete this layer file from the engine"
+              disabled={!api || deleting}
+              onClick={() => void removeLayer()}
+              className="ms-auto flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40 dark:hover:text-red-400"
+            >
+              <Trash2 className="h-3 w-3" />
+              Delete
+            </button>
           </div>
-          <LegendBox layer={layer} />
-          {bands && bands.length > 1 ? (
-            <label className="block">
-              <span className="block text-[10px] text-muted-foreground">Band</span>
-              <select
-                aria-label={`Band for ${layer.name}`}
-                value={activeBand}
-                onChange={(event) =>
-                  setStyle(layer.id, { band: event.target.value, rgb: false, vmin: null, vmax: null })
-                }
-                className="w-full rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
-              >
-                {bands.map((band, i) => (
-                  <option key={`${band}-${i}`} value={band}>{band}</option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          {canRgb ? (
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
-              <input
-                type="checkbox"
-                checked={Boolean(style.rgb)}
-                onChange={(event) => setStyle(layer.id, { rgb: event.target.checked })}
-              />
-              True-colour (red / green / blue)
-            </label>
-          ) : null}
-          <div>
-            <label className="flex justify-between gap-2 text-[11px] text-muted-foreground">
-              <span>Opacity</span>
-              <span className="tabular-nums">{Math.round(style.opacity * 100)}%</span>
-            </label>
-            <input
-              type="range"
-              min={0.1}
-              max={1}
-              step={0.05}
-              value={style.opacity}
-              onChange={(event) => setStyle(layer.id, { opacity: Number(event.target.value) })}
-              className="w-full accent-primary"
-            />
-          </div>
-          {!style.rgb ? (
-            <>
-              <label className="block text-[11px] text-muted-foreground">Colormap</label>
-              <select
-                value={style.cmap}
-                onChange={(event) => setStyle(layer.id, { cmap: event.target.value })}
-                className="w-full rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
-              >
-                {COLORMAPS.map((cmap) => (
-                  <option key={cmap} value={cmap}>{cmap}</option>
-                ))}
-              </select>
-              <div className="grid grid-cols-2 gap-1.5">
-                <label className="block">
-                  <span className="block text-[10px] text-muted-foreground">Stretch min (blank = auto)</span>
-                  <input
-                    type="number"
-                    step="any"
-                    value={style.vmin ?? ""}
-                    placeholder={stats?.min != null ? String(Number(stats.min.toFixed(3))) : ""}
-                    onChange={(event) => setStyle(layer.id, { vmin: numberOrNull(event.target.value) })}
-                    className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block text-[10px] text-muted-foreground">Stretch max (blank = auto)</span>
-                  <input
-                    type="number"
-                    step="any"
-                    value={style.vmax ?? ""}
-                    placeholder={stats?.max != null ? String(Number(stats.max.toFixed(3))) : ""}
-                    onChange={(event) => setStyle(layer.id, { vmax: numberOrNull(event.target.value) })}
-                    className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
-                  />
-                </label>
-              </div>
-              {stats ? <Histogram stats={stats} /> : null}
-              {statsError ? <p className="text-[10px] text-muted-foreground">{statsError}</p> : null}
-            </>
-          ) : null}
         </div>
       )}
     </div>
@@ -312,22 +407,7 @@ function VectorSection() {
   const addVector = useWorkbenchStore((s) => s.addVector);
   const removeVector = useWorkbenchStore((s) => s.removeVector);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
-  const api = useWorkbenchStore((s) => s.api);
-  const refresh = useWorkbenchStore((s) => s.refresh);
   const [error, setError] = useState<string | null>(null);
-
-  const onRasterFile = async (file: File | null) => {
-    if (!file || !api) return;
-    setError(null);
-    try {
-      appendLog(`importing ${file.name}…`);
-      await api.uploadRaster(file);
-      await refresh();
-      appendLog(`imported layer ${file.name} — toggle it in the tree above`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not import that raster.");
-    }
-  };
 
   const onFile = async (file: File | null) => {
     if (!file) return;
@@ -342,49 +422,46 @@ function VectorSection() {
   };
 
   return (
-    <div className="border-t border-border px-3 py-2">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Your data
-          <span className="rounded border border-border/60 px-1 py-0.5 font-mono text-[10px] tabular-nums">
-            {vectors.length}
-          </span>
+    <section className="border-t border-border">
+      <div className="flex items-center gap-1.5 px-3 py-1.5">
+        <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Your vectors
         </h3>
-        <span className="flex gap-1">
-          <label className="cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent">
-            Import GeoTIFF…
-            <input
-              type="file"
-              accept=".tif,.tiff,.geotiff,image/tiff"
-              className="hidden"
-              onChange={(event) => void onRasterFile(event.target.files?.[0] ?? null)}
-            />
-          </label>
-          <label className="cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent">
-            Add GeoJSON/KML…
-            <input
-              type="file"
-              accept=".geojson,.kml,application/json"
-              className="hidden"
-              onChange={(event) => void onFile(event.target.files?.[0] ?? null)}
-            />
-          </label>
+        <span className="rounded border border-border/60 px-1 font-mono text-[9px] tabular-nums text-muted-foreground">
+          {vectors.length}
         </span>
+        <label
+          title="Add a GeoJSON or KML vector layer"
+          className="ms-auto flex cursor-pointer items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <FilePlus2 className="h-3 w-3" />
+          Add
+          <input
+            type="file"
+            accept=".geojson,.kml,application/json"
+            className="hidden"
+            onChange={(event) => void onFile(event.target.files?.[0] ?? null)}
+          />
+        </label>
       </div>
-      {error ? <p role="alert" className="pt-1 text-[10px] text-red-600 dark:text-red-400">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="px-3 pb-1 text-[10px] text-red-600 dark:text-red-400">{error}</p>
+      ) : null}
       {vectors.length === 0 ? (
-        <p className="pt-1 text-[10px] text-muted-foreground">No vectors yet — parcels, borehole registers, field tracks.</p>
+        <p className="px-3 pb-2 text-[10px] leading-relaxed text-muted-foreground">
+          Parcels, borehole registers, field tracks — drawn over the rasters.
+        </p>
       ) : (
-        <ul className="space-y-1 pt-1">
+        <ul className="pb-1">
           {vectors.map((vector) => (
-            <li key={vector.id} className="flex items-center gap-1.5 text-[11px]">
+            <li key={vector.id} className="group flex items-center gap-1.5 px-3 py-1 text-[11px] hover:bg-accent/40">
               <span className="min-w-0 flex-1 truncate font-mono" title={vector.name}>{vector.name}</span>
-              <span className="text-[10px] text-muted-foreground">{vector.featureCount} feat</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground">{vector.featureCount} feat</span>
               <button
                 type="button"
                 aria-label={`Remove ${vector.name}`}
                 onClick={() => removeVector(vector.id)}
-                className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
               >
                 <Trash2 className="h-3 w-3" />
               </button>
@@ -392,55 +469,193 @@ function VectorSection() {
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }
 
 /**
  * One collapsible group, the way a GIS project stacks its sources: a caret, the
- * group name and how many rasters sit inside. Collapsed state is per group and
- * lives only for the session.
+ * group name, how many rasters sit inside, and a group-wide visibility toggle.
+ * Collapsed state is per group and lives only for the session.
  */
 function LayerGroup({ group, layers }: { group: LayerInfo["group"]; layers: LayerInfo[] }) {
   const [open, setOpen] = useState(true);
+  const styles = useWorkbenchStore((s) => s.styles);
+  const setStyle = useWorkbenchStore((s) => s.setStyle);
   if (layers.length === 0) return null;
+
+  const shown = layers.filter((layer) => styles[layer.id]?.visible).length;
+  const allShown = shown === layers.length;
+  const label = GROUP_LABELS[group];
+
   return (
-    <section>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-1 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
-      >
-        <ChevronDown className={cn("h-3 w-3 transition-transform", !open && "-rotate-90")} />
-        {GROUP_LABELS[group]}
-        <span className="ms-auto font-mono tabular-nums opacity-70">{layers.length}</span>
-      </button>
+    <section className="border-b border-border/60 last:border-b-0">
+      <div className="flex items-center gap-1 bg-muted/40 px-2 py-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex min-w-0 flex-1 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+        >
+          <ChevronDown className={cn("h-3 w-3 shrink-0 transition-transform", !open && "-rotate-90")} />
+          <span className="truncate">{label}</span>
+          <span className="ms-1 font-mono text-[9px] tabular-nums opacity-70">
+            {shown}/{layers.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label={allShown ? `Hide all ${label}` : `Show all ${label}`}
+          title={allShown ? "Hide this group" : "Show this group"}
+          onClick={() => {
+            for (const layer of layers) setStyle(layer.id, { visible: !allShown });
+          }}
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          {allShown ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+        </button>
+      </div>
       {open ? layers.map((layer) => <LayerRow key={layer.id} layer={layer} />) : null}
     </section>
   );
 }
 
-export default function LayerTree() {
-  const layers = useWorkbenchStore((s) => s.layers);
+/** Nothing loaded yet: say what fills this panel and offer the first step. */
+function EmptyState() {
+  const api = useWorkbenchStore((s) => s.api);
+  const refresh = useWorkbenchStore((s) => s.refresh);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const [error, setError] = useState<string | null>(null);
 
-  const groups = GROUP_ORDER.map((group) => ({
-    group,
-    layers: layers.filter((layer) => layer.group === group),
-  }));
+  const onRasterFile = async (file: File | null) => {
+    if (!file || !api) return;
+    setError(null);
+    try {
+      appendLog(`importing ${file.name}…`);
+      await api.uploadRaster(file);
+      await refresh();
+      appendLog(`imported layer ${file.name} — it is in the tree now`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not import that raster.");
+    }
+  };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-        <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Layers</h2>
-        <span className="rounded border border-border/60 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
-          {layers.length} rasters
-        </span>
-      </div>
-      <div className="flex-1 overflow-y-auto">
+    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+      <Layers className="h-6 w-6 text-muted-foreground/60" aria-hidden />
+      <p className="text-xs font-medium">No rasters yet</p>
+      <p className="max-w-[15rem] text-[10px] leading-relaxed text-muted-foreground">
+        Layers arrive when you fetch data, run a survey, or import a GeoTIFF of your own.
+      </p>
+      <label className="mt-1 flex cursor-pointer items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent">
+        <Upload className="h-3 w-3" />
+        Import GeoTIFF…
+        <input
+          type="file"
+          accept=".tif,.tiff,.geotiff,image/tiff"
+          className="hidden"
+          onChange={(event) => void onRasterFile(event.target.files?.[0] ?? null)}
+        />
+      </label>
+      {error ? (
+        <p role="alert" className="flex items-start gap-1 text-[10px] text-red-600 dark:text-red-400">
+          <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export default function LayerTree() {
+  const layers = useWorkbenchStore((s) => s.layers);
+  const refresh = useWorkbenchStore((s) => s.refresh);
+  const api = useWorkbenchStore((s) => s.api);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const [filter, setFilter] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const visibleCount = useWorkbenchStore(
+    (s) => s.layers.filter((layer) => s.styles[layer.id]?.visible).length,
+  );
+  const totalBytes = layers.reduce((sum, layer) => sum + Math.max(0, layer.size_bytes), 0);
+  const needle = filter.trim().toLowerCase();
+  const matched = needle ? layers.filter((layer) => layer.name.toLowerCase().includes(needle)) : layers;
+  const groups = GROUP_ORDER.map((group) => ({
+    group,
+    layers: matched.filter((layer) => layer.group === group),
+  }));
+
+  const onRasterFile = async (file: File | null) => {
+    if (!file || !api) return;
+    setImportError(null);
+    try {
+      appendLog(`importing ${file.name}…`);
+      await api.uploadRaster(file);
+      await refresh();
+      appendLog(`imported layer ${file.name} — it is in the tree now`);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Could not import that raster.");
+    }
+  };
+
+  return (
+    <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background">
+      <header className="border-b border-border">
+        <div className="flex items-baseline gap-2 px-3 pt-2">
+          <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Layers</h2>
+          <span className="ms-auto font-mono text-[10px] tabular-nums text-muted-foreground">
+            {layers.length === 0
+              ? "empty"
+              : `${visibleCount}/${layers.length} shown · ${formatBytes(totalBytes)}`}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 px-3 py-1.5">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={filter}
+              aria-label="Filter layers"
+              placeholder="Filter by name"
+              onChange={(event) => setFilter(event.target.value)}
+              className="w-full rounded border border-border bg-background py-0.5 pe-1.5 ps-6 text-[11px] placeholder:text-muted-foreground/70"
+            />
+          </div>
+          <button
+            type="button"
+            aria-label="Refresh layers"
+            title="Reload the layer list from the engine"
+            onClick={() => void refresh()}
+            className="rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <RotateCw className="h-3 w-3" />
+          </button>
+          <label
+            title="Import a GeoTIFF as a layer"
+            className="flex cursor-pointer items-center gap-1 rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <Upload className="h-3 w-3" />
+            <span className="sr-only">Import GeoTIFF</span>
+            <input
+              type="file"
+              accept=".tif,.tiff,.geotiff,image/tiff"
+              className="hidden"
+              onChange={(event) => void onRasterFile(event.target.files?.[0] ?? null)}
+            />
+          </label>
+        </div>
+        {importError ? (
+          <p role="alert" className="px-3 pb-1.5 text-[10px] text-red-600 dark:text-red-400">{importError}</p>
+        ) : null}
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {layers.length === 0 ? (
-          <p className="px-3 py-6 text-center text-xs text-muted-foreground">
-            No rasters yet. Fetch layers or run a survey and they appear here.
+          <EmptyState />
+        ) : matched.length === 0 ? (
+          <p className="px-3 py-6 text-center text-[11px] text-muted-foreground">
+            Nothing matches “{filter.trim()}”.
           </p>
         ) : (
           groups.map(({ group, layers: groupLayers }) => (
@@ -448,6 +663,7 @@ export default function LayerTree() {
           ))
         )}
       </div>
+
       <VectorSection />
     </div>
   );
