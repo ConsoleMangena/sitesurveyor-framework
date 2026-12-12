@@ -100,7 +100,7 @@ function nextId(prefix: string): string {
 /** Picker tooltip: every turn is billed in credits; the Mistral model rides
  *  the same ledger as everything else the assistant does. */
 const MODEL_PICKER_TITLE =
-  "Choose the model behind SiteSurveyor AI. Every reply costs SiteSurveyor credits — top up in Billing.";
+  "Choose the model behind SiteSurveyor AI. Every reply costs credits — top up in Billing.";
 
 /** One line per tool the agent can call, keyed by the name the runtime puts
  *  on its `tool` events. */

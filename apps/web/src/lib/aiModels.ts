@@ -26,13 +26,13 @@ export const AI_MODEL_OPTIONS: readonly AiModelOption[] = [
     id: "mistral-large-latest",
     label: "Mistral Large",
     provider: "mistral",
-    note: "Billed in SiteSurveyor credits",
+    note: "Billed in credits",
   },
   {
     id: "mistral-medium-latest",
     label: "Mistral Medium",
     provider: "mistral",
-    note: "Faster · billed in SiteSurveyor credits",
+    note: "Faster · billed in credits",
   },
 ];
 

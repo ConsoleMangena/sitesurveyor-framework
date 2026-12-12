@@ -508,7 +508,7 @@ export function ProfessionalPortfolioCard({
                       <p className="text-xs leading-relaxed text-muted-foreground">
                         {requiredFilled ? (
                           <>
-                            Costs <strong className="font-semibold text-foreground">5 SiteSurveyor credits</strong> per
+                            Costs <strong className="font-semibold text-foreground">5 credits</strong> per
                             run — it elevates what you&apos;ve already filled in, never invents
                             facts, and is billed before the model runs (refunded if it fails).
                           </>
@@ -1229,7 +1229,7 @@ export function ProfessionalPortfolioCard({
         title="AI portfolio studio"
         description="Mistral improves the profile you've already filled in — sharper wording, better skills, gaps filled — while keeping your facts. Review every change before publishing."
         size="md"
-        footerNote="Billed to this workspace's SiteSurveyor credits; refunded if generation fails."
+        footerNote="Billed to this workspace's credits; refunded if generation fails."
         footer={(
           <>
             <Button variant="outline" onClick={() => setAiOpen(false)} disabled={aiBusy}>
