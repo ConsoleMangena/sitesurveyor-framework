@@ -6,7 +6,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { getNavIcon } from "@/components/workspace/navIcons";
+import { NavIcon } from "@/components/workspace/navIcons";
 import type {
   WorkspaceNavGroup,
   WorkspaceView,
@@ -37,7 +37,7 @@ export function NavGroup({ group, activeView, onChangeView }: NavGroupProps) {
                 setOpenMobile(false);
               }}
             >
-              {getNavIcon(item.icon)}
+              <NavIcon icon={item.icon} />
               <span>{item.label}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import {
   Activity,
   Bell,
@@ -67,7 +66,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   truck: Truck,
 };
 
-export function getNavIcon(icon: string): ReactNode {
+/** The glyph for a workspace nav item, keyed by `WorkspaceNavItem.icon`. */
+export function NavIcon({ icon }: { icon: string }) {
   if (icon === "bot") {
     // SiteSurveyor agent brand mark — the official logo instead of a glyph.
     return (
