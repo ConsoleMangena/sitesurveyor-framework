@@ -20,11 +20,9 @@ import { EntityFilesCard } from "@/components/files/EntityFilesCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Switch } from "@/components/ui/switch";
 import { DialogTemplate } from "@/components/templates/DialogTemplate.tsx";
 import { PageForm } from "@/components/templates/PageForm.tsx";
 import {
@@ -186,7 +184,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [workspaceName, setWorkspaceName] = useState<string>("Our Company");
+  const [, setWorkspaceName] = useState<string>("Our Company");
   const [activeTab, setActiveTab] = useState<Tab>("register");
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");

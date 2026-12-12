@@ -139,7 +139,9 @@ pub fn engine_start(app: AppHandle) -> Result<serde_json::Value, String> {
         command.creation_flags(0x08000000);
     }
 
-    let mut child = command.spawn().map_err(|e| format!("failed to spawn engine: {e}"))?;
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("failed to spawn engine: {e}"))?;
     let stdout = child.stdout.take().ok_or("engine stdout unavailable")?;
     let stderr = child.stderr.take();
 
@@ -156,7 +158,8 @@ pub fn engine_start(app: AppHandle) -> Result<serde_json::Value, String> {
                 if let Ok(port) = port_str.trim().parse::<u16>() {
                     let state = ready_handle.state::<EngineState>();
                     state.port.store(port, Ordering::Relaxed);
-                    let _ = ready_handle.emit("engine://ready", serde_json::json!({ "port": port }));
+                    let _ =
+                        ready_handle.emit("engine://ready", serde_json::json!({ "port": port }));
                     continue;
                 }
             }
@@ -165,8 +168,7 @@ pub fn engine_start(app: AppHandle) -> Result<serde_json::Value, String> {
             }
         }
         // The stream closed: the child exited (normally or by crashing).
-        let tail_snapshot =
-            serde_json::json!({ "stderr": tail_for_stdout.lock().map(|t| t.clone()).unwrap_or_default() });
+        let tail_snapshot = serde_json::json!({ "stderr": tail_for_stdout.lock().map(|t| t.clone()).unwrap_or_default() });
         let _ = ready_handle.emit("engine://exited", tail_snapshot);
     });
 
@@ -236,9 +238,10 @@ pub async fn workbench_open(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(WORKBENCH_WINDOW) {
         let _ = window.unminimize();
         let _ = window.set_focus();
-        let _ = window.eval(&format!(
+        let _ = window.eval(format!(
             "if (window.location.pathname !== {route}) window.location.assign({route});",
-            route = serde_json::to_string(WORKBENCH_ROUTE).unwrap_or_else(|_| "\"/workbench\"".into())
+            route =
+                serde_json::to_string(WORKBENCH_ROUTE).unwrap_or_else(|_| "\"/workbench\"".into())
         ));
         return Ok(());
     }
@@ -257,9 +260,10 @@ pub async fn workbench_open(app: AppHandle) -> Result<(), String> {
         .on_navigation(move |url| super::on_navigation(&navigation_handle, url))
         .on_new_window(move |url, _features| super::on_new_window(&new_window_handle, url))
         .on_page_load(|window, _payload| {
-            let _ = window.eval(&format!(
+            let _ = window.eval(format!(
                 "if (window.location.pathname !== {route}) window.location.assign({route});",
-                route = serde_json::to_string(WORKBENCH_ROUTE).unwrap_or_else(|_| "\"/workbench\"".into())
+                route = serde_json::to_string(WORKBENCH_ROUTE)
+                    .unwrap_or_else(|_| "\"/workbench\"".into())
             ));
         })
         .build()

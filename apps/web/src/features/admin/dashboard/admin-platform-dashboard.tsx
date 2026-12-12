@@ -5,7 +5,6 @@ import {
   Activity,
   ArrowRight,
   Briefcase,
-  GraduationCap,
   RefreshCw,
   Sparkles,
   UserCheck,

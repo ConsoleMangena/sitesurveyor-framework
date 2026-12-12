@@ -1,5 +1,4 @@
 import { supabase } from "../supabase/client.ts";
-import type { Json } from "../supabase/types.ts";
 
 /**
  * Persistence for the Home "Getting started" checklist

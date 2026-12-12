@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import AuthBackground from "../AuthBackground";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { cn } from "@/lib/utils";

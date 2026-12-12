@@ -112,7 +112,10 @@ pub struct PrepareResult {
 }
 
 fn config_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|dir| dir.join("engine.json"))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join("engine.json"))
 }
 
 /// The interpreter the operator chose last time, if it is still recorded.
@@ -214,7 +217,10 @@ fn probe(program: &str, args: &[String]) -> PythonReport {
         minor: 0,
         bits: 0,
         ok: false,
-        missing: REQUIRED_MODULES.iter().map(|name| name.to_string()).collect(),
+        missing: REQUIRED_MODULES
+            .iter()
+            .map(|name| name.to_string())
+            .collect(),
         gdal: None,
         proj: None,
         in_venv: false,
@@ -277,10 +283,17 @@ fn probe(program: &str, args: &[String]) -> PythonReport {
         proj: Option<String>,
     }
 
-    let line = stdout.lines().rev().find(|line| line.trim_start().starts_with('{'));
+    let line = stdout
+        .lines()
+        .rev()
+        .find(|line| line.trim_start().starts_with('{'));
     let Some(line) = line else {
         // The Store stub prints nothing and exits 0; a non-Python prints usage.
-        let detail = stderr.lines().next().unwrap_or("printed no result").to_string();
+        let detail = stderr
+            .lines()
+            .next()
+            .unwrap_or("printed no result")
+            .to_string();
         return PythonReport {
             error: Some(format!("not a working Python: {detail}")),
             ..base
@@ -308,7 +321,10 @@ fn probe(program: &str, args: &[String]) -> PythonReport {
         ));
     }
     if error.is_some() {
-        missing = REQUIRED_MODULES.iter().map(|name| name.to_string()).collect();
+        missing = REQUIRED_MODULES
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
     }
 
     PythonReport {
@@ -365,7 +381,14 @@ fn candidates(app: &AppHandle, engine: &Path) -> Vec<PythonChoice> {
         push(PathBuf::from("python"), Vec::new());
         push(PathBuf::from("python3"), Vec::new());
     } else {
-        for name in ["python3.14", "python3.13", "python3.12", "python3.11", "python3", "python"] {
+        for name in [
+            "python3.14",
+            "python3.13",
+            "python3.12",
+            "python3.11",
+            "python3",
+            "python",
+        ] {
             push(PathBuf::from(name), Vec::new());
         }
     }
@@ -424,7 +447,10 @@ pub fn resolve(app: &AppHandle, engine: &Path) -> Result<PythonChoice, String> {
 
 /// Run a command to completion, capturing its output, with a timeout.
 fn run_capture(mut command: Command, timeout: Duration) -> Result<(bool, String), String> {
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -465,7 +491,8 @@ pub fn install_requirements(app: &AppHandle, python: &str) -> PrepareResult {
     let Ok(engine) = crate::engine::engine_dir_for_setup() else {
         return PrepareResult {
             ok: false,
-            log: "The engine checkout was not found, so there are no requirements to install.".into(),
+            log: "The engine checkout was not found, so there are no requirements to install."
+                .into(),
             python: None,
             choice: None,
         };
@@ -589,7 +616,10 @@ pub fn prepare_env(app: &AppHandle) -> PrepareResult {
                 ok: report.ok,
                 log: format!("{log}\n{}", report.summary()),
                 python: Some(program.clone()),
-                choice: Some(PythonChoice { program, args: Vec::new() }),
+                choice: Some(PythonChoice {
+                    program,
+                    args: Vec::new(),
+                }),
             };
         }
         log.push_str("uv did not produce an interpreter; falling back to venv.\n");
@@ -648,7 +678,10 @@ pub fn prepare_env(app: &AppHandle) -> PrepareResult {
         ok: report.ok,
         log: format!("{log}\n{}", report.summary()),
         python: Some(program.clone()),
-        choice: Some(PythonChoice { program, args: Vec::new() }),
+        choice: Some(PythonChoice {
+            program,
+            args: Vec::new(),
+        }),
     }
 }
 
@@ -660,14 +693,21 @@ pub fn engine_python_report(app: AppHandle) -> Result<Vec<PythonReport>, String>
 }
 
 #[tauri::command]
-pub fn engine_set_python(app: AppHandle, program: String, args: Vec<String>) -> Result<PythonReport, String> {
+pub fn engine_set_python(
+    app: AppHandle,
+    program: String,
+    args: Vec<String>,
+) -> Result<PythonReport, String> {
     if program.trim().is_empty() {
         return Err("Pick an interpreter first.".into());
     }
     let choice = PythonChoice { program, args };
     let report = probe_choice(&choice);
     if !report.ok {
-        return Err(format!("That interpreter cannot run the engine: {}", report.summary()));
+        return Err(format!(
+            "That interpreter cannot run the engine: {}",
+            report.summary()
+        ));
     }
     save_choice(&app, &choice)?;
     Ok(report)

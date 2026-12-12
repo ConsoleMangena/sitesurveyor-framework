@@ -20,10 +20,8 @@ import ErrorNotice from "../errors/ErrorNotice";
 import { DialogTemplate } from "../templates/DialogTemplate";
 import {
   buildMethodList,
-  LINK_WALLET_STATEMENT,
   linkEmailSignIn,
   linkWalletToAccount,
-  UNLINK_WALLET_STATEMENT,
   unlinkEmailSignIn,
   unlinkWalletFromAccount,
   type SignInMethod,
@@ -145,8 +143,6 @@ export default function AccountSecurity({
     chain: "ethereum" | "solana",
     address: string,
   ) {
-    const statement =
-      mode === "link" ? LINK_WALLET_STATEMENT : UNLINK_WALLET_STATEMENT;
     const chainId = chain === "ethereum" ? ethereum.chainId : undefined;
 
     if (mode === "link") {

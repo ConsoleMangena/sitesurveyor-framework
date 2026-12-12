@@ -15,7 +15,7 @@ import {
   Download,
   Loader2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { aoiFromShapefile } from "@/lib/surveys/shapefile";
 import { useWorkbenchStore } from "./workbench-store";
@@ -38,13 +38,18 @@ function AoiForm() {
   const [address] = useState("");
   const [applying, setApplying] = useState(false);
   const [aoiError, setAoiError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!aoi) return;
-    setLat(aoi.lat);
-    setLon(aoi.lon);
-    setHalfDeg(aoi.half_deg);
-  }, [aoi]);
+  // The engine's AOI wins whenever it changes (a fetch elsewhere, another
+  // window, a reset). The draft is adjusted during render instead of from an
+  // effect, so the fields never paint one frame of stale values.
+  const [syncedAoi, setSyncedAoi] = useState(aoi);
+  if (aoi !== syncedAoi) {
+    setSyncedAoi(aoi);
+    if (aoi) {
+      setLat(aoi.lat);
+      setLon(aoi.lon);
+      setHalfDeg(aoi.half_deg);
+    }
+  }
 
   const submit = async (polygonOverride?: Array<[number, number]> | null) => {
     setApplying(true);

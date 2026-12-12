@@ -46,7 +46,7 @@ export default function PmtilesOverlay({
   onUnavailable,
 }: PmtilesOverlayProps) {
   const map = useMap();
-  const [unavailable, setUnavailable] = useState(false);
+  const [, setUnavailable] = useState(false);
   // Ticks up when the layer lands, so the opacity effect also catches the
   // creation itself and not only later slider moves.
   const [layerTick, setLayerTick] = useState(0);

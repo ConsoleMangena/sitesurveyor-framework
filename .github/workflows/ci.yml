@@ -44,10 +44,10 @@ jobs:
             printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY"
           } > .env
 
-      # --max-warnings freezes the current warning count (67) so lint debt
+      # --max-warnings freezes the current warning count (43) so lint debt
       # cannot grow; lower it as warnings are fixed, never raise it.
       - name: Lint
-        run: npm run lint -- --max-warnings 67
+        run: npm run lint -- --max-warnings 43
 
       - name: Typecheck
         run: npm run typecheck
@@ -147,7 +147,9 @@ jobs:
             apps/engine/requirements-dev.txt
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        # The workbench tests import fastapi, which the deployed worker does not
+        # need and therefore keeps out of requirements.txt.
+        run: pip install -r requirements-dev.txt -r requirements-workbench.txt
 
       - name: Run tests
         run: pytest -q
@@ -226,15 +228,15 @@ jobs:
           fail() { echo "FAIL: $1"; exit 1; }
 
           tables=$(q "select count(*) from pg_tables where schemaname='public'")
-          views=$(q "select count(*) from pg_views where schemaname='public'")
           policies=$(q "select count(*) from pg_policies where schemaname='public'")
-          echo "tables=$tables views=$views policies=$policies"
-          [ "$tables" -ge 80 ] || fail "expected at least 80 public tables, got $tables"
-          [ "$views" -ge 12 ] || fail "expected at least 12 public views, got $views"
-          [ "$policies" -ge 170 ] || fail "expected at least 170 policies, got $policies"
+          echo "tables=$tables policies=$policies"
+          # 72 tables and 202 policies is the fresh schema after the marketplace
+          # removal; the floors only catch a migration that silently drops out.
+          [ "$tables" -ge 72 ] || fail "expected at least 72 public tables, got $tables"
+          [ "$policies" -ge 200 ] || fail "expected at least 200 policies, got $policies"
 
           # Base-schema relations the app queries directly.
-          for t in workspaces workspace_members projects assets marketplace_listings                    marketplace_orders professionals project_cad_drawings survey_runs; do
+          for t in workspaces workspace_members projects assets professionals project_cad_drawings survey_runs; do
             n=$(q "select count(*) from pg_tables where schemaname='public' and tablename='$t'")
             [ "$n" = "1" ] || fail "missing table $t"
           done
@@ -246,18 +248,18 @@ jobs:
           done
 
           # Feature tables from the 20261203–20261209 migrations.
-          for t in workspace_templates referrals marketplace_listing_reviews marketplace_listing_price_history; do
+          for t in workspace_templates referrals; do
             n=$(q "select count(*) from pg_tables where schemaname='public' and tablename='$t'")
             [ "$n" = "1" ] || fail "missing table $t"
           done
           # New columns the app reads directly.
-          for col in "academy_courses prerequisite_id" "survey_runs batch_id" "survey_runs recurrence" "invoices reminder_count" "market_saved_searches notify_on_match" "profiles referral_code"; do
+          for col in "academy_courses prerequisite_id" "survey_runs batch_id" "survey_runs recurrence" "invoices reminder_count" "profiles referral_code"; do
             set -- $col
             n=$(q "select count(*) from information_schema.columns where table_schema='public' and table_name='$1' and column_name='$2'")
             [ "$n" = "1" ] || fail "missing column $1.$2"
           done
-          # Templates ship seeded by migration; courses and market listings ship
-          # EMPTY by design (dummy data was removed) and are admin/user-created.
+          # Templates ship seeded by migration; courses ship EMPTY by design
+          # (dummy data was removed) and are admin-created.
           n=$(q "select count(*) from public.workspace_templates where active")
           [ "$n" -ge 2 ] || fail "expected at least 2 active workspace templates, got $n"
           # Recurring-survey and referral helpers exist on a fresh schema.
@@ -278,64 +280,22 @@ jobs:
           visible=$(q "set role anon; select count(*) from public.academy_courses" | grep -E '^[0-9]+$' | tail -1)
           [ "$visible" = "$published" ] || fail "anon must see exactly the published courses ($published), got $visible"
 
-          # Market listings ship empty (no dummy data); the public view and the
-          # base table's policies must exist.
-          n=$(q "select count(*) from pg_views where schemaname='public' and viewname='public_market_listings'")
-          [ "$n" = "1" ] || fail "public_market_listings view missing"
-          n=$(q "select count(*) from pg_policies where schemaname='public' and tablename='marketplace_listings'")
-          [ "$n" -ge 1 ] || fail "marketplace_listings should have policies, got $n"
+          # The certificate lookup is the one public view the app still serves.
+          n=$(q "select count(*) from pg_views where schemaname='public' and viewname='academy_certificate_verify'")
+          [ "$n" = "1" ] || fail "academy_certificate_verify view missing"
 
-          # Functions added by the newest migrations must exist.
-          q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-             where n.nspname='public' and p.proname='market_listing_payout'" | grep -q 1             || fail "market_listing_payout() missing"
-
-      # The order-status guard is the only thing standing between a browser and
-      # a self-declared "paid". Prove it still fires on a freshly built schema.
-      - name: Payment status cannot be self-declared
-        shell: bash
-        run: |
-          set -euo pipefail
-          DB=$(docker ps --format '{{.Names}}' | grep '^supabase_db_' | head -1)
-          q() { docker exec "$DB" psql -U postgres -d postgres -tAc "$1"; }
-
-          # Fixture rows the order's foreign keys point at (seed data was removed,
-          # so the test creates its own user/workspace/listing).
-          q "insert into auth.users (id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
-             values ('e0000000-0000-4000-8000-000000000099','authenticated','authenticated','ci@example.com','',now(),now(),now())
-             on conflict (id) do nothing;
-             insert into public.workspaces (id, name, type, owner_user_id)
-             values ('e0000000-0000-4000-8000-000000000001','CI fixture','business','e0000000-0000-4000-8000-000000000099')
-             on conflict (id) do nothing;
-             insert into public.marketplace_listings (id, workspace_id, name, type, condition, price, currency, seller, location)
-             values ('e2000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000001','CI fixture listing','sale','new',10,'USD','CI','Harare')
-             on conflict (id) do nothing;
-             insert into public.workspace_members (workspace_id, user_id, role, status)
-             values ('e0000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000099','owner','active')
-             on conflict do nothing"
-          order_id=$(q "with ins as (
-              insert into public.marketplace_orders
-                (listing_id, listing_workspace_id, buyer_workspace_id, amount, currency, provider, payment_status)
-              values ('e2000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000001',
-                      'e0000000-0000-4000-8000-000000000001',10,'USDC','solana','pending')
-              returning id
-            ) select id from ins" | tr -d '[:space:]')
-          case "$order_id" in
-            *[!0-9a-f-]*|'') echo "FAIL: could not create a pending order (got '$order_id')"; exit 1 ;;
-          esac
-          echo "order=$order_id"
-
-          # RLS is disabled for this transaction only so the test exercises the
-          # trigger rather than the policy that would otherwise filter the row.
-          out=$(docker exec "$DB" psql -U postgres -d postgres -v ON_ERROR_STOP=0 -c             "begin; alter table public.marketplace_orders disable row level security;
-             set local role authenticated;
-             update public.marketplace_orders set payment_status='completed' where id='$order_id';
-             rollback;" 2>&1 || true)
-          echo "$out"
-          echo "$out" | grep -q "Payments are confirmed from the transaction"             || { echo "FAIL: a client could mark its own order completed"; exit 1; }
-
-          status=$(q "set request.jwt.claim.sub = 'e0000000-0000-4000-8000-000000000099'; select public.market_order_attach_signature('$order_id','5sig')" | grep -E '^[a-z]+$' | tail -1)
-          [ "$status" = "submitted" ] || { echo "FAIL: attach signature returned '$status'"; exit 1; }
-          echo "signature attached -> $status"
+          # The marketplace was removed: its tables, its public views and its
+          # payout RPC must not come back.
+          for t in marketplace_listings marketplace_orders marketplace_requests market_saved_searches; do
+            n=$(q "select count(*) from pg_tables where schemaname='public' and tablename='$t'")
+            [ "$n" = "0" ] || fail "removed table $t is back"
+          done
+          n=$(q "select count(*) from pg_views where schemaname='public' and viewname in ('public_market_listings','public_market_professionals')")
+          [ "$n" = "0" ] || fail "a removed public market view is back"
+          if q "select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+                where n.nspname='public' and p.proname='market_listing_payout'" | grep -q 1; then
+            fail "removed market_listing_payout() is back"
+          fi
 
       # Security hardening pins (20261202000000): notification inserts must be
       # attributed to the caller, and the admin summary RPC must refuse non-admins.
