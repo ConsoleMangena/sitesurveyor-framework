@@ -28,6 +28,15 @@ describe("targetProblem", () => {
     expect(targetProblem({ ...target, half_deg: Number.NaN })).toMatch(/half-size/);
   });
 
+  it("does not bound the box of a ring, which the engine derives itself", () => {
+    // A 1.05° ring is inside the engine's 16M-cell budget, and the engine
+    // reports its half extent as 0.525 — above the 0.5 a payload may carry.
+    // That number comes back through /health and used to block every Apply.
+    const ring: Array<[number, number]> = [[29.3, -20], [30.35, -20], [30.35, -18.95], [29.3, -18.95]];
+    expect(targetProblem({ ...target, half_deg: 0.525, polygon: ring })).toBeNull();
+    expect(targetProblem({ ...target, half_deg: 0.525 })).toMatch(/half-size/);
+  });
+
   it("reads a polygon only when it has corners", () => {
     expect(targetProblem({ ...target, polygon: [] })).toBeNull();
     expect(targetProblem({ ...target, polygon: [[29.7, -19.6], [30, -19.6]] })).toMatch(/three corners/);

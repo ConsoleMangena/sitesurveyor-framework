@@ -52,7 +52,9 @@ function AoiForm() {
     if (aoi) {
       setLat(aoi.lat);
       setLon(aoi.lon);
-      setHalfDeg(aoi.half_deg);
+      // A ring's box is the ring's own extent, which a valid ring can push
+      // past the payload's 0.5 ceiling; the form shows what it can send.
+      setHalfDeg(clampHalfDeg(aoi.half_deg));
     }
   }
 

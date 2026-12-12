@@ -30,6 +30,21 @@ describe("applyTarget", () => {
     expect(setTarget).not.toHaveBeenCalled();
   });
 
+  it("sends a payload half-size the engine takes when a ring is the AOI", async () => {
+    const ring: Array<[number, number]> = [[29.3, -20], [30.35, -20], [30.35, -18.95], [29.3, -18.95]];
+    await useWorkbenchStore
+      .getState()
+      .applyTarget({ lat: -19.475, lon: 29.825, half_deg: 0.525, client: "", address: "", polygon: ring });
+    expect(setTarget).toHaveBeenCalledWith({
+      lat: -19.475,
+      lon: 29.825,
+      half_deg: 0.5,
+      client: "",
+      address: "",
+      polygon: ring,
+    });
+  });
+
   it("posts a target inside the engine's range", async () => {
     await useWorkbenchStore
       .getState()

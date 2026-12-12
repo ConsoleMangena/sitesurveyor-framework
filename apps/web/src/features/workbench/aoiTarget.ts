@@ -37,28 +37,30 @@ export function targetProblem(target: TargetDraft): string | null {
   if (!Number.isFinite(target.lon) || Math.abs(target.lon) > MAX_LONGITUDE) {
     return `Longitude must be a number between -${MAX_LONGITUDE} and ${MAX_LONGITUDE}.`;
   }
+  const polygon = target.polygon ?? [];
+  if (polygon.length > 0) {
+    if (polygon.length < 3) return "A polygon AOI needs at least three corners.";
+    for (const corner of polygon) {
+      const [lon, lat] = corner;
+      if (
+        !Number.isFinite(lon) ||
+        !Number.isFinite(lat) ||
+        Math.abs(lon) > MAX_LONGITUDE ||
+        Math.abs(lat) > MAX_LATITUDE
+      ) {
+        return "Every polygon corner must be a longitude/latitude pair on the map.";
+      }
+    }
+    return null;
+  }
+
+  // A box AOI is the half-size, so it has to be one the engine takes.
   if (
     !Number.isFinite(target.half_deg) ||
     target.half_deg < MIN_HALF_DEG ||
     target.half_deg > MAX_HALF_DEG
   ) {
     return `AOI half-size must be between ${MIN_HALF_DEG}° and ${MAX_HALF_DEG}°.`;
-  }
-
-  const polygon = target.polygon ?? [];
-  if (polygon.length === 0) return null;
-  if (polygon.length < 3) return "A polygon AOI needs at least three corners.";
-
-  for (const corner of polygon) {
-    const [lon, lat] = corner;
-    if (
-      !Number.isFinite(lon) ||
-      !Number.isFinite(lat) ||
-      Math.abs(lon) > MAX_LONGITUDE ||
-      Math.abs(lat) > MAX_LATITUDE
-    ) {
-      return "Every polygon corner must be a longitude/latitude pair on the map.";
-    }
   }
   return null;
 }

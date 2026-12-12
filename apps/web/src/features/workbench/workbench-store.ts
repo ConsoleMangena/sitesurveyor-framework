@@ -353,13 +353,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!api) return;
     // The engine answers an out-of-range AOI with HTTP 422 and a list of
     // details; say what is wrong in the panel instead of posting it.
-    const problem = targetProblem(payload);
+    // With a ring the box comes from the ring and can exceed the payload's 0.5
+    // ceiling — the payload still has to send one the engine takes.
+    const target = (payload.polygon?.length ?? 0) > 0
+      ? { ...payload, half_deg: clampHalfDeg(payload.half_deg) }
+      : payload;
+    const problem = targetProblem(target);
     if (problem) throw new Error(problem);
-    await api.setTarget(payload);
+    await api.setTarget(target);
     await get().refresh();
     get().appendLog(
-      `target set: ${payload.lat.toFixed(5)}, ${payload.lon.toFixed(5)} (${payload.half_deg}° half)` +
-        (payload.polygon ? " [polygon AOI]" : ""),
+      `target set: ${target.lat.toFixed(5)}, ${target.lon.toFixed(5)} (${target.half_deg}° half)` +
+        (target.polygon ? " [polygon AOI]" : ""),
     );
   },
 }));
