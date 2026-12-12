@@ -129,6 +129,34 @@ markers, the buffered session, or the `PASSWORD_RECOVERY` event) and routes it t
 so those links work without a redirect target. Prefer requesting recovery from `/forgot-password`,
 which sets the target explicitly.
 
+### The second factor: a code over SMS (Twilio)
+
+From **Account → Security** a signed-in user can enrol a phone as a second factor
+(`components/auth/PhoneTwoFactor.tsx` over `lib/auth/phone-factor.ts`). A phone number is never a
+way in: Twilio only carries the six-digit code Supabase Auth mints when a factor is challenged, at
+enrolment and again at every sign-in afterwards. Supabase owns the whole factor lifecycle
+(enrol → challenge → verify → unenrol); the app is a thin typed wrapper plus the number
+normalisation (`normalizePhone` refuses anything that is not already E.164).
+
+A session that has presented a credential but not the code is `aal1`. Every protected route renders
+`components/auth/SecondFactorGate.tsx` in that state — the code is asked for before any page
+renders — and the same line is enforced in the database, not just the UI:
+`migrations/20261231140000_require_second_factor.sql` defines `second_factor_pending()` and adds
+restrictive policies on `projects`, `survey_runs` and `eo_outcomes` that hold back any `aal1`
+session whose account has a verified factor. A stolen session therefore cannot read client data via
+PostgREST just by skipping the screen, and an account that never enrolled keeps full access.
+
+Recovery: a user who loses the phone cannot reach `aal2` on their own. The documented path is a
+platform admin deleting the row from `auth.mfa_factors` for that account, which drops it back to a
+single factor, after which the gate stops asking.
+
+| Setting | Local | Hosted |
+| --- | --- | --- |
+| SMS provider | `[auth.sms.twilio]` in `supabase/config.toml`, reading `env()` from the root `.env` | Dashboard → Authentication → Sign In / Providers → Phone → Twilio |
+| Credentials | `SUPABASE_AUTH_SMS_TWILIO_ACCOUNT_SID`, `SUPABASE_AUTH_SMS_TWILIO_MESSAGE_SERVICE_SID`, `SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN` in the gitignored root `.env` | the same three values pasted into the dashboard |
+| MFA via phone | `[auth.mfa.phone]` `enroll_enabled` + `verify_enabled` in the committed config | Dashboard → Authentication → Multi-factor (MFA) → Phone |
+| Codes without SMS | `[auth.sms.test_otp]` fixed numbers/codes; the local auth token stays a placeholder so no real SMS is ever sent | never push this block — a fixed code in production defeats the factor |
+
 ## 5. Security properties
 
 | Threat | Defence |
@@ -141,6 +169,8 @@ which sets the target explicitly.
 | Wallet unlink without ownership proof | Fresh nonce → sign → consume → unlink chain, valid 5 minutes |
 | Credential leakage | No private keys or secrets in the bundle; service-role key only inside edge functions |
 | Enumeration / abuse | GoTrue rate limits plus per-IP limits in the edge function |
+| A session that skips the code screen | `aal2` is enforced by restrictive policies on `projects`, `survey_runs` and `eo_outcomes`, not by the route |
+| A fixed test code reaching production | `[auth.sms.test_otp]` is local-only; the scoped push pattern below never carries it |
 
 ## 6. Configuration
 
@@ -156,7 +186,8 @@ GitHub stays disabled locally until an OAuth app exists
 
 Hosted project: enable the Web3 Ethereum and Solana providers, GitHub (callback URL `<origin>/auth/callback`),
 manual linking, email confirmation, and a real SMTP provider — without SMTP, confirmation and reset
-mail never arrive. Set the site URL and redirect URLs (`/auth/callback`, `/reset-password`,
+mail never arrive. For the phone second factor, enable the Phone provider with Twilio (Account SID,
+Auth Token, Messaging Service SID) and turn on Phone MFA (enroll + verify). Set the site URL and redirect URLs (`/auth/callback`, `/reset-password`,
 `/verify-email`, `/*`). The desktop shell needs no entry of its own: it comes back through the bridge
 page on this origin, which is covered by `/*`.
 
@@ -184,7 +215,12 @@ The hosted sender is Titan SMTP (`info@sitesurveyor.tech`) and is intentionally 
 committed config, so CLI pushes preserve it without requiring its password in the repository.
 **Before any full hosted `config push`, reconcile unrelated config differences and export every
 referenced provider secret.** In particular, do not overwrite hosted Twilio or pooler settings, and
-do not blank `GITHUB_CLIENT_SECRET`. For an email-only deployment, generate a temporary CLI workdir
+do not blank `GITHUB_CLIENT_SECRET`. The `[auth.sms]`/`[auth.sms.twilio]` blocks reference
+`SUPABASE_AUTH_SMS_TWILIO_ACCOUNT_SID`, `SUPABASE_AUTH_SMS_TWILIO_MESSAGE_SERVICE_SID` and
+`SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN` — all three must be exported in the shell before a push that
+includes them, or the push fails on the missing variables (that guard is intentional: it is what
+stops a push from silently blanking the hosted provider). Never push `[auth.sms.test_otp]`: a fixed
+code on the hosted project defeats the second factor. For an email-only deployment, generate a temporary CLI workdir
 containing `supabase/config.toml` with only the `[auth.email.template.*]` and
 `[auth.email.notification.*]` blocks plus `supabase/templates/`, then run
 `supabase config push --workdir <temporary-workdir> --project-ref sqkvhbzgbifvysfhxvrd`.
