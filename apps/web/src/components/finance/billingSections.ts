@@ -22,7 +22,7 @@ export const BILLING_SECTIONS: BillingSectionMeta[] = [
   },
   {
     id: "credits",
-    label: "SiteSurveyor credits",
+    label: "Credits",
     description: "Buy credits and see every call that spent them.",
   },
   {

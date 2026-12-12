@@ -74,7 +74,7 @@ export default function AiCreditsSection({
       setBalance(nextBalance);
       setEntries(nextEntries);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Unable to load SiteSurveyor credits.");
+      setError(err instanceof Error ? err.message : "Unable to load credits.");
     } finally {
       setLoading(false);
     }
@@ -138,7 +138,7 @@ export default function AiCreditsSection({
   const columnCount = isPlatformAdmin ? 6 : 5;
 
   return (
-    <DashboardSection title="SiteSurveyor credits">
+    <DashboardSection title="Credits">
       <KpiGrid>
         <KpiCard
           title="Available credits"
@@ -159,7 +159,7 @@ export default function AiCreditsSection({
         kind="ai_credits"
         walletBalance={walletBalance}
         headline={(pkg) =>
-          `${(pkg.credits ?? 0).toLocaleString()} SiteSurveyor credits`
+          `${(pkg.credits ?? 0).toLocaleString()} credits`
         }
         unitNote={(pkg) =>
           pkg.credits

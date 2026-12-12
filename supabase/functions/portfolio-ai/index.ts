@@ -144,7 +144,7 @@ async function charge(
       ok: false,
       status: 402,
       error:
-        "Not enough SiteSurveyor credits for this generation. Top up in Billing, then try again.",
+        "Not enough credits for this generation. Top up in Billing, then try again.",
     };
   }
   // Fail closed: never run a paid model call we could not bill.

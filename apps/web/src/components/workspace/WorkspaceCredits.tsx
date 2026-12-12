@@ -83,8 +83,8 @@ export function WorkspaceCredits({
       variant="ghost"
       size="sm"
       onClick={() => onChangeView("billing")}
-      title="SiteSurveyor credits"
-      aria-label={`SiteSurveyor credits: ${loading ? "loading" : value.toLocaleString()}`}
+      title="Credits"
+      aria-label={`Credits: ${loading ? "loading" : value.toLocaleString()}`}
       className="h-8 shrink-0 gap-1.5 rounded-full border border-warning/25 bg-warning/10 px-2.5 text-warning hover:bg-warning/20 hover:text-warning"
     >
       <Coins className="size-4" aria-hidden="true" />
