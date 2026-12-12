@@ -16,15 +16,6 @@ const AUTH_USER = {
   identities: [],
 };
 
-// The page now carries the SMS factor section; keep its Auth reads out of this
-// page-level test, which is about the methods list.
-vi.mock("../../lib/auth/phone-factor.ts", () => ({
-  listPhoneFactors: async () => [],
-  enrolPhoneFactor: async () => ({ factorId: "f1", challengeId: "c1" }),
-  verifyPhoneFactor: async () => undefined,
-  removePhoneFactor: async () => undefined,
-}));
-
 vi.mock("../../lib/auth/session.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/auth/session.ts")>()),
   getCurrentUser: (...args: unknown[]) => mockGetCurrentUser(...args),
