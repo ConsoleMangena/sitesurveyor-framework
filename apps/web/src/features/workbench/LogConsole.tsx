@@ -3,7 +3,6 @@
  * fetch, survey or dossier job runs.
  */
 
-import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";

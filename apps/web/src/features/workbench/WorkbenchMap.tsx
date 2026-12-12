@@ -106,11 +106,6 @@ function Identify({ enabled }: { enabled: boolean }) {
   const [results, setResults] = useState<IdentifyResult[] | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    setPoint(null);
-    setResults(null);
-  }, [enabled]);
-
   const visibleIds = useMemo(
     () =>
       layers
@@ -174,10 +169,6 @@ function DrawPolygon({ enabled, onDone }: { enabled: boolean; onDone: () => void
   const appendLog = useWorkbenchStore((s) => s.appendLog);
   const [draft, setDraft] = useState<LatLngTuple[]>([]);
   const map = useMap();
-
-  useEffect(() => {
-    if (!enabled) setDraft([]);
-  }, [enabled]);
 
   useMapEvents({
     click(event) {
@@ -623,8 +614,17 @@ export default function WorkbenchMap({
         <FitAoi bounds={bounds ?? [29.7, -19.6, 30, -19.4]} />
         <FlyToController />
         <CanvasReadout onCursor={onCursor} onZoom={onZoom} />
-        <Identify enabled={identifyMode && !drawMode && !measureMode} />
-        <DrawPolygon enabled={drawMode} onDone={() => onDrawDone?.()} />
+        {/* Remounting on a mode flip is what clears the previous clicks; the
+            components keep no reset effect of their own. */}
+        <Identify
+          key={identifyMode && !drawMode && !measureMode ? "identify-on" : "identify-off"}
+          enabled={identifyMode && !drawMode && !measureMode}
+        />
+        <DrawPolygon
+          key={drawMode ? "draw-on" : "draw-off"}
+          enabled={drawMode}
+          onDone={() => onDrawDone?.()}
+        />
         {measureMode ? (
           <Measure key={measureMode} mode={measureMode} onMeasure={onMeasure} />
         ) : null}

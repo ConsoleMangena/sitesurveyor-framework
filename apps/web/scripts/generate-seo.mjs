@@ -1,16 +1,16 @@
 /**
  * The SEO files the server hands out.
  *
- *   sitemap.xml   the public pages and the journal posts, so a crawler can
+ *   sitemap.xml   the public pages the route table lists, so a crawler can
  *                 find them without following links through a single-page app
  *   robots.txt    the signed-in surfaces, listed once, so the same list can
  *                 also be sent as `X-Robots-Tag` by the server
- *   og/*.jpg      the 1200x630 share cards, built from the licensed photographs
- *                 the site already uses
+ *   og/site.jpg   the 1200x630 brand card the head tags point at
  *
- * Everything is derived from the route table and the content modules, so the
- * sitemap can never list a page that does not exist and a share card can never
- * point at a photo the site does not ship.
+ * The app is a system now: there is no marketing surface and no journal in
+ * this repository, so the route table is empty and the sitemap carries no
+ * urls. Everything here is still derived from that table, so a public page
+ * added there appears in both files without a second edit.
  *
  * The TypeScript sources are bundled in memory with esbuild and imported from
  * there — the same modules the app uses, not a copy of them.
@@ -32,7 +32,7 @@ const ORIGIN = (
 const WIDTH = 1200;
 const HEIGHT = 630;
 
-/** Load the route table, the content module and the builders as one module. */
+/** Load the route table and the builders, straight from the sources. */
 async function loadSiteModules() {
   const result = await build({
     stdin: {
@@ -41,9 +41,6 @@ async function loadSiteModules() {
         'export * from "./src/lib/seo/meta.ts";',
         'export * from "./src/lib/seo/sitemap.ts";',
         'export * from "./src/lib/seo/robots.ts";',
-        'export * from "./src/lib/content/journal.ts";',
-        'export * from "./src/lib/content/journalPhotos.ts";',
-        'export * from "./src/lib/content/surveyPhotos.ts";',
       ].join("\n"),
       resolveDir: appRoot,
       loader: "ts",
@@ -61,55 +58,12 @@ async function loadSiteModules() {
   return import(pathToFileURL(file).href);
 }
 
-/** Split a long title into lines that fit the card. */
-function wrapTitle(title, maxChars = 38) {
-  const words = title.split(/\s+/);
-  const lines = [];
-  let current = "";
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length > maxChars && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = candidate;
-    }
-  }
-  if (current) lines.push(current);
-  return lines.slice(0, 3);
-}
-
 function escapeXml(value) {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-}
-
-function textCardSvg({ title, kicker, lines }) {
-  const lineHeight = 62;
-  const startY = HEIGHT - 150 - (lines.length - 1) * lineHeight;
-  const text = lines
-    .map(
-      (line, index) =>
-        `<text x="72" y="${startY + index * lineHeight}" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="52" font-weight="700" fill="#ffffff">${escapeXml(line)}</text>`,
-    )
-    .join("");
-  return Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
-      <defs>
-        <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="45%" stop-color="#0f172a" stop-opacity="0"/>
-          <stop offset="100%" stop-color="#0f172a" stop-opacity="0.92"/>
-        </linearGradient>
-      </defs>
-      <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#shade)"/>
-      <rect x="0" y="0" width="10" height="${HEIGHT}" fill="#d92d20"/>
-      <text x="72" y="96" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="30" font-weight="700" fill="#f8fafc" letter-spacing="1">${escapeXml(kicker)}</text>
-      ${text}
-    </svg>`,
-  );
 }
 
 function brandCardSvg({ title, kicker }) {
@@ -162,17 +116,36 @@ function buildStaticHead(route, origin, jsonLd, siteName) {
   return tags.join("\n    ");
 }
 /**
- * Build one card: the photograph cropped to the card's shape, a shade over the
- * lower half, and the title on top of it.
+ * Print the landing page's head into the built HTML.
+ *
+ * A landing page exists only while the route table lists one. The app is a
+ * system now and the table is empty, so the fallback head committed in
+ * index.html stands — it is accurate, and rewriting it around a route that is
+ * not there is what broke the build.
  */
-async function buildPhotoCard(sharp, photoPath, { title, kicker }) {
-  const lines = wrapTitle(title);
-  const overlay = textCardSvg({ title, kicker, lines });
-  return sharp(photoPath)
-    .resize(WIDTH, HEIGHT, { fit: "cover", position: "attention" })
-    .composite([{ input: overlay, top: 0, left: 0 }])
-    .jpeg({ quality: 86, progressive: true })
-    .toBuffer();
+async function printStaticHead(site) {
+  const landing =
+    site.PUBLIC_ROUTES.find((route) => route.path === "/") ?? site.PUBLIC_ROUTES[0];
+  if (!landing) {
+    console.log("[seo] no public landing page; the committed head in index.html stands");
+    return;
+  }
+  const indexHtml = path.join(dist, "index.html");
+  const html = await fs.readFile(indexHtml, "utf8");
+  const head = buildStaticHead(
+    landing,
+    ORIGIN,
+    [site.organizationJsonLd(ORIGIN), site.websiteJsonLd(ORIGIN)],
+    site.SITE_NAME,
+  );
+  const replaced = html.replace(
+    /<!--\s*seo-head:start\s*-->[\s\S]*?<!--\s*seo-head:end\s*-->/,
+    `<!-- seo-head:start -->\n    ${head}\n    <!-- seo-head:end -->`,
+  );
+  if (replaced === html) {
+    throw new Error("the seo-head markers are missing from dist/index.html");
+  }
+  await fs.writeFile(indexHtml, replaced, "utf8");
 }
 
 async function main() {
@@ -205,35 +178,8 @@ async function main() {
     await fs.copyFile(staticCardPath, siteCardPath);
   }
 
-  // One card per journal post, built from the post's own photograph.
-  for (const entry of site.JOURNAL_ENTRIES) {
-    const cardPath = path.join(dist, "og", `${entry.slug}.jpg`);
-    if (!sharp) {
-      await fs.copyFile(siteCardPath, cardPath);
-      continue;
-    }
-    const key = site.journalPhoto(entry.slug);
-    const photo = site.SURVEY_PHOTOS[key];
-    if (!photo) continue;
-    const photoPath = path.join(appRoot, "public", photo.src.replace(/^\//, ""));
-    try {
-      await fs.access(photoPath);
-    } catch {
-      continue;
-    }
-    const card = await buildPhotoCard(sharp, photoPath, {
-      title: entry.title,
-      kicker: "SiteSurveyor Blogs",
-    });
-    await fs.writeFile(cardPath, card);
-  }
-
   // The sitemap and the robots file, from the same route table the app uses.
-  const entries = site.buildSitemapEntries(
-    site.PUBLIC_ROUTES,
-    ORIGIN,
-    site.JOURNAL_ENTRIES.map((entry) => ({ slug: entry.slug, date: entry.date })),
-  );
+  const entries = site.buildSitemapEntries(site.PUBLIC_ROUTES, ORIGIN);
   await fs.writeFile(
     path.join(dist, "sitemap.xml"),
     site.buildSitemapXml(entries),
@@ -245,28 +191,10 @@ async function main() {
     "utf8",
   );
 
-  // The static head of the landing page, printed into the built HTML.
-  const landing =
-    site.PUBLIC_ROUTES.find((route) => route.path === "/") ?? site.PUBLIC_ROUTES[0];
-  const indexHtml = path.join(dist, "index.html");
-  const html = await fs.readFile(indexHtml, "utf8");
-  const head = buildStaticHead(
-    landing,
-    ORIGIN,
-    [site.organizationJsonLd(ORIGIN), site.websiteJsonLd(ORIGIN)],
-    site.SITE_NAME,
-  );
-  const replaced = html.replace(
-    /<!--\s*seo-head:start\s*-->[\s\S]*?<!--\s*seo-head:end\s*-->/,
-    `<!-- seo-head:start -->\n    ${head}\n    <!-- seo-head:end -->`,
-  );
-  if (replaced === html) {
-    throw new Error("the seo-head markers are missing from dist/index.html");
-  }
-  await fs.writeFile(indexHtml, replaced, "utf8");
+  await printStaticHead(site);
 
   console.log(
-    `[seo] sitemap (${entries.length} urls), robots.txt, ${site.JOURNAL_ENTRIES.length + 1} share cards and the static head written to dist`,
+    `[seo] sitemap (${entries.length} urls), robots.txt and the brand share card written to dist`,
   );
 }
 

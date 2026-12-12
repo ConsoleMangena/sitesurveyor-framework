@@ -285,7 +285,7 @@ export default function App() {
           ) as { name: string; type: string } & Record<string, unknown>;
           const bytes = await fs.readFile(`${entry.payloadDir}file.bin`, { baseDir: BaseDirectory.AppData });
           const file = new File([bytes], meta.name, { type: meta.type });
-          const { name, type, ...rest } = meta;
+          const { name: _name, type: _type, ...rest } = meta;
           await uploadWorkspaceAttachment(entry.workspaceId, file, rest);
         });
       };

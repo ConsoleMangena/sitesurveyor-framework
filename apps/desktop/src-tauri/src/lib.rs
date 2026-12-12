@@ -391,7 +391,9 @@ pub fn run() {
                 let workbench_handle = handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(3));
-                    if let Err(error) = tauri::async_runtime::block_on(engine::workbench_open(workbench_handle)) {
+                    if let Err(error) =
+                        tauri::async_runtime::block_on(engine::workbench_open(workbench_handle))
+                    {
                         eprintln!("desktop shell: workbench auto-open failed: {error}");
                     }
                 });

@@ -29,7 +29,7 @@ describe("SwipeableRow", () => {
     const onRead = vi.fn();
     const onDelete = vi.fn();
     const onTap = vi.fn();
-    const { container } = render(
+    render(
       <SwipeableRow
         onTap={onTap}
         actions={[

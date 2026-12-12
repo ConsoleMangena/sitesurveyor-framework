@@ -105,7 +105,6 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
   useEffect(() => {
     if (!open || !api) return;
     let cancelled = false;
-    setStatsError(null);
     api
       .stats(layer.id, activeBand)
       .then((result) => {
@@ -118,6 +117,13 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
       cancelled = true;
     };
   }, [open, api, layer.id, activeBand]);
+
+  // The error belongs to the request the panel made, so it is cleared when the
+  // panel opens rather than from the fetching effect.
+  const toggleOpen = () => {
+    if (!open) setStatsError(null);
+    setOpen((value) => !value);
+  };
 
   const numberOrNull = (value: string): number | null => {
     if (value.trim() === "") return null;
@@ -145,7 +151,7 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
         <button
           type="button"
           className="min-w-0 flex-1 text-left"
-          onClick={() => setOpen((value) => !value)}
+          onClick={toggleOpen}
           title={layer.path}
         >
           <span className="block truncate font-mono text-[11px]">{layer.name}</span>
@@ -160,7 +166,7 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
             "rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100",
             open && "bg-accent opacity-100",
           )}
-          onClick={() => setOpen((value) => !value)}
+          onClick={toggleOpen}
         >
           <Palette className="h-3.5 w-3.5" />
         </button>

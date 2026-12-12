@@ -420,7 +420,7 @@ function SidebarGroupLabel({
 function SidebarGroupAction({
   className,
   asChild = false,
-  type = "button",
+  type: _type = "button",
   ...props
 }: React.ComponentProps<"button"> & { asChild?: boolean }) {
   const Comp = asChild ? Slot : "button"

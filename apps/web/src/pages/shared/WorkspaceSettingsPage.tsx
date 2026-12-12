@@ -16,22 +16,6 @@ import { Label } from "../../components/ui/label.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Card, CardContent } from "../../components/ui/card.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../../components/ui/table.tsx";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../../components/ui/empty.tsx";
-import { ResponsiveTable } from "../../components/ui/responsive-table.tsx";
 
 import {
   Select,
@@ -41,7 +25,6 @@ import {
   SelectValue,
 } from "../../components/ui/select.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice.tsx";
-import FieldError from "../../components/errors/FieldError.tsx";
 import InviteEarnSection from "../../components/workspace/InviteEarnSection.tsx";
 import { buildWorkspaceCsvFiles, buildWorkspaceExport } from "../../lib/repositories/workspaceExport.ts";
 import { downloadTextFile } from "../../lib/share/shareLinks.ts";
@@ -78,10 +61,6 @@ interface WorkspaceSettingsProps {
 }
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-const usdFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
 
 const TIMEZONES = [
   "Africa/Harare",

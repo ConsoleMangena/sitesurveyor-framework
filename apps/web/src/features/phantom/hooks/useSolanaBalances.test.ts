@@ -10,25 +10,6 @@ import { useSolanaBalances } from "./useSolanaBalances.ts";
 const VALID_ADDRESS = "11111111111111111111111111111111";
 
 describe("useSolanaBalances", () => {
-  const makeResponse = (body: unknown, init: ResponseInit = {}) =>
-    new Response(JSON.stringify(body), { status: 200, ...init, headers: { "Content-Type": "application/json" } });
-
-  const successResponse = (sol: number, usdc: number) =>
-    new Response(JSON.stringify({ result: sol }), { status: 200, headers: { "Content-Type": "application/json" } });
-
-  const tokenResponse = (usdc: number) =>
-    new Response(
-      JSON.stringify({
-        result: {
-          value: { amount: String(usdc * 1_000_000), decimals: 6, uiAmount: usdc },
-        },
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
-
-  const errorResponse = (message: string) =>
-    new Response(JSON.stringify({ error: message }), { status: 502, headers: { "Content-Type": "application/json" } });
-
   let mockFetch: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -42,7 +23,7 @@ describe("useSolanaBalances", () => {
   });
 
   it("returns SOL and USDC balances for an address", async () => {
-    (mockFetch as any)
+    mockFetch
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ result: { value: 2_500_000_000, context: { slot: 123 } } }), {
           status: 200,
