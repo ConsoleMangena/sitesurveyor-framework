@@ -10,7 +10,7 @@ Everything found has been fixed except the CAD gap below, which needs a product 
 > said the CAD tables do not exist. They do exist in deployed projects — what was
 > missing was the *migration*. `apps/web/src/lib/supabase/types.ts` is generated from a
 > live database and contains `project_cad_drawings` and `project_cad_metrics`, as well
-> as base tables such as `workspaces`, `projects` and `marketplace_orders` that no file
+> as base tables such as `workspaces`, `projects` and `workspace_members` that no file
 > in `supabase/migrations/` created. The real defect was that this repository could not
 > rebuild its own database: the migrations were deltas over a base schema that had
 > never been committed. That is now fixed — see
@@ -83,7 +83,6 @@ Whichever option is chosen, the fix should land in one change: a doc that promis
 
 `apps/web/src/lib/supabase/types.ts` described 80 tables; the migrations created
 relations they never defined — `workspaces`, `projects`, `assets`,
-`marketplace_listings`, `professionals`, `workspace_members`, `marketplace_orders`,
 `project_cad_drawings` and 31 more. **39 of 80 tables (48%) had no `create table`
 anywhere in this repository**, so `supabase db reset` produced a database most screens
 could not query, and no environment other than the original project could be rebuilt.
@@ -108,13 +107,11 @@ could not query, and no environment other than the original project could be reb
 ### Proof
 
 `npx supabase start` against an empty Docker stack applied all 54 migrations with
-`EXIT=0`. The rebuilt database contains 80 tables, 12 views, 176 policies and 98
-functions; `public_market_listings` returns the 22 seeded listings,
-`sample_market_item_keys()` returns 52 demo keys, and `market_listing_payout()` resolves
-the seller workspace. The payment state machine was exercised on it as well: an
-`authenticated` update to `payment_status = 'completed'` fails with *"Payments are
-confirmed from the transaction, not the browser."*, and `market_order_attach_signature`
-returns `submitted`.
+`EXIT=0`. At the time of the audit the rebuilt database contained 80 tables, 12 views,
+176 policies and 98 functions, and a payment-status write from an `authenticated`
+session was refused with *"Payments are confirmed from the transaction, not the
+browser."* Those counts have since moved: later migrations added tables and the
+marketplace removal dropped a block of them.
 
 ### Found while doing it
 
@@ -130,37 +127,10 @@ be marked as applied before `db push` (`npx supabase migration repair --status a
 20260823000000`). This is documented in `README.md` and in the file header, but it is an
 ops step that has not been performed anywhere yet.
 
-## Finding: marketplace payments trusted the browser (fixed)
-
-**Status:** fixed in `20261108140000_market_payment_integrity.sql`,
-`supabase/functions/market-verify-payment`, and `ListingPaymentPanel.tsx`.
-`SECURITY.md` §9 already stated the rule — "a submitted signature is not necessarily a
-confirmed transaction" — so this was a code defect, not a documentation one.
-
-Three faults were fixed together because they share one code path:
-
-1. The order row was inserted *after* the transfer resolved. A closed tab between
-   signing and insert left the buyer paid with no record. The order is now written
-   `pending` first, and cancelled (not deleted) if the wallet declines.
-2. `payment_status: "completed"` was sent by the client the moment the wallet returned
-   a signature. A trigger now forces `pending` on insert, `market_order_attach_signature`
-   sets only `submitted`, and only the service role (the verifier, after `getTransaction`
-   checks recipient, amount and finality) may write `completed` or reopen it.
-3. The payout address was copied onto the listing at creation, so a seller who rotated
-   their wallet was still being paid the old address. `market_listing_payout` resolves
-   the seller workspace's current wallet at pay time, falling back to the listing copy.
-
-Remaining work on this path: the verifier is new and needs deploying with
-`SOLANA_RPC_URL` (and `SOLANA_USDC_MINT` if not using Circle's default mint per cluster);
-until it is deployed, orders stop at `submitted` and the panel says so rather than
-claiming confirmation.
-
 ## Related gaps found in the same audit (not fixed)
 
-- Marketplace request-model overlap: `marketplace_requests` and `market_inquiries` both model "buyer asks seller", and `listInquiriesForItem`/`listMyMarketInquiries` are called from nowhere. Needs a product decision, not a docs fix.
-- No sold / reserved / expired lifecycle on listings, so a listing looks available forever.
 - **Undocumented:** Earth Observation has a nav item and a full workbench but no `README.md` capability row and no `USER_GUIDE.md` operating steps.
-- **Missing from `DESIGN.md` §3:** the `satellite-survey`, `market-chat`, `delete-user` and `backfill-geocode` Edge Functions.
+- **Missing from `DESIGN.md` §3:** the `satellite-survey`, `delete-user` and `backfill-geocode` Edge Functions.
 - **Missing from env tables:** `VITE_MOBILE_BUILD` (`apps/web/src/main.tsx:59`).
 
 ## Fixed in the same pass (for reference)
@@ -189,6 +159,6 @@ Fixed: roster numbers replaced with a non-dialable placeholder, `tel:` button an
 
 ## Documentation added for implemented, undocumented features
 
-`USER_GUIDE.md` §4 rewritten from four bullet points into operating instructions: search vs concierge (with the real limits — no account, 8 messages/minute per IP, 2,000 characters, 8 turns of history, read-only), cart and checkout (browser-local basket, one request per seller, pay only after acceptance), the four-step payment path (pending → sign → attach → server-verified `completed`), reviews (open to any signed-in member, not restricted to completed work), sample-content labelling, and the transport preview.
+`USER_GUIDE.md` §4 covered marketplace search, the concierge, cart, checkout and reviews. That section was written in this pass and has since been removed with the marketplace, so sections 5 to 8 were renumbered 4 to 7.
 
-`README.md` gained the same boundaries in **Current boundaries**; `PRODUCT.md`, `DESIGN.md` and `apps/web/README.md` gained the concierge, cart/checkout, transport preview and CAD corrections.
+`README.md` gained the same boundaries in **Current boundaries**; `PRODUCT.md`, `DESIGN.md` and `apps/web/README.md` gained the transport preview and CAD corrections.

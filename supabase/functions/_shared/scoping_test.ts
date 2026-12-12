@@ -18,7 +18,6 @@
 
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 import {
-  PUBLIC_READ_TABLES,
   scopeRead,
   scopeWrite,
   workspaceParam,
@@ -131,7 +130,6 @@ function freshStore(): Store {
       { id: OWN_INVOICE, status: "overdue", workspace_id: "ws-1", invoice_number: "INV-1" },
       { id: RIVAL_INVOICE, status: "overdue", workspace_id: "ws-2", invoice_number: "INV-2" },
     ],
-    public_market_listings: [{ id: "l1", title: "Total station" }],
   };
 }
 
@@ -150,13 +148,6 @@ function ctx(workspaceId?: string) {
 }
 
 // ── 1. The policy ──────────────────────────────────────────────────────────
-
-Deno.test("scopeRead: a public market view needs no workspace", () => {
-  const scoped = scopeRead("public_market_listings", undefined, undefined);
-  assert(scoped.ok);
-  assertEquals(scoped.params, []);
-  assert(PUBLIC_READ_TABLES.has("public_market_listings"));
-});
 
 Deno.test("scopeRead: a tenant table with no workspace is refused", () => {
   const scoped = scopeRead("projects", undefined, undefined);
@@ -295,7 +286,7 @@ Deno.test("count_site_data counts inside the workspace only", async () => {
   }
 });
 
-Deno.test("a non-market read with no workspace makes no request", async () => {
+Deno.test("a read with no workspace makes no request", async () => {
   const store = freshStore();
   const fake = useSupabase(store);
   try {
@@ -304,25 +295,6 @@ Deno.test("a non-market read with no workspace makes no request", async () => {
     ) as { error: string };
     assertStringIncludes(result.error, "no workspace");
     assertEquals(fake.urls, []);
-  } finally {
-    fake.restore();
-  }
-});
-
-Deno.test("the anonymous market concierge still reads published views", async () => {
-  const store = freshStore();
-  const fake = useSupabase(store);
-  try {
-    const rows = JSON.parse(
-      await executeTool(
-        "query_site_data",
-        JSON.stringify({ table: "public_market_listings" }),
-        ctx(undefined),
-      ),
-    ) as Row[];
-    assertEquals(rows.map((r) => r.id), ["l1"]);
-    assertEquals(fake.urls.length, 1);
-    assert(!fake.urls[0].includes("workspace_id=eq."), "published views carry no workspace predicate");
   } finally {
     fake.restore();
   }

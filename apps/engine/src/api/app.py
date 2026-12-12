@@ -4,20 +4,28 @@ FastAPI application: the workbench's view of the engine.
 Every route wraps engine code. Nothing here computes geoscience — it lists,
 runs, styles and ships what `src/fetch_data`, `src/engines/*`, `src/report`
 and `src/config` already do.
+
+Site isolation: the app holds one stored `SiteContext`. Sync endpoints run
+on a threadpool, so each handler applies the stored context to its own
+thread before touching `src.config`, and each job captures the context at
+submit time and re-activates it on the job worker thread. That is what
+makes per-AOI raw/output directories (and concurrent *reads*) safe.
 """
 
 from __future__ import annotations
 
 import csv
 import faulthandler
+import hashlib
 import importlib
 import os
-import sys
+import secrets
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -26,6 +34,7 @@ import src.config as cfg
 from main import CATEGORY_REQUIRED_FILES, check_data_present
 from src.api import inventory, tiles
 from src.api.jobs import JobBusy, JobManager
+from src.api.kernel import ConsoleKernel
 from src.fetch_data import ensure_raw, fetch_all
 
 SURVEY_CATEGORIES = ("water", "minerals", "soil", "hazard")
@@ -45,6 +54,27 @@ WEIGHT_ATTRS = {
 }
 
 
+def _require_engine_token(request: Request) -> None:
+    """Optional bearer auth for hosted deployments.
+
+    Unset (the desktop default) the sidecar is loopback-only and open, as
+    before. Set `ENGINE_API_TOKEN` when the same app is deployed behind a
+    URL: every route except /health then needs the token, by header or by
+    `?token=` (EventSource cannot set headers). Localhost binding is still
+    the deployment's job -- a token is not a network perimeter.
+    """
+    token = os.getenv("ENGINE_API_TOKEN", "").strip()
+    if not token or request.url.path.rstrip("/") in ("/health", ""):
+        return
+    provided = request.query_params.get("token") or ""
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        provided = auth[7:].strip()
+    provided = provided or request.headers.get("x-engine-token", "")
+    if not secrets.compare_digest(provided, token):
+        raise HTTPException(status_code=401, detail="engine token required")
+
+
 # ---------------------------------------------------------------- models
 
 
@@ -54,16 +84,52 @@ class TargetPayload(BaseModel):
     half_deg: float = Field(default=0.12, ge=0.02, le=0.5)
     client: str | None = None
     address: str | None = None
+    polygon: list[list[float]] | None = None
 
 
 class FetchPayload(BaseModel):
     mode: str = "missing"  # "missing" | "all"
     force: bool = False
+    sources: dict[str, str] | None = None
+    composite: dict | None = None
 
 
 class RunPayload(BaseModel):
     categories: list[str]
     weights: dict[str, dict[str, float]] = Field(default_factory=dict)
+    preset: str | None = None
+    sources: dict[str, str] | None = None
+    composite: dict | None = None
+    constraints: dict[str, list[str]] | None = None
+
+
+class WeightsPayload(BaseModel):
+    weights: dict[str, dict[str, float]]
+
+
+class CacheClearPayload(BaseModel):
+    target: str = "raw"  # "raw" | "outputs"
+
+
+class OutcomePayload(BaseModel):
+    category: str
+    latitude: float = Field(ge=-90.0, le=90.0)
+    longitude: float = Field(ge=-180.0, le=180.0)
+    observed: Any
+    kind: str = "field_outcome"
+    predicted_positive: bool | None = None
+    source: str = "field"
+    survey_run_id: str | None = None
+    job_id: str | None = None
+    notes: str | None = None
+
+
+class TimeseriesPayload(BaseModel):
+    years: list[int] | None = None
+
+
+class TokenPayload(BaseModel):
+    token: str
 
 
 class ExecPayload(BaseModel):
@@ -74,33 +140,37 @@ class ExecPayload(BaseModel):
 
     code: str
     timeout_seconds: int = Field(default=300, ge=1, le=3600)
+    stateful: bool = False
+
+
+def _exec_allowed() -> bool:
+    """Console execution gate.
+
+    Loopback desktop default (no token configured): allowed, same trust
+    model as the QGIS console on your own machine. Hosted (token set):
+    blocked unless the operator explicitly opts in with
+    ENGINE_API_ALLOW_EXEC=1 -- a shared engine token must never silently
+    equal remote code execution on the server.
+    """
+    if os.getenv("ENGINE_API_ALLOW_EXEC", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    return not os.getenv("ENGINE_API_TOKEN", "").strip()
 
 
 def _run_console_code(code: str, timeout_seconds: int) -> None:
-    """Execute console code in a fresh interpreter and stream its output.
-
-    The child runs with the engine importable (`import src.config as cfg`
-    works) and the engine root as cwd, so artifacts written to `cfg.OUT`
-    appear in the workbench layer tree and artifact list after the run.
-    """
+    """Execute console code in a fresh interpreter and stream its output."""
     import subprocess
     import sys
     import tempfile
     import threading
-    from pathlib import Path
 
     code_path = Path(tempfile.gettempdir()) / f"sitesurveyor-console-{os.getpid()}.py"
     code_path.write_text(code, encoding="utf-8")
-
-    # A script launched by absolute path puts its own directory on sys.path,
-    # not the cwd — the engine root has to be importable explicitly.
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(cfg.ROOT), env.get("PYTHONPATH", "")) if part
     )
-
     killed = threading.Event()
-
     try:
         process = subprocess.Popen(
             [sys.executable, "-u", str(code_path)],
@@ -120,18 +190,14 @@ def _run_console_code(code: str, timeout_seconds: int) -> None:
         watchdog = threading.Timer(timeout_seconds, _kill)
         watchdog.daemon = True
         watchdog.start()
-
         try:
             assert process.stdout is not None
             for line in process.stdout:
-                print(line, end="")  # the job's captured stdout streams it to the UI
+                print(line, end="")
         finally:
             watchdog.cancel()
-
         exit_code = process.wait()
         if exit_code != 0:
-            # A Windows kill lands as exit code 1, not a negative signal —
-            # the event is the reliable witness.
             if killed.is_set():
                 raise RuntimeError(f"console code killed after exceeding {timeout_seconds}s")
             raise RuntimeError(f"console code exited with code {exit_code}")
@@ -139,28 +205,78 @@ def _run_console_code(code: str, timeout_seconds: int) -> None:
         code_path.unlink(missing_ok=True)
 
 
+def _dir_bytes(path: Path) -> tuple[int, int]:
+    if not path.exists():
+        return 0, 0
+    total, count = 0, 0
+    for entry in path.iterdir():
+        if entry.is_file():
+            total += entry.stat().st_size
+            count += 1
+    return total, count
+
+
 def create_app() -> FastAPI:
     manager = JobManager()
+    kernel = ConsoleKernel()
+    # The app's stored context: captured at creation (so fixture/test patched
+    # dirs are honoured), replaced wholesale by /target and by option-bearing
+    # /fetch and /run calls, and applied per-thread by every handler.
+    stored: dict[str, cfg.SiteContext] = {"ctx": cfg.SiteContext.current()}
+
+    def _apply() -> cfg.SiteContext:
+        ctx = stored["ctx"]
+        ctx.apply()
+        return ctx
+
+    def _capture() -> cfg.SiteContext:
+        _apply()
+        return cfg.SiteContext.current()
+
+    def _with_options(*, sources=None, composite=None, weights=None,
+                      constraints=None, preset=None) -> cfg.SiteContext:
+        """Stored context with run options validated and merged (400-ready)."""
+        base = _capture()
+        resolved_sources = cfg.check_data_sources(sources) if sources else dict(base.sources)
+        resolved_composite = (
+            cfg.check_composite(composite, resolved_sources) if composite else dict(base.composite)
+        )
+        merged_weights = {k: dict(v) for k, v in base.weights.items()}
+        if preset:
+            merged_weights.update(cfg.resolved_preset(preset))
+        if weights:
+            merged_weights.update(cfg.check_weights(weights))
+        resolved_constraints = (
+            cfg.check_constraints(constraints) if constraints is not None else dict(base.constraints)
+        )
+        return replace(
+            base,
+            sources=resolved_sources,
+            composite=resolved_composite,
+            weights=merged_weights,
+            constraints=resolved_constraints,
+        )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         manager.start()
-        # The server is bound: retire the startup watchdog (see
-        # `__main__.py`) so a healthy sidecar is never killed by it.
         faulthandler.cancel_dump_traceback_later()
-        # Tauri waits for this line on the child's stdout; the port is the
-        # one it told us to use via ENGINE_API_PORT. No line ⇒ bind failed.
         print(f"ENGINE_API_READY port={os.environ.get('ENGINE_API_PORT', '')}", flush=True)
         yield
 
-    app = FastAPI(title="SiteSurveyor EO Engine", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(
+        title="SiteSurveyor EO Engine", version="1.1.0", lifespan=lifespan,
+        dependencies=[Depends(_require_engine_token)],
+    )
 
-    # The workbench runs in a Tauri webview (http://tauri.localhost) or the
-    # Vite dev server (http://localhost:5174). The server is bound to
-    # 127.0.0.1 and holds no secrets, so the origin list stays open.
+    cors_origins = [
+        origin.strip()
+        for origin in os.getenv("ENGINE_CORS_ORIGINS", "*").split(",")
+        if origin.strip()
+    ] or ["*"]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -177,13 +293,19 @@ def create_app() -> FastAPI:
             "utm_zone": cfg.UTM_ZONE,
             "epsg": cfg.EPSG,
             "cell_m": cfg.CELL,
+            "polygon": [list(p) for p in cfg.POLYGON] if getattr(cfg, "POLYGON", None) else None,
         }
 
     @app.get("/health")
     def health() -> dict[str, Any]:
+        _apply()
+        from src.providers.stac import check_coverage
+
+        raw_bytes, raw_count = _dir_bytes(Path(cfg.RAW))
+        out_bytes, out_count = _dir_bytes(Path(cfg.OUT))
         return {
             "status": "ok",
-            "python": sys.version.split()[0],
+            "python": __import__("sys").version.split()[0],
             "aoi": _aoi(),
             "client": cfg.CLIENT,
             "has_api_key": bool(cfg.API_KEY),
@@ -192,60 +314,176 @@ def create_app() -> FastAPI:
                 "external": str(cfg.EXTERNAL),
                 "out": str(cfg.OUT),
             },
+            "cache": {
+                "raw_bytes": raw_bytes, "raw_files": raw_count,
+                "out_bytes": out_bytes, "out_files": out_count,
+            },
+            "sources": dict(cfg.ACTIVE_SOURCES),
+            "composite": dict(cfg.ACTIVE_COMPOSITE),
+            "coverage": check_coverage(cfg.TARGET_LAT, cfg.TARGET_LON, cfg.HALF_DEG),
+            "auth_required": bool(os.getenv("ENGINE_API_TOKEN", "").strip()),
+            "exec_allowed": _exec_allowed(),
         }
+
+    @app.get("/settings/token")
+    def get_token_status() -> dict[str, Any]:
+        # Never return the token itself -- configured/source only.
+        return {"configured": bool(cfg.API_KEY), "source": cfg.token_source()}
+
+    @app.post("/settings/token")
+    def set_token(payload: TokenPayload) -> dict[str, Any]:
+        token = payload.token.strip()
+        if len(token) > 512:
+            raise HTTPException(status_code=400, detail="token is too long")
+        source = cfg.set_api_token(token or None)
+        return {"configured": bool(cfg.API_KEY), "source": source}
 
     @app.post("/target")
     def set_target(payload: TargetPayload) -> dict[str, Any]:
-        cfg.set_target_site(
-            payload.lat,
-            payload.lon,
-            half_deg=payload.half_deg,
-            client=payload.client,
-            address=payload.address,
-        )
+        base = _capture()
+        try:
+            ctx = replace(
+                base,
+                latitude=payload.lat, longitude=payload.lon, half_deg=payload.half_deg,
+                polygon=tuple((float(lon), float(lat)) for lon, lat in payload.polygon)
+                if payload.polygon else None,
+                client=payload.client, address=payload.address,
+                raw_dir=None, out_dir=None, isolate_outputs=True,
+            )
+            # Validate by deriving once here, on this thread.
+            ctx.apply()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        stored["ctx"] = cfg.SiteContext.current()
         return {"status": "ok", "aoi": _aoi()}
+
+    @app.get("/sources")
+    def sources() -> dict[str, Any]:
+        _apply()
+        optical = {}
+        for cid, spec in cfg.OPTICAL_PRODUCTS.items():
+            lo, hi = spec["years"]
+            optical[cid] = {
+                **spec,
+                "years": list(range(lo, hi + 1)),
+                "years_range": [lo, hi],
+            }
+        return {
+            "data_sources": cfg.DATA_SOURCES,
+            "optical_products": optical,
+            "composite_windows": cfg.COMPOSITE_WINDOWS,
+            "active": {"sources": dict(cfg.ACTIVE_SOURCES), "composite": dict(cfg.ACTIVE_COMPOSITE)},
+            "fixed": cfg.FIXED_SOURCES,
+        }
+
+    @app.get("/coverage")
+    def coverage(lat: float, lon: float, half_deg: float = 0.12) -> dict[str, Any]:
+        from src.providers.stac import check_coverage
+
+        return check_coverage(lat, lon, half_deg)
+
+    @app.get("/presets")
+    def presets() -> list[dict[str, Any]]:
+        return [
+            {
+                "name": name,
+                "label": spec["label"],
+                "description": spec["description"],
+                "weights": cfg.resolved_preset(name),
+            }
+            for name, spec in cfg.WEIGHT_PRESETS.items()
+        ]
+
+    @app.get("/constraints")
+    def constraints() -> dict[str, Any]:
+        _apply()
+        return {
+            "options": cfg.CONSTRAINT_OPTIONS,
+            "active": {k: list(v) for k, v in (cfg.ACTIVE_CONSTRAINTS or {}).items()},
+        }
 
     # ------------------------------------------------------------ layers
 
     @app.get("/layers")
     def layers() -> list[dict[str, Any]]:
+        _apply()
         return inventory.discover()
 
     @app.get("/layers/{layer_id}/stats")
-    def layer_stats(layer_id: str, clip: str = "2,98") -> dict[str, Any]:
+    def layer_stats(layer_id: str, clip: str = "2,98", band: str = "1") -> dict[str, Any]:
+        _apply()
         layer = inventory.find(layer_id)
         if layer is None:
             raise HTTPException(status_code=404, detail=f"unknown layer: {layer_id}")
         lo, hi = _clip(clip)
-        vmin, vmax = tiles.percentile_bounds(Path(layer["path"]), (lo, hi))
+        band_value: Any = int(band) if band.isdigit() else band
+        try:
+            vmin, vmax = tiles.percentile_bounds(Path(layer["path"]), (lo, hi), band=band_value)
+            stats = tiles.layer_stats(Path(layer["path"]), band=band_value)
+        except LookupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "id": layer_id,
             "vmin": vmin,
             "vmax": vmax,
             "suggested_cmap": layer["suggested_cmap"],
+            **stats,
         }
 
+    def _tile_response(request: Request, png: bytes | None) -> Response:
+        if png is None:
+            return Response(content=tiles.empty_tile(), media_type="image/png",
+                            headers={"Cache-Control": "private, max-age=300"})
+        etag = f'"{hashlib.sha1(png).hexdigest()}"'
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, max-age=300"})
+        return Response(content=png, media_type="image/png",
+                        headers={"ETag": etag, "Cache-Control": "private, max-age=300"})
+
     @app.get("/tiles/{layer_id}/{z}/{x}/{y}.png")
-    def tile(layer_id: str, z: int, x: int, y: int, cmap: str = "", clip: str = "2,98") -> Response:
+    def tile(request: Request, layer_id: str, z: int, x: int, y: int,
+             cmap: str = "", clip: str = "2,98", band: str = "1",
+             vmin: float | None = None, vmax: float | None = None) -> Response:
+        _apply()
         layer = inventory.find(layer_id)
         if layer is None:
             raise HTTPException(status_code=404, detail=f"unknown layer: {layer_id}")
         if not (0 <= z <= 22):
             raise HTTPException(status_code=400, detail="zoom out of range")
-        png = tiles.render_tile(
-            Path(layer["path"]),
-            z,
-            x,
-            y,
-            cmap_name=cmap or layer["suggested_cmap"],
-            clip=_clip(clip),
-        )
-        if png is None:
-            return Response(content=tiles.empty_tile(), media_type="image/png")
-        return Response(content=png, media_type="image/png")
+        if vmin is not None and vmax is not None and not vmin < vmax:
+            raise HTTPException(status_code=400, detail="vmin must be less than vmax")
+        band_value: Any = int(band) if band.isdigit() else band
+        try:
+            png = tiles.render_tile(
+                Path(layer["path"]), z, x, y,
+                cmap_name=cmap or layer["suggested_cmap"], clip=_clip(clip),
+                band=band_value, vmin=vmin, vmax=vmax,
+            )
+        except LookupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _tile_response(request, png)
+
+    @app.get("/tiles-rgb/{layer_id}/{z}/{x}/{y}.png")
+    def tile_rgb(request: Request, layer_id: str, z: int, x: int, y: int,
+                 bands: str = "red,green,blue", clip: str = "2,98") -> Response:
+        _apply()
+        layer = inventory.find(layer_id)
+        if layer is None:
+            raise HTTPException(status_code=404, detail=f"unknown layer: {layer_id}")
+        if not (0 <= z <= 22):
+            raise HTTPException(status_code=400, detail="zoom out of range")
+        band_names = tuple(part.strip() for part in bands.split(",") if part.strip())
+        try:
+            png = tiles.render_rgb_tile(
+                Path(layer["path"]), z, x, y, bands=band_names, clip=_clip(clip),
+            )
+        except (LookupError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _tile_response(request, png)
 
     @app.get("/identify")
     def identify(layers: str, lat: float, lon: float) -> list[dict[str, Any]]:
+        _apply()
         results: list[dict[str, Any]] = []
         for layer_id in [part for part in layers.split(",") if part]:
             layer = inventory.find(layer_id)
@@ -261,6 +499,7 @@ def create_app() -> FastAPI:
 
     @app.get("/status")
     def status() -> dict[str, Any]:
+        _apply()
         categories = []
         for category, required in CATEGORY_REQUIRED_FILES.items():
             if category in ("all", "none"):
@@ -277,24 +516,103 @@ def create_app() -> FastAPI:
         return {
             "categories": categories,
             "has_api_key": bool(cfg.API_KEY),
-            "outputs": sorted(p.name for p in cfg.OUT.glob("*")) if cfg.OUT.exists() else [],
+            "outputs": sorted(p.name for p in Path(cfg.OUT).glob("*")) if Path(cfg.OUT).exists() else [],
         }
 
     @app.get("/weights")
     def weights() -> dict[str, dict[str, float]]:
+        _apply()
         return {cat: dict(getattr(cfg, attr)) for cat, attr in WEIGHT_ATTRS.items()}
+
+    @app.post("/weights")
+    def set_weights(payload: WeightsPayload) -> dict[str, dict[str, float]]:
+        _apply()
+        try:
+            cfg.set_weights(payload.weights)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        stored["ctx"] = cfg.SiteContext.current()
+        return {cat: dict(getattr(cfg, attr)) for cat, attr in WEIGHT_ATTRS.items()}
+
+    # ------------------------------------------------------------ cache
+
+    @app.post("/cache/clear")
+    def cache_clear(payload: CacheClearPayload) -> dict[str, Any]:
+        _apply()
+        if payload.target == "outputs":
+            root = Path(cfg.OUT)
+        elif payload.target == "raw":
+            root = Path(cfg.RAW)
+        else:
+            raise HTTPException(status_code=400, detail="target must be 'raw' or 'outputs'")
+        state_root = Path(getattr(cfg, "STATE_DIR", cfg.ROOT)).resolve()
+        resolved = root.resolve()
+        if resolved == state_root or resolved.parent == state_root and not resolved.name:
+            raise HTTPException(status_code=400, detail="refusing to clear the state root")
+        keep_suffixes = {".tif", ".tiff", ".part", ".src", ".scenes", ".png", ".json",
+                         ".csv", ".geojson", ".kml", ".kmz", ".pmtiles", ".txt", ".html"}
+        removed, freed = 0, 0
+        if resolved.exists():
+            for entry in list(resolved.iterdir()):
+                if not entry.is_file():
+                    continue
+                suffixes = {s.lower() for s in entry.suffixes}
+                if not suffixes & keep_suffixes and entry.suffix.lower() not in keep_suffixes:
+                    continue
+                freed += entry.stat().st_size
+                entry.unlink()
+                removed += 1
+        return {"target": payload.target, "files_removed": removed, "bytes_freed": freed}
+
+    # ------------------------------------------------------------ outcomes
+
+    @app.post("/outcomes")
+    def post_outcome(payload: OutcomePayload) -> dict[str, Any]:
+        from src.utils.ledger import record_outcome
+
+        try:
+            record = record_outcome(
+                payload.category, payload.latitude, payload.longitude, payload.observed,
+                kind=payload.kind, predicted=payload.predicted_positive,
+                source=payload.source, survey_run_id=payload.survey_run_id,
+                job_id=payload.job_id, notes=payload.notes,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "recorded", **record}
+
+    @app.get("/outcomes")
+    def get_outcomes(category: str | None = None) -> dict[str, Any]:
+        from src.utils.ledger import read_outcomes, validation_summary
+
+        records, skipped = read_outcomes(category)
+        return {"records": records, "skipped_corrupt_lines": skipped,
+                "summary": validation_summary(category)}
 
     # ------------------------------------------------------------ jobs
 
     def _submit(kind: str, title: str, fn) -> dict[str, Any]:
+        ctx = _capture()
+
+        def _run_with_context() -> None:
+            with ctx.activate():
+                fn()
+
         try:
-            job = manager.submit(kind, title, fn)
+            job = manager.submit(kind, title, _run_with_context)
         except JobBusy as busy:
-            raise HTTPException(status_code=409, detail=f"a job is already running: {busy.active_id}")
+            raise HTTPException(
+                status_code=409,
+                detail=f"a job is already running ({busy.active_id}); wait for it to finish or cancel it",
+            ) from busy
         return {"job_id": job.id, **job.to_dict()}
 
     @app.post("/fetch")
     def fetch(payload: FetchPayload) -> dict[str, Any]:
+        try:
+            stored["ctx"] = _with_options(sources=payload.sources, composite=payload.composite)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if payload.mode == "all":
             title = "Fetch all layers"
             fn = lambda: fetch_all(force=payload.force)  # noqa: E731
@@ -310,13 +628,16 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=f"unknown categories: {bad}")
         if not payload.categories:
             raise HTTPException(status_code=400, detail="no categories selected")
+        try:
+            stored["ctx"] = _with_options(
+                sources=payload.sources, composite=payload.composite,
+                weights=payload.weights or None, constraints=payload.constraints,
+                preset=payload.preset,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         def fn() -> None:
-            for category, weights in payload.weights.items():
-                attr = WEIGHT_ATTRS.get(category)
-                if attr and weights:
-                    getattr(cfg, attr).update(weights)
-                    print(f"weights updated: {category}")
             for category in payload.categories:
                 if not check_data_present(category):
                     print(f"!! {category}: missing required layers — fetch first, skipping")
@@ -327,19 +648,114 @@ def create_app() -> FastAPI:
 
         return _submit("run", f"Run {', '.join(payload.categories)}", fn)
 
+    @app.post("/timeseries")
+    def timeseries(payload: TimeseriesPayload) -> dict[str, Any]:
+        if payload.years is not None and len(set(payload.years)) < 3:
+            raise HTTPException(status_code=400, detail="timeseries needs at least 3 distinct years")
+
+        def fn() -> None:
+            from src.utils.timeseries import run_ndvi_timeseries
+
+            run_ndvi_timeseries(payload.years)
+
+        return _submit("timeseries", "NDVI time-series trend", fn)
+
     @app.post("/dossier")
     def dossier() -> dict[str, Any]:
         from src.report import generate_site_dossier
 
         return _submit("dossier", "Generate site dossier", generate_site_dossier)
 
+    def _require_exec_allowed() -> None:
+        if not _exec_allowed():
+            raise HTTPException(
+                status_code=403,
+                detail="console execution is disabled on this (hosted) engine: "
+                "set ENGINE_API_ALLOW_EXEC=1 on the server to enable it",
+            )
+
     @app.post("/exec")
     def exec_code(payload: ExecPayload) -> dict[str, Any]:
+        _require_exec_allowed()
         if not payload.code.strip():
             raise HTTPException(status_code=400, detail="no code to run")
-        title = f"Console ({len(payload.code.splitlines())} lines)"
-        fn = lambda: _run_console_code(payload.code, payload.timeout_seconds)  # noqa: E731
+        title = f"Console ({len(payload.code.splitlines())} lines)" + (" [stateful]" if payload.stateful else "")
+        if payload.stateful:
+            fn = lambda: kernel.run(payload.code, payload.timeout_seconds, emit=print)  # noqa: E731
+        else:
+            fn = lambda: _run_console_code(payload.code, payload.timeout_seconds)  # noqa: E731
         return _submit("exec", title, fn)
+
+    @app.post("/console/restart")
+    def console_restart() -> dict[str, Any]:
+        _require_exec_allowed()
+        kernel.restart()
+        return {"status": "restarted"}
+
+    # ------------------------------------------------------------ layer files
+
+    @app.post("/layers/upload")
+    async def upload_layer(file: UploadFile = File(...)) -> dict[str, Any]:
+        """Import a user raster (GeoTIFF) into the AOI external layer group."""
+        _apply()
+        # "__" is the layer-id separator: keep filenames inside it unambiguous.
+        filename = Path(file.filename or "").name.replace("__", "_")
+        if Path(filename).suffix.lower() not in {".tif", ".tiff", ".geotiff"}:
+            raise HTTPException(status_code=400, detail="only GeoTIFF rasters (.tif/.tiff) can be imported")
+        try:
+            max_mb = int(os.getenv("ENGINE_UPLOAD_MAX_MB", "200"))
+        except ValueError:
+            max_mb = 200
+        max_bytes = max(1, max_mb) * 1024 * 1024
+        external = Path(cfg.EXTERNAL)
+        external.mkdir(parents=True, exist_ok=True)
+        dest = external / filename
+        counter = 1
+        while dest.exists():
+            dest = external / f"{Path(filename).stem}_{counter}{Path(filename).suffix}"
+            counter += 1
+        written = 0
+        try:
+            with dest.open("wb") as fh:
+                while True:
+                    chunk = await file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > max_bytes:
+                        fh.close()
+                        dest.unlink(missing_ok=True)
+                        raise HTTPException(status_code=413, detail=f"raster exceeds the {max_mb} MB import limit")
+                    fh.write(chunk)
+            import rasterio
+
+            try:
+                with rasterio.open(dest) as src:
+                    if src.width <= 0 or src.height <= 0 or src.count < 1:
+                        raise ValueError("raster has no bands")
+            except Exception as exc:
+                dest.unlink(missing_ok=True)
+                raise HTTPException(status_code=400, detail=f"not a readable raster: {exc}") from exc
+        finally:
+            await file.close()
+        dest.with_suffix(".src").write_text(f"user_upload {filename}", encoding="utf-8")
+        layer = inventory.find(f"external__{dest.name}")
+        return {"status": "imported", "layer": layer, "size_bytes": written}
+
+    @app.delete("/layers/{layer_id}")
+    def delete_layer(layer_id: str) -> dict[str, Any]:
+        _apply()
+        layer = inventory.find(layer_id)
+        if layer is None:
+            raise HTTPException(status_code=404, detail=f"unknown layer: {layer_id}")
+        path = Path(layer["path"])
+        allowed_roots = {Path(cfg.RAW).resolve(), Path(cfg.EXTERNAL).resolve(), Path(cfg.OUT).resolve()}
+        if path.resolve().parent not in allowed_roots:
+            raise HTTPException(status_code=400, detail="refusing to delete a file outside the engine layer/output dirs")
+        path.unlink(missing_ok=True)
+        for sidecar in (path.with_suffix(".src"), path.with_suffix(".scenes")):
+            sidecar.unlink(missing_ok=True)
+        return {"status": "deleted", "id": layer_id}
 
     @app.get("/jobs")
     def jobs() -> list[dict[str, Any]]:
@@ -367,10 +783,11 @@ def create_app() -> FastAPI:
 
     @app.get("/sites")
     def sites() -> list[dict[str, Any]]:
+        _apply()
         tables = []
-        if not cfg.OUT.exists():
+        if not Path(cfg.OUT).exists():
             return tables
-        for path in sorted(cfg.OUT.glob("*.csv")):
+        for path in sorted(Path(cfg.OUT).glob("*.csv")):
             with path.open(newline="", encoding="utf-8") as handle:
                 reader = csv.DictReader(handle)
                 rows = [dict(row) for row in reader]
@@ -388,10 +805,11 @@ def create_app() -> FastAPI:
 
     @app.get("/files")
     def files() -> list[dict[str, Any]]:
+        _apply()
         out: list[dict[str, Any]] = []
-        if not cfg.OUT.exists():
+        if not Path(cfg.OUT).exists():
             return out
-        for path in sorted(cfg.OUT.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        for path in sorted(Path(cfg.OUT).iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if not path.is_file():
                 continue
             out.append(
@@ -406,8 +824,9 @@ def create_app() -> FastAPI:
 
     @app.get("/files/{name}")
     def file_download(name: str) -> FileResponse:
-        target = cfg.OUT / name
-        if target.parent != cfg.OUT or not target.is_file():
+        _apply()
+        target = Path(cfg.OUT) / name
+        if target.resolve().parent != Path(cfg.OUT).resolve() or not target.is_file():
             raise HTTPException(status_code=404, detail="unknown file")
         return FileResponse(target, filename=name)
 

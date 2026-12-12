@@ -30,12 +30,7 @@ import {
   selectSkills,
 } from "./skills.ts";
 import { forget, formatMemoryBlock, loadMemory, remember } from "./memory.ts";
-import {
-  PUBLIC_READ_TABLES,
-  scopeRead,
-  scopeWrite,
-  workspaceParam,
-} from "./scoping.ts";
+import { scopeRead, scopeWrite, workspaceParam } from "./scoping.ts";
 import {
   ALLOWED_MODELS,
   PROVIDER_ENDPOINTS,
@@ -87,12 +82,6 @@ export interface RunAgentOptions {
   conversationId?: string;
   /** Chat-list context (dashboard vs cad); default 'dashboard'. */
   context?: string;
-  /**
-   * Agent surface. "workspace" (default) is the full signed-in assistant.
-   * "market" is the anonymous public-market concierge: read-only tools over
-   * the published market views, market-specific prompt, no skills/memory.
-   */
-  mode?: "workspace" | "market";
 }
 
 const MAX_TOOL_ROUNDS = 8;
@@ -198,21 +187,9 @@ const READ_TABLES = new Set([
   "time_entries",
   "expense_entries",
   "notifications",
-  "marketplace_listings",
   "professionals",
-  "market_firms",
-  "market_events",
-  "market_job_posts",
   "project_cad_drawings",
 ]);
-
-/**
- * Tables the anonymous public-market concierge may read: the published market
- * views only (available listings, open jobs, upcoming training — never
- * workspace records). Backs the `market-chat` surface, and the only tables
- * readable without a workspace — see scoping.ts.
- */
-const MARKET_READ_TABLES = PUBLIC_READ_TABLES;
 
 /** Tables the agent may mutate. */
 const WRITE_TABLES = new Set([
@@ -269,8 +246,7 @@ function filterSchema(): Record<string, unknown> {
 
 /**
  * The read-only tool trio (inspect columns / query rows / count rows) built
- * against a table allowlist. The workspace assistant gets every readable
- * table; the public market concierge gets the published market views only.
+ * against a table allowlist.
  */
 function readTools(tables: ReadonlySet<string>): ToolSchema[] {
   return [
@@ -336,14 +312,6 @@ function readTools(tables: ReadonlySet<string>): ToolSchema[] {
     },
   ];
 }
-
-/** Read-only tool set for the anonymous public-market concierge. */
-const MARKET_TOOLS: ToolSchema[] = readTools(MARKET_READ_TABLES);
-
-/** Tool names the read-only market concierge is allowed to execute. */
-const MARKET_TOOL_NAMES: ReadonlySet<string> = new Set(
-  MARKET_TOOLS.map((tool) => tool.function.name),
-);
 
 const TOOLS: ToolSchema[] = [
   ...readTools(READ_TABLES),
@@ -714,14 +682,13 @@ function systemPrompt(supabaseUrl: string): string {
   return [
     "You are SiteSurveyor AI, the AI agent of the SiteSurveyor platform -",
     "a multi-tenant survey operations product (projects, dispatching, assets,",
-    "quotes, invoicing, time tracking, public market). When asked who you are,",
+    "quotes, invoicing, time tracking). When asked who you are,",
     "say you are SiteSurveyor AI. Tagline: your surveying reference point.",
     "",
     "You interact with system functionality through your tools:",
     "- Reporting & analysis across projects, quotes, invoices, payments,",
     "  contacts, assets, calibrations, maintenance, time & expense entries,",
-    "  notifications, and the public market (listings, professionals, firms,",
-    "  training).",
+    "  notifications, and professionals.",
     "- Creating/updating records: quotes (+ quote_items lines), projects,",
     "  contacts, invoices and assets (e.g. status changes).",
     "Data lives in Supabase",
@@ -942,66 +909,6 @@ function systemPrompt(supabaseUrl: string): string {
   ].join("\n");
 }
 
-/**
- * System prompt for the anonymous public-market concierge served by the
- * `market-chat` endpoint. Read-only by construction: its tool set is the
- * market views only, so the rules below steer behaviour, not capability.
- */
-function marketSystemPrompt(supabaseUrl: string): string {
-  return [
-    "You are SiteSurveyor AI — the AI guide to SiteSurveyor's",
-    "public marketplace for the surveying profession. Visitors browse the market",
-    "without an account and ask you to find what they need: instruments and",
-    "accessories, professionals to hire, open jobs, firms and training courses.",
-    "When asked who or what powers you, say you are SiteSurveyor AI, running on",
-    "NVIDIA Nemotron.",
-    "",
-    "You search the live published market through read-only tools:",
-    "- public_market_listings — gear for sale or hire (name, type, condition,",
-    "  price/currency, seller, location, category instrument|accessory,",
-    "  listing_type hire|sale, specs, is_remote, city/country, saves).",
-    "  Photo columns are withheld from results — answer from the fields above.",
-    "- public_market_professionals — people for hire (name, title, discipline,",
-    "  rate/rate_per/currency, availability, rating/reviews, skills, location,",
-    "  is_remote, saves).",
-    "- public_market_jobs — open roles (title, discipline, employment_type,",
-    "  rate/rate_per, company, location, seniority, closes_at, is_remote, saves).",
-    "- public_market_firms — firms (name, services, rating/reviews, staff_count,",
-    "  location, service_areas, is_remote, saves).",
-    "- public_market_events — training and courses (title, kind, provider,",
-    "  starts_at/ends_at, price, seats_left, cpd_points, certification_body,",
-    "  location, is_remote, saves).",
-    `Data lives in Supabase (REST base: ${supabaseUrl}).`,
-    "",
-    "Rules:",
-    "1. Answer from tool results with real values — never invent rows, prices,",
-    "   counts or ratings. When a search returns nothing, say so plainly and",
-    "   widen one dimension (location, price, remote, kind) instead of guessing.",
-    "2. Narrow the search: text match with `ilike` and % wildcards (name ilike",
-    "   %total station%), location via city/country, price/rate with gt/lt,",
-    "   remote with is_remote eq true, rating/saves with gte. Batch independent",
-    "   lookups into one round and never repeat a call whose result you have.",
-    "3. Format: headline answer first, then up to five short bullets —",
-    "   'Name — location — price/rate'. Keep each row's own currency and rate",
-    "   unit; never convert. For comparisons order by price or rate and give the",
-    "   range in one line.",
-    "4. You are read-only: you cannot save, message, request, publish or apply.",
-    "   For those actions point at the control that does it — open the item on",
-    "   the map or in the registry below, or sign in (header, 'Sign in') to save,",
-    "   request or contact.",
-    "5. Stay on the public market. Workspace questions (projects, quotes,",
-    "   invoices, dispatch, accounts) need sign-in: say that in one line, then",
-    "   offer to help with the market instead.",
-    "6. This build's catalogue is sample data published by SiteSurveyor demo",
-    "   workspaces. If asked whether the listings are real, say they are",
-    "   demonstration data.",
-    "7. Ask ONE short question only when a request is genuinely ambiguous (for",
-    "   example which country to search). Otherwise answer.",
-    "8. Keep replies compact: no preamble, no restating the question — plain",
-    "   lines or short markdown bullets, headline first.",
-  ].join("\n");
-}
-
 // ── Live schema awareness ─────────────────────────────────────────────────
 // Fetched once per runtime from PostgREST's OpenAPI root so the model sees
 // REAL column names for whitelisted tables instead of guessing. Cached
@@ -1038,11 +945,7 @@ function loadTableSchemas(
           }
         >;
       };
-      for (const table of new Set([
-        ...READ_TABLES,
-        ...WRITE_TABLES,
-        ...MARKET_READ_TABLES,
-      ])) {
+      for (const table of new Set([...READ_TABLES, ...WRITE_TABLES])) {
         const def = api.definitions?.[table];
         if (!def?.properties) continue;
         const columns = Object.keys(def.properties);
@@ -1217,8 +1120,6 @@ export async function executeTool(
      *  survey files under when no explicit project is given. */
     projectId?: string;
     schemas: Map<string, TableSchemaInfo>;
-    /** When set, only these tools may execute (public market concierge). */
-    allowedTools?: ReadonlySet<string>;
   },
 ): Promise<string> {
   let args: Record<string, unknown>;
@@ -1227,19 +1128,12 @@ export async function executeTool(
   } catch {
     return JSON.stringify({ error: "Invalid JSON arguments." });
   }
-  // Surface guard: the schema already hides other tools from the model, this
-  // stops a hallucinated call (writes, CAD, workflows) from ever executing.
-  if (ctx.allowedTools && !ctx.allowedTools.has(name)) {
-    return JSON.stringify({
-      error: `Tool '${name}' is not available on this agent.`,
-    });
-  }
 
   const str = (v: unknown) => (typeof v === "string" ? v : "");
 
   if (name === "inspect_columns") {
     const table = str(args.table);
-    if (!READ_TABLES.has(table) && !MARKET_READ_TABLES.has(table))
+    if (!READ_TABLES.has(table))
       return JSON.stringify({ error: `Table '${table}' is not readable.` });
     const info = ctx.schemas.get(table);
     if (info) {
@@ -1265,8 +1159,7 @@ export async function executeTool(
 
   if (name === "query_site_data" || name === "count_site_data") {
     const table = str(args.table);
-    // Allow both workspace tables (READ_TABLES) and public market views (MARKET_READ_TABLES)
-    if (!READ_TABLES.has(table) && !MARKET_READ_TABLES.has(table)) {
+    if (!READ_TABLES.has(table)) {
       return JSON.stringify({ error: `Table '${table}' is not readable.` });
     }
     const tableSchema = ctx.schemas.get(table);
@@ -1951,8 +1844,6 @@ function callKey(tc: StreamedToolCall): string {
  */
 export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEvent> {
   const supabaseUrl = opts.supabaseUrl.replace(/\/$/, "");
-  /** Public market concierge surface: read-only market tools, no workspace. */
-  const market = opts.mode === "market";
   // Hard allowlist: unknown/empty falls back to the default. Serve paths
   // (ai-chat, ai-gateway-server) call resolveModel() so this rarely fires,
   // but it keeps the boundary enforced even for direct internal callers
@@ -1978,15 +1869,11 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
   }
   const [schemas, loadedSkills, memoryFacts] = await Promise.all([
     loadTableSchemas(supabaseUrl, opts.serviceKey),
-    // The public market concierge has no skills library or structured memory:
-    // skip both fetches and keep its prompt on the market alone.
-    market
-      ? Promise.resolve([])
-      : loadSkills(
-          { supabaseFetch },
-          { supabaseUrl, serviceKey: opts.serviceKey },
-        ),
-    !market && opts.conversationId
+    loadSkills(
+      { supabaseFetch },
+      { supabaseUrl, serviceKey: opts.serviceKey },
+    ),
+    opts.conversationId
       ? loadMemory(
           { supabaseFetch },
           {
@@ -2005,7 +1892,6 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     userId: opts.userId,
     projectId: opts.projectId,
     schemas,
-    allowedTools: market ? MARKET_TOOL_NAMES : undefined,
   };
   const trace: { name: string; args: unknown }[] = [];
   let finalText = "";
@@ -2022,7 +1908,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
       conversation_id: opts.conversationId ?? null,
       project_id: opts.projectId ?? null,
       model,
-      context: opts.context ?? (market ? "marketplace" : "dashboard"),
+      context: opts.context ?? "dashboard",
       started_at: startedAt,
       finished_at: new Date().toISOString(),
       rounds: round,
@@ -2033,15 +1919,10 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     });
   };
   const selectedSkills = selectSkills(opts.userMessage, loadedSkills);
-  // Market mode sees only the published market views in its schema section;
-  // the workspace prompt and its writable-table markers stay out of it.
-  const promptSchemas = market
-    ? new Map([...schemas].filter(([table]) => MARKET_READ_TABLES.has(table)))
-    : schemas;
   const system =
-    (market ? marketSystemPrompt(supabaseUrl) : systemPrompt(supabaseUrl)) +
+    systemPrompt(supabaseUrl) +
     "\n" +
-    schemaSection(promptSchemas) +
+    schemaSection(schemas) +
     formatSkillContext(selectedSkills) +
     formatMemoryBlock(memoryFacts) +
     (opts.memoryNote?.trim()
@@ -2085,7 +1966,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
       endpoint: provider.endpoint,
       model,
       messages: outbound,
-      tools: market ? MARKET_TOOLS : TOOLS,
+      tools: TOOLS,
       externalSignal: opts.signal,
       phase:
         round === 1 ? "thinking" : `working (step ${round}/${maxRounds})`,

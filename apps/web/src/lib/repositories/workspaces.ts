@@ -125,31 +125,6 @@ export async function getWorkspaceById(
   return data;
 }
 
-export async function getMarketplaceWallet(
-  workspaceId: string,
-): Promise<string | null> {
-  const { data, error } = await supabase
-    .from("workspaces")
-    .select("marketplace_wallet_address")
-    .eq("id", workspaceId)
-    .maybeSingle();
-
-  if (error) throw normalizeWorkspaceError(error);
-  return data?.marketplace_wallet_address ?? null;
-}
-
-export async function updateMarketplaceWallet(
-  workspaceId: string,
-  address: string | null,
-): Promise<void> {
-  const { error } = await supabase.rpc("update_marketplace_wallet", {
-    p_workspace_id: workspaceId,
-    p_address: address ?? "",
-  });
-
-  if (error) throw new Error(error.message);
-}
-
 export async function switchDefaultWorkspace(
   targetWorkspaceId: string,
 ): Promise<boolean> {

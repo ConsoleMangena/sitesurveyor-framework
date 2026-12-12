@@ -28,9 +28,11 @@ from rasterio.warp import Resampling
 
 from src.utils.raster import warp
 
-# The five wavelengths every engine reads, asked for by name on every optical product in the
+# The wavelengths every engine reads, asked for by name on every optical product in the
 # registry, so a Sentinel-2/Landsat swap cannot renumber them underneath an index.
-OPTICAL_BANDS = ("blue", "red", "nir", "swir_1", "swir_2")
+# Green carries no index of its own; it is what makes a true-colour composite
+# (the workbench RGB drape) possible from the same file.
+OPTICAL_BANDS = ("blue", "green", "red", "nir", "swir_1", "swir_2")
 # Sen2Cor scene classification: 4 vegetation, 5 bare soil, 6 water are the classes that
 # describe the ground. 1/2/3/8/9/10 are cloud, shadow, haze and cirrus, and a median taken
 # over them is a median of cloud tops with a confident score printed on it.
@@ -139,7 +141,7 @@ def _download(url: str, out: Path, retries: int = 4, optional: bool = False) -> 
 
 def fetch(name: str, coverage: str, stamp: str | None = None, projected: bool = False,
           target_crs: str = "EPSG:6933", retries: int = 4, optional: bool = False,
-          cache: bool = True) -> Path | None:
+          cache: bool = True, bands: list[str] | None = None) -> Path | None:
     """
     Fetch a DE Africa layer via WCS with local caching in the active AOI directory.
     """
@@ -164,7 +166,7 @@ def fetch(name: str, coverage: str, stamp: str | None = None, projected: bool = 
             except Exception as exc:
                 print(f"[cache] {name:12s} cached file unreadable, re-fetching: {type(exc).__name__}: {exc}")
 
-    url = _url(coverage, cfg.BBOX_WGS84, stamp, projected, target_crs)
+    url = _url(coverage, cfg.BBOX_WGS84, stamp, projected, target_crs, bands=bands)
     success = _download(url, out, retries, optional)
     if success:
         src.write_text(f"{coverage} {stamp}" if stamp else coverage, encoding="utf-8")
@@ -327,8 +329,15 @@ def fetch_optical(cache: bool = True) -> Path | None:
     wanted = cfg.composite_signature()
 
     if cache and out.exists() and out.stat().st_size > 0:
-        if provenance_detail("optical") != wanted:
-            print(f"[cache] optical      cached from '{provenance_detail('optical')}', "
+        detail = provenance_detail("optical")
+        # A STAC-built composite answers the same year/window request; accept
+        # it as current instead of re-fetching the identical request forever.
+        stac_current = (
+            len(detail.split()) == 3 and detail.split()[0].startswith("stac_")
+            and detail.split()[1:] == wanted.split()[1:]
+        )
+        if detail != wanted and not stac_current:
+            print(f"[cache] optical      cached from '{detail}', "
                   f"not '{wanted}' - re-fetching")
         else:
             with rasterio.open(out) as ds:
@@ -339,18 +348,47 @@ def fetch_optical(cache: bool = True) -> Path | None:
             print("[cache] optical      file unreadable or missing named bands, re-fetching")
 
     if cfg.ACTIVE_SOURCES["optical"] == "s2_l2a":
-        return _composite_l2a(out, sidecar, wanted)
+        try:
+            return _composite_l2a(out, sidecar, wanted)
+        except Exception as exc:
+            print(f"[warn] DE Africa L2A composite failed ({exc}); trying STAC fallback")
+            return _fetch_optical_stac(out, sidecar)
 
     # Every other optical source in the registry is a GeoMAD mosaic: one median per year, the
-    # same five band names, the same scaling, so one code path serves Sentinel-2 and Landsat.
+    # same band names, the same scaling, so one code path serves Sentinel-2 and Landsat.
     coverage = cfg.ACTIVE_SOURCES["optical"]
     stamp = f"{cfg.ACTIVE_COMPOSITE['year']}-01-01T00:00:00.000Z"
     url = _url(coverage, cfg.BBOX_WGS84, stamp, projected=True, bands=list(OPTICAL_BANDS))
-    if _download(url, out):
+    try:
+        downloaded = _download(url, out)
+    except Exception as exc:
+        print(f"[warn] DE Africa optical download failed ({exc}); trying STAC fallback")
+        downloaded = False
+    if downloaded:
         sidecar.write_text(wanted, encoding="utf-8")
         (cfg.RAW / "optical.scenes").write_text("", encoding="utf-8")
         return out
-    return None
+    return _fetch_optical_stac(out, sidecar)
+
+
+def _fetch_optical_stac(out: Path, sidecar: Path) -> Path | None:
+    """Sentinel-2 via STAC (outside DE Africa coverage, or as a fallback)."""
+    from src.providers import stac
+
+    try:
+        info = stac.fetch_optical(out)
+    except Exception as exc:
+        print(f"[warn] STAC optical fallback failed: {exc}")
+        return None
+    year = int(cfg.ACTIVE_COMPOSITE["year"])
+    window = str(cfg.ACTIVE_COMPOSITE["window"])
+    sidecar.write_text(f"stac_sentinel2l2a {year} {window}", encoding="utf-8")
+    (cfg.RAW / "optical.scenes").write_text(
+        "\n".join(info.get("scenes") or []) + "\n", encoding="utf-8"
+    )
+    print(f"[ok] optical      STAC Sentinel-2 L2A composite ({info.get('provider')}), "
+          f"scenes: {', '.join(info.get('scenes') or [])}")
+    return out
 
 
 def scenes_used() -> list[str]:
@@ -384,7 +422,11 @@ def used_sources(layers: list[str] | None = None) -> dict:
         if key == "optical":
             # The agency behind the pixels, carried with the entry so a dossier credits Landsat
             # for a Landsat median instead of assuming Copernicus produced every optical run.
-            entry["credit"] = cfg.OPTICAL_PRODUCTS.get(coverage, {}).get("credit", "Source not recorded")
+            entry["credit"] = cfg.OPTICAL_PRODUCTS.get(coverage, {}).get(
+                "credit",
+                "Element84 Earth Search / Microsoft Planetary Computer (Sentinel-2)"
+                if str(coverage).startswith("stac_") else "Source not recorded",
+            )
             if coverage:
                 scenes = scenes_used()
                 if scenes:
@@ -413,10 +455,32 @@ def stale_layers() -> list[str]:
         # Optical has to match the window as well as the product: a 2023 annual median and a
         # 2024 dry season are both "Sentinel-2" and both perfectly valid, just not for this run.
         if key == "optical":
-            if provenance_detail(name) != cfg.composite_signature():
+            detail = provenance_detail(name)
+            wanted = cfg.composite_signature()
+            stac_current = (
+                len(detail.split()) == 3 and detail.split()[0].startswith("stac_")
+                and detail.split()[1:] == wanted.split()[1:]
+            )
+            if detail != wanted and not stac_current:
                 stale.append(name)
         elif provenance(name) != cfg.ACTIVE_SOURCES[key]:
             stale.append(name)
+    # The rainfall window follows the composite year now; a cached mean built
+    # for a different window is stale even though its coverage is unchanged.
+    rain_path = cfg.RAW / "rain_mean.tif"
+    if rain_path.exists():
+        detail = provenance_detail("rain_mean")
+        year = int(cfg.ACTIVE_COMPOSITE["year"])
+        wanted_years = {str(year - 1), str(year)}
+        included = set()
+        if "included_months=" in detail:
+            included = {
+                part.split("-")[0].strip()
+                for part in detail.split("included_months=", 1)[1].split(" requested_months=")[0].split(",")
+                if part.strip()
+            }
+        if included and not (included & wanted_years):
+            stale.append("rain_mean")
     return stale
 
 
@@ -465,7 +529,18 @@ def fetch_all(
 
     # 1. Elevation model (selectable: Copernicus DEM, SRTM, NASA DEM)
     if want is None or "dem" in want:
-        results["dem"] = fetch("dem", cfg.ACTIVE_SOURCES["dem"], cache=use_cache)
+        try:
+            results["dem"] = fetch("dem", cfg.ACTIVE_SOURCES["dem"], cache=use_cache)
+        except Exception as exc:
+            print(f"[warn] DE Africa DEM failed ({exc}); trying STAC Copernicus DEM fallback")
+            from src.providers import stac
+
+            info = stac.fetch_dem(cfg.RAW / "dem.tif")
+            (cfg.RAW / "dem.src").write_text(
+                f"cop_dem_glo30_stac provider={info['provider']} tiles={','.join(info['tiles'])}",
+                encoding="utf-8",
+            )
+            results["dem"] = cfg.RAW / "dem.tif"
 
     # 2. Land cover map (selectable: ESA WorldCover 2021 / 2020, 10 m)
     if want is None or "landcover" in want:
@@ -484,9 +559,11 @@ def fetch_all(
     if want is None or "optical" in want or "geomad" in want:
         results["optical"] = fetch_optical(cache=use_cache)
 
-    # 6. CHIRPS Monthly Rainfall (2023-2024 sample)
+    # 6. CHIRPS Monthly Rainfall -- the 24 months ending with the composite
+    # year, so a 2019 optical composite is not scored against 2023-24 rain.
     if want is None or "rain" in want or "rain_mean" in want:
-        months = [(y, m) for y in (2023, 2024) for m in range(1, 13)]
+        _rain_year = int(cfg.ACTIVE_COMPOSITE["year"])
+        months = [(y, m) for y in (_rain_year - 1, _rain_year) for m in range(1, 13)]
         cube, transform, crs = [], None, None
         months_used = []
         unreadable_months = []
@@ -531,10 +608,33 @@ def fetch_all(
                 encoding="utf-8",
             )
             print(f"[ok] rain_mean   Aggregated {len(cube)}/{len(months)} months; missing cells remain no-data")
+            # Standardised anomaly of the same cube: how dry/wet this window
+            # was *for this place*. (mean - median) / sd across months.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=RuntimeWarning)
+                _median = np.nanmedian(stack, axis=0).astype("float32")
+                _sd = np.nanstd(stack, axis=0).astype("float32")
+            _anomaly = np.where(_sd > 0, (arr - _median) / np.where(_sd > 0, _sd, 1.0), np.nan).astype("float32")
+            _anomaly_path = cfg.RAW / "rain_anomaly.tif"
+            _tmp = _anomaly_path.with_suffix(".tif.part")
+            with rasterio.open(
+                _tmp, "w", driver="GTiff",
+                height=_anomaly.shape[0], width=_anomaly.shape[1], count=1,
+                dtype="float32", crs=crs, transform=transform, nodata=np.nan,
+            ) as dst:
+                dst.write(_anomaly, 1)
+            os.replace(_tmp, _anomaly_path)
+            (cfg.RAW / "rain_anomaly.src").write_text(
+                "rainfall_chirps_monthly included_months=" + ", ".join(months_used)
+                + " reduction=standardised_(mean-median)/sd_over_window",
+                encoding="utf-8",
+            )
+            print("[ok] rain_anomaly Standardised rainfall anomaly from the same window")
         elif rain_mean_path.exists():
             print("[cache] rain_mean")
 
         results["rain_mean"] = rain_mean_path if rain_mean_path.exists() else None
+        results["rain_anomaly"] = (cfg.RAW / "rain_anomaly.tif") if (cfg.RAW / "rain_anomaly.tif").exists() else None
 
     # 7. DE Africa Continental Cropland Extent (10m - African Agriculture Model)
     if want is None or "crop_mask" in want:
@@ -550,8 +650,110 @@ def fetch_all(
             projected=True, optional=True, cache=use_cache
         )
 
+    # 9. Sentinel-1 RTC (vv/vh) -- modern SAR supplementing the 2007 ALOS
+    # mosaic for lineaments. Optional: engines fall back to ALOS alone.
+    if want is None or "s1" in want:
+        results["s1"] = fetch(
+            "s1", "s1_rtc", projected=True, optional=True, cache=use_cache,
+            bands=["vv", "vh"],
+        )
+
+    # 10. ISRIC SoilGrids measured soil properties (optional; soil engine
+    # uses clay/SOC for erodibility and reports pH/clay/SOC per candidate).
+    if want is None or "soilgrids" in want:
+        results["soilgrids"] = fetch_soilgrids(cache=use_cache)
+
     return results
 
+
+SOILGRIDS_PROPERTIES = {
+    "ph": "phh2o",
+    "clay": "clay",
+    "sand": "sand",
+    "soc": "soc",
+}
+
+
+#: SoilGrids WCS has no 0-30 cm coverage; the 0-30 mean is the
+#: thickness-weighted mean of these three published depths.
+SOILGRIDS_DEPTHS = (("0-5cm", 5.0), ("5-15cm", 10.0), ("15-30cm", 15.0))
+#: Output scaling to the units the soil engine reads: SoilGrids serves clay
+#: and sand in g/kg and pH x10; the engine wants clay/sand in % and SOC g/kg.
+SOILGRIDS_SCALE = {"ph": 1.0, "clay": 0.1, "sand": 0.1, "soc": 1.0}
+
+
+def soilgrids_url(prop: str, depth: str) -> str:
+    """SoilGrids per-property WCS GetCoverage URL (EPSG:4326 subsets)."""
+    base = os.getenv(
+        "SOILGRIDS_WCS_URL",
+        f"https://maps.isric.org/mapserv?map=/map/{prop}.map",
+    ).rstrip("/&")
+    lon0, lat0, lon1, lat1 = cfg.BBOX_WGS84
+    return (
+        f"{base}&service=WCS&version=2.0.1&request=GetCoverage"
+        f"&coverageId={prop}_{depth}_mean&format=image/tiff"
+        f"&subset=Lat({lat0:.6f},{lat1:.6f})&subset=Long({lon0:.6f},{lon1:.6f})"
+        f"&SubsettingCRS=http://www.opengis.net/def/crs/EPSG/0/4326"
+    )
+
+
+def fetch_soilgrids(cache: bool = True) -> dict[str, Path | None]:
+    """Fetch SoilGrids ph/clay/sand/SOC 0-30 cm rasters (optional, never fatal).
+
+    Each output is the thickness-weighted mean of the 0-5 / 5-15 / 15-30 cm
+    published coverages, warped onto the analysis grid and rescaled to the
+    engine's units (clay/sand %), written as soilgrids_<key>.tif.
+    """
+    from src.utils.raster import warp as _warp
+
+    results: dict[str, Path | None] = {}
+    for key, prop in SOILGRIDS_PROPERTIES.items():
+        out = cfg.RAW / f"soilgrids_{key}.tif"
+        sidecar = cfg.RAW / f"soilgrids_{key}.src"
+        marker = f"{prop}_0-30cm_weighted_mean"
+        if cache and out.exists() and out.stat().st_size > 0 and sidecar.exists() \
+                and sidecar.read_text(encoding="utf-8").strip() == marker:
+            print(f"[cache] soilgrids_{key} ({out.stat().st_size / (1024*1024):.1f} MB)")
+            results[key] = out
+            continue
+        weighted = None
+        weight_mass = None
+        for depth, thickness in SOILGRIDS_DEPTHS:
+            depth_path = cfg.RAW / f"soilgrids_{key}_{depth}.tif"
+            depth_sidecar = cfg.RAW / f"soilgrids_{key}_{depth}.src"
+            coverage = f"{prop}_{depth}_mean"
+            if not (cache and depth_path.exists() and depth_sidecar.exists()
+                    and depth_sidecar.read_text(encoding="utf-8").strip() == coverage):
+                if not _download(soilgrids_url(prop, depth), depth_path, retries=2, optional=True):
+                    continue
+                depth_sidecar.write_text(coverage, encoding="utf-8")
+            try:
+                layer = _warp(depth_path, 1)
+            except Exception as exc:
+                print(f"[warn] SoilGrids {coverage} could not be warped: {exc}")
+                continue
+            finite = np.isfinite(layer)
+            weighted = np.where(finite, thickness * np.nan_to_num(layer), 0.0) \
+                if weighted is None else weighted + np.where(finite, thickness * np.nan_to_num(layer), 0.0)
+            weight_mass = (thickness * finite).astype("float32") if weight_mass is None \
+                else weight_mass + (thickness * finite).astype("float32")
+        if weighted is None or weight_mass is None or not np.isfinite(weight_mass).any():
+            print(f"[skip] soilgrids_{key}: no depth coverage could be read")
+            results[key] = None
+            continue
+        with np.errstate(invalid="ignore", divide="ignore"):
+            combined = np.where(weight_mass > 0, weighted / np.where(weight_mass > 0, weight_mass, 1.0), np.nan)
+        combined = (combined * SOILGRIDS_SCALE.get(key, 1.0)).astype("float32")
+        with rasterio.open(
+            out, "w", driver="GTiff", height=cfg.HEIGHT, width=cfg.WIDTH,
+            count=1, dtype="float32", crs=cfg.LOCAL_CRS,
+            transform=cfg.TRANSFORM, nodata=np.nan,
+        ) as dst:
+            dst.write(combined, 1)
+            dst.set_band_description(1, key)
+        sidecar.write_text(marker, encoding="utf-8")
+        print(f"[ok] soilgrids_{key} 0-30cm weighted mean ({marker})")
+        results[key] = out
     return results
 
 

@@ -31,7 +31,6 @@ import { RecentProjectsTable } from "@/components/dashboard/RecentProjectsTable"
 import { SurveyRunsCard } from "@/components/dashboard/SurveyRunsCard";
 import GettingStartedCard from "@/components/dashboard/GettingStartedCard";
 import { TodaysSchedule } from "@/components/dashboard/TodaysSchedule";
-import MarketGlobeCard from "../../components/market/MarketGlobeCard";
 import { DatabaseStorageCard } from "@/components/dashboard/DatabaseStorageCard";
 
 import { listProjects, type ProjectWithOrg } from "../../lib/repositories/projects";
@@ -486,8 +485,6 @@ export default function BusinessDashboardPage({
                 </div>
               </div>
             )}
-
-            <MarketGlobeCard onNavigate={onNavigate} />
         </div>
       )}
     </DashboardShell>

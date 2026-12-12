@@ -1,0 +1,111 @@
+/**
+ * The setup screen is the difference between "the engine is not reachable" and
+ * "this interpreter needs eight packages, here is the line". These tests drive
+ * it through a canned shell report.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import EngineSetupPanel from "./EngineSetupPanel.tsx";
+import type { PythonReport } from "@/lib/desktop/engineSetup.ts";
+
+const invoke = vi.fn();
+
+vi.mock("@/lib/desktop/tauri", () => ({
+  isTauri: () => true,
+  invokeShell: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args),
+}));
+
+const READY: PythonReport = {
+  program: "C:\\Python312\\python.exe",
+  args: [],
+  version: "3.12.7",
+  major: 3,
+  minor: 12,
+  bits: 64,
+  ok: true,
+  missing: [],
+  gdal: "3.9.2",
+  proj: "9.4.0",
+  in_venv: false,
+  error: null,
+};
+
+const INCOMPLETE: PythonReport = {
+  ...READY,
+  program: "py",
+  args: ["-3.11"],
+  version: "3.11.9",
+  ok: false,
+  missing: ["rasterio", "fastapi"],
+  gdal: null,
+  proj: null,
+};
+
+describe("engine setup panel", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "engine_python_report") return [READY, INCOMPLETE];
+      if (cmd === "engine_set_python") return READY;
+      return { ok: true, log: "", python: null };
+    });
+  });
+
+  it("lists every interpreter with what it brings, and what it lacks", async () => {
+    render(<EngineSetupPanel />);
+
+    expect(await screen.findByText("C:\\Python312\\python.exe")).toBeInTheDocument();
+    expect(screen.getByText("py -3.11")).toBeInTheDocument();
+    expect(screen.getByText("GDAL 3.9.2 · PROJ 9.4.0")).toBeInTheDocument();
+    expect(screen.getByText("missing rasterio, fastapi")).toBeInTheDocument();
+    // The incomplete one carries the exact command it needs.
+    expect(
+      screen.getByText(
+        "py -3.11 -m pip install -r apps/engine/requirements.txt -r apps/engine/requirements-workbench.txt",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("only lets a ready interpreter be used, and tells the page when it is", async () => {
+    const onReady = vi.fn();
+    render(<EngineSetupPanel onReady={onReady} />);
+
+    const buttons = await screen.findAllByRole("button", { name: "Use this" });
+    expect(buttons[0]).toBeEnabled();
+    expect(buttons[1]).toBeDisabled();
+
+    fireEvent.click(buttons[0]);
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("engine_set_python", {
+        program: "C:\\Python312\\python.exe",
+        args: [],
+      }),
+    );
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+  });
+
+  it("offers to install into the interpreter that is only missing packages", async () => {
+    render(<EngineSetupPanel />);
+
+    const install = await screen.findByRole("button", { name: /Install into py/ });
+    fireEvent.click(install);
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("engine_install_requirements", { python: "py -3.11" }),
+    );
+    // The install's own output is shown, not swallowed.
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("engine_python_report", undefined));
+  });
+
+  it("keeps the hosted-engine form available as the other road", async () => {
+    render(
+      <EngineSetupPanel>
+        <p>hosted form goes here</p>
+      </EngineSetupPanel>,
+    );
+    expect(await screen.findByText("hosted form goes here")).toBeInTheDocument();
+  });
+});

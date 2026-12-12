@@ -244,7 +244,27 @@ def generate_site_dossier(
 
     from src.utils.provenance import CLAIM_CEILING, SCORE_BASIS
     dossier["score_basis"] = SCORE_BASIS
+    dossier["method"] = "weighted_linear_combination"
     dossier["claim_ceiling"] = CLAIM_CEILING
+    dossier["sensitivity"] = {
+        key: (data or {}).get("sensitivity")
+        for key, data in dossier["categories"].items()
+    }
+    dossier["constraints_applied"] = {
+        key: (data or {}).get("constraints_applied")
+        for key, data in dossier["categories"].items()
+    }
+    dossier["aoi_polygon"] = next(
+        (data.get("aoi_polygon") for data in dossier["categories"].values()
+         if isinstance(data, dict) and data.get("aoi_polygon")),
+        None,
+    )
+    try:
+        from src.utils.ledger import validation_summary
+
+        dossier["validation"] = validation_summary()
+    except Exception:  # the ledger is advisory; a dossier must still generate
+        dossier["validation"] = None
     dossier["provenance"] = {
         key: data.get("provenance") for key, data in dossier["categories"].items()
     }

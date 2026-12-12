@@ -55,6 +55,9 @@ def score_prospectivity(
     and the ranked `candidates` (the same rows the workbench's attribute dock shows).
     """
     index = commodity_index(norm_layers, weights)
+    from src.utils.classification import apply_polygon_mask
+
+    index = apply_polygon_mask(index)
     water_mask = landcover == WATER_CODE
     builtup_mask = landcover == BUILTUP_CODE
 
@@ -75,4 +78,8 @@ def score_prospectivity(
         border_margin_px=border_margin_px,
         proximity_weight=proximity_weight,
     )
-    return {"index": index, "breaks": breaks, "classes": classes, "candidates": candidates}
+    from src.utils.sensitivity import overlay_sensitivity
+
+    sensitivity = overlay_sensitivity(norm_layers, weights, index)
+    return {"index": index, "breaks": breaks, "classes": classes,
+            "candidates": candidates, "sensitivity": sensitivity}

@@ -7,20 +7,6 @@
 //
 // Mirrored by supabase/functions/_shared/scoping.ts — keep the two equal.
 
-/**
- * Published market views: readable without a workspace (the anonymous concierge
- * has none) and writable by nobody. Verified against the live schema — every
- * other readable table carries a `workspace_id` column except the three in
- * `SCOPE_EXCEPTIONS`.
- */
-export const PUBLIC_READ_TABLES = new Set([
-  "public_market_listings",
-  "public_market_professionals",
-  "public_market_jobs",
-  "public_market_firms",
-  "public_market_events",
-]);
-
 /** Tables whose rows do not carry their own `workspace_id`. */
 const SCOPE_EXCEPTIONS: Record<
   string,
@@ -73,9 +59,6 @@ export function scopeRead(
   workspaceId: string | undefined,
   filters: ModelFilter[] | undefined,
 ): ScopedRead {
-  if (PUBLIC_READ_TABLES.has(table)) {
-    return { ok: true, select: "*", params: [], filters: filters ?? [] };
-  }
   if (!workspaceId) return { ok: false, error: NO_WORKSPACE };
 
   const exception = SCOPE_EXCEPTIONS[table];

@@ -84,6 +84,38 @@ def detect_lineaments(
     return valid_segs
 
 
+def _segment_key(segment) -> tuple:
+    (c0, r0), (c1, r1) = segment
+    a, b = sorted([(int(c0), int(r0)), (int(c1), int(r1))])
+    return (a[0] // 2, a[1] // 2, b[0] // 2, b[1] // 2)
+
+
+def combined_segments(primary: np.ndarray, hillshade: np.ndarray, secondary: np.ndarray | None = None):
+    """Lineaments from the primary SAR layer, merged with a second SAR layer.
+
+    Sentinel-1 VH (modern, revisiting) supplements ALOS HV (2007 mosaic):
+    segments from both are unioned with near-duplicates (same endpoints to
+    within 2 px) dropped, so a fracture seen by both sensors counts once.
+    Returns (segments, valid_mask, source_label).
+    """
+    segments = detect_lineaments(
+        extract_edges(primary, hillshade), threshold=25, min_length_px=30,
+        line_gap_px=5, min_length_meters=600.0,
+    )
+    valid = np.isfinite(primary) & np.isfinite(hillshade)
+    label = "ALOS PALSAR HV + DEM hillshade"
+    if secondary is not None and np.isfinite(secondary).any():
+        seen = {_segment_key(s) for s in segments}
+        extra = detect_lineaments(
+            extract_edges(secondary, hillshade), threshold=25, min_length_px=30,
+            line_gap_px=5, min_length_meters=600.0,
+        )
+        segments = segments + [s for s in extra if _segment_key(s) not in seen]
+        valid = valid | (np.isfinite(secondary) & np.isfinite(hillshade))
+        label = "ALOS PALSAR HV + Sentinel-1 VH + DEM hillshade"
+    return segments, valid, label
+
+
 def segment_azimuths(segments: list[tuple[tuple[int, int], tuple[int, int]]]) -> np.ndarray:
     """
     Calculate strike azimuths (0..180 degrees) for lineament segments.

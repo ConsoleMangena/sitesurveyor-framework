@@ -2,8 +2,7 @@
 
 The implemented client: a responsive React 19 + TypeScript SPA/PWA for personal, business and
 platform-operator workspaces — wallet-native sign-in, surveying operations, project workflows, file
-integrity and Solana anchoring, AI chat, assets, finance, the public market (search, concierge, cart,
-verified checkout), a transport-hire preview and administration surfaces. There is no CAD drawing
+integrity and Solana anchoring, AI chat, assets, finance and administration surfaces. There is no CAD drawing
 canvas here: drawings are readable through the API and the AI tools, not editable.
 
 Workflows: [user guide](../../USER_GUIDE.md). Boundaries: [design](../../DESIGN.md),
@@ -45,7 +44,7 @@ Function or the optional [AI gateway](../../ai-gateway/README.md), never with a 
 
 ```text
 src/
-├── components/     # shared UI, layout, files, finance, market, workspace
+├── components/     # shared UI, layout, files, finance, workspace
 ├── config/  context/  hooks/  styles/
 ├── features/
 │   ├── admin/  ai/  settings/  workspace/   # cross-cutting: admin nav, AI, settings, access
@@ -88,15 +87,6 @@ Client-side filtering never replaces RLS or Storage authorization.
 
 **Coming-soon tools.** `features/projects/tools/toolRegistry.ts` lists unimplemented tools. Keep their
 `soon` behaviour until a real workflow exists; do not make a card look operational by changing copy.
-
-**Market sample media.** Seed photographs must depict the item — a wrong picture teaches users to
-distrust the listing. Item media lives in the `asset-media` bucket under the seed workspace prefix
-`e0000000-0000-4000-8000-000000000001/`, with byte-identical local copies in `public/images/market/**`
-so the demo renders when Storage is unavailable; keep the two in step. `ATTRIBUTIONS.json` records
-source, author, licence, page and dimensions for every licensed image, and visible attribution is
-required for CC BY and CC BY-SA. Items with no honest photograph carry no media path and fall back to
-the category placeholder (`src/components/market/marketPlaceholders.ts`) — clearing the path is the
-correct fix.
 
 ## Styling and accessibility
 

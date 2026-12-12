@@ -78,8 +78,8 @@ the equator. The form shows that area so the reader knows what is being surveyed
 Two consequences worth stating plainly:
 
 - There is no monthly credit budget for surveys, because there is nothing to budget.
-  AI credits remain metered as before; the assistant and the marketplace still draw on
-  them, and that is the only place a credit is spent.
+  AI credits remain metered as before; the assistant still draws on them, and that is
+  the only place a credit is spent.
 - A recurring survey queues its next occurrence without a charge, so a chain cannot
   stop for want of credits.
 

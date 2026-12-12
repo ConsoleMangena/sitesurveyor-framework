@@ -72,7 +72,7 @@ from src.utils.classification import (
 )
 from src.utils import commodities as commodity_screen
 from src.utils import depth
-from src.utils.lineaments import detect_lineaments, extract_edges, lineament_density, lineament_intersections
+from src.utils.lineaments import combined_segments, lineament_density, lineament_intersections
 from src.utils.raster import robust_norm, safe_savefig, warp, write_raster
 from src.utils.spectral import ferrous_index, hydroxyl_index, iron_oxide_index, ndvi, residual_index
 from src.utils.terrain import local_relief, slope_degrees, terrain_hillshade
@@ -84,10 +84,11 @@ def run_minerals_survey(
     half_deg: float = 0.12,
     client: str | None = None,
     address: str | None = None,
+    polygon=None,
 ) -> dict:
     """Execute complete Category 2: MINERALS multi-commodity exploration survey."""
     if target_lat is not None and target_lon is not None:
-        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address)
+        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address, polygon=polygon)
 
     # Ensure required raw rasters exist for active AOI, from the selected coverages
     from src.fetch_data import ensure_raw
@@ -115,13 +116,19 @@ def run_minerals_survey(
     nir = warp(cfg.RAW / "optical.tif", "nir", scale=10000.0)
     swir1 = warp(cfg.RAW / "optical.tif", "swir_1", scale=10000.0)
     swir2 = warp(cfg.RAW / "optical.tif", "swir_2", scale=10000.0)
+    s1_vh = None
+    if (cfg.RAW / "s1.tif").exists():
+        try:
+            s1_vh = warp(cfg.RAW / "s1.tif", "vh")
+        except LookupError:
+            s1_vh = warp(cfg.RAW / "s1.tif", 2)
+        print("      [Sentinel-1] VH backscatter integrated into lineament detection")
 
     # 2. Structural Lineament & Intersection Analysis
     print("[2/6] Extracting structural lineaments and intersection nodes...")
     hs = terrain_hillshade(dem)
-    edges = extract_edges(alos_hv, hs)
-    segments = detect_lineaments(edges, threshold=25, min_length_px=30, line_gap_px=5, min_length_meters=600.0)
-    structural_valid = np.isfinite(alos_hv) & np.isfinite(hs)
+    segments, structural_valid, structural_source = combined_segments(alos_hv, hs, s1_vh)
+    del s1_vh
     lin_dens = lineament_density(segments, kernel_radius_px=17, valid_mask=structural_valid)
     inter_dens, inter_pts = lineament_intersections(segments, min_angle_diff=20.0, kernel_radius_px=17,
                                                     valid_mask=structural_valid)
@@ -214,6 +221,7 @@ def run_minerals_survey(
         target_row=cfg.TARGET_ROW, target_col=cfg.TARGET_COL,
         log=lambda msg: print(f"      {msg}"),
     )
+    _sensitivity = scored.get("sensitivity") if isinstance(scored, dict) else None
     gold_index = scored["index"]
     breaks = scored["breaks"]
     classes = scored["classes"]
@@ -334,6 +342,13 @@ def run_minerals_survey(
     commodity_zones, commodity_scores = commodity_screen.dominant_zones(
         evidence_layers, water_mask=water_mask, builtup_mask=builtup_mask,
     )
+    if getattr(cfg, "POLYGON", None):
+        from src.utils.geometry import grid_outside_mask
+
+        _outside = grid_outside_mask(commodity_zones.shape, cfg.POLYGON)
+        if _outside is not None:
+            commodity_zones[_outside] = 255
+            commodity_scores[_outside] = np.nan
     cell_km2 = (cfg.CELL * cfg.CELL) / 1e6
     commodity_areas = commodity_screen.dominant_area_stats(commodity_zones, commodity_scores, cell_km2)
     target_mineral = commodity_screen.BY_ZONE_CODE.get(int(commodity_zones[tr, tc]))
@@ -504,6 +519,12 @@ def run_minerals_survey(
             **target_fields,
         },
         "model_weights": cfg.MINERAL_WEIGHTS,
+        "method": "weighted_linear_combination",
+        "score_basis": "relative_to_aoi_percentile",
+        "sensitivity": _sensitivity,
+        "constraints_applied": list((getattr(cfg, "ACTIVE_CONSTRAINTS", {}) or {}).get("minerals", ())),
+        "aoi_polygon": [list(p) for p in cfg.POLYGON] if getattr(cfg, "POLYGON", None) else None,
+        "structural_source": structural_source,
         "screening_depth_model": depth.overburden_basis(),
         "natural_breaks": [round(float(b), 1) for b in breaks],
         "class_area_distribution": area_stats,

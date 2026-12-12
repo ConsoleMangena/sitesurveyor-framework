@@ -55,7 +55,7 @@ from src.utils.classification import (
 )
 from src.utils import depth
 from src.utils.lineaments import (
-    detect_lineaments, effective_min_length_m, extract_edges, lineament_density,
+    combined_segments, effective_min_length_m, lineament_density,
 )
 from src.utils.raster import pixel_to_lonlat, robust_norm, safe_savefig, warp, write_raster
 from src.utils.spectral import ndvi
@@ -76,10 +76,11 @@ def run_water_survey(
     half_deg: float = 0.12,
     client: str | None = None,
     address: str | None = None,
+    polygon=None,
 ) -> dict:
     """Execute complete Category 1: WATER groundwater potential survey."""
     if target_lat is not None and target_lon is not None:
-        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address)
+        cfg.set_target_site(target_lat, target_lon, half_deg=half_deg, client=client, address=address, polygon=polygon)
 
     # Ensure required raw rasters exist for active AOI, from the selected coverages
     from src.fetch_data import ensure_raw
@@ -98,6 +99,14 @@ def run_water_survey(
     rain = warp(cfg.RAW / "rain_mean.tif", 1)
     red = warp(cfg.RAW / "optical.tif", "red", scale=10000.0)
     nir = warp(cfg.RAW / "optical.tif", "nir", scale=10000.0)
+    # Sentinel-1 VH supplements the 2007 ALOS mosaic when fetched (optional layer).
+    s1_vh = None
+    if (cfg.RAW / "s1.tif").exists():
+        try:
+            s1_vh = warp(cfg.RAW / "s1.tif", "vh")
+        except LookupError:
+            s1_vh = warp(cfg.RAW / "s1.tif", 2)
+        print("      [Sentinel-1] VH backscatter integrated into lineament detection")
 
     # 2. Terrain and hydrological modeling
     print("[2/6] Modeling terrain derivatives, D8 flow, and TWI...")
@@ -122,11 +131,9 @@ def run_water_survey(
 
     # 3. Structural fracture extraction
     print("[3/6] Detecting structural lineaments (SAR + DEM hillshade)...")
-    edges = extract_edges(alos_hv, hs)
-    segments = detect_lineaments(edges, threshold=25, min_length_px=30, line_gap_px=5, min_length_meters=600.0)
-    lin_dens = lineament_density(segments, kernel_radius_px=17,
-                                 valid_mask=np.isfinite(alos_hv) & np.isfinite(hs))
-    del edges, alos_hv
+    segments, structural_valid, structural_source = combined_segments(alos_hv, hs, s1_vh)
+    lin_dens = lineament_density(segments, kernel_radius_px=17, valid_mask=structural_valid)
+    del alos_hv, s1_vh
     gc.collect()
     print(f"      Extracted {len(segments)} valid regional lineament segments "
           f"(>= {effective_min_length_m(30, 600.0):.0f} m at {cfg.CELL:.0f} m cells)")
@@ -167,6 +174,18 @@ def run_water_survey(
     norm_ndvi = robust_norm(ndvi_layer)
 
     w = cfg.WATER_WEIGHTS
+    _constraint_masks = {
+        "open_water": water_mask,
+        "wetland": saturated_mask,
+        "very_steep": np.where(np.isfinite(slope), slope > 25.0, False),
+        "builtup": (lc == 50),
+    }
+    _active_constraints = list((getattr(cfg, "ACTIVE_CONSTRAINTS", {}) or {}).get("water", ()))
+    _exclude = None
+    for _name in _active_constraints:
+        _m = _constraint_masks.get(_name)
+        if _m is not None:
+            _exclude = _m.copy() if _exclude is None else (_exclude | _m)
     index_raw = weighted_overlay(
         {
             "lineament_density": norm_lin,
@@ -181,7 +200,12 @@ def run_water_survey(
         scale=1.0,
         min_coverage=0.6,
         require_finite=slope,
+        exclude_mask=_exclude,
+        sensitivity=True,
     )
+    from src.utils.classification import last_sensitivity as _last_sensitivity
+
+    _sensitivity = _last_sensitivity()
 
     # Rescale to 0-100 continuous index
     gwpz_index = robust_norm(index_raw) * 100.0
@@ -341,6 +365,12 @@ def run_water_survey(
             "borehole_read": depth.borehole_read(t_dry),
         },
         "screening_depth_model": depth.groundwater_basis(),
+        "method": "weighted_linear_combination",
+        "score_basis": "relative_to_aoi_percentile",
+        "sensitivity": _sensitivity,
+        "constraints_applied": _active_constraints,
+        "aoi_polygon": [list(p) for p in cfg.POLYGON] if getattr(cfg, "POLYGON", None) else None,
+        "structural_source": structural_source,
         "model_weights": cfg.WATER_WEIGHTS,
         "natural_breaks": [round(float(b), 1) for b in breaks],
         "class_area_distribution": area_stats,

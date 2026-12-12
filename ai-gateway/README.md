@@ -46,7 +46,7 @@ SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-server-side-service-role-key
 # PORT=8787
 # HOST=127.0.0.1
-# ALLOWED_ORIGINS=https://app.example.com   # for cross-origin /api/market-chat
+# ALLOWED_ORIGINS=https://app.example.com   # for cross-origin /api/chat
 # USE_OPENCLAW=1                             # buffered OpenClaw path
 ```
 
@@ -114,7 +114,7 @@ npm --prefix ai-gateway/sitesurveyor-mcp run build   # or test, start
 
 It requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. `SITESURVEYOR_WORKSPACE_ID` is **required**
 for any business-data tool: the service-role key bypasses RLS, so every read, write and workflow is
-pinned to that workspace and a call without it is refused (only published market views stay readable).
+pinned to that workspace and a call without it is refused.
 `SITESURVEYOR_STATE_DIR` is optional, and its memory files can hold sensitive project preferences —
 protect the directory and include it in retention and deletion planning.
 

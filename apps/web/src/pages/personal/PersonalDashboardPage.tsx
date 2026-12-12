@@ -31,7 +31,6 @@ import { ProjectTimelineChart } from "@/components/dashboard/ProjectTimelineChar
 import { RecentProjectsTable } from "@/components/dashboard/RecentProjectsTable";
 import { SurveyRunsCard } from "@/components/dashboard/SurveyRunsCard";
 import GettingStartedCard from "@/components/dashboard/GettingStartedCard";
-import MarketGlobeCard from "../../components/market/MarketGlobeCard";
 import { DatabaseStorageCard } from "@/components/dashboard/DatabaseStorageCard";
 import { cn } from "@/lib/utils";
 
@@ -524,8 +523,6 @@ export default function PersonalDashboardPage({
                 </div>
               </div>
             )}
-
-            <MarketGlobeCard onNavigate={onNavigate} />
         </div>
       )}
     </DashboardShell>

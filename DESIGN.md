@@ -21,7 +21,7 @@ Neither anchoring mode treats blockchain as a substitute for confidential storag
    behaviour and confirmation semantics.
 5. **Support field and office use.** Responsive, accessible, installable PWA that is explicit about
    offline and network state.
-6. **State limitations honestly.** Coming-soon tools, synthetic market data, devnet defaults and the
+6. **State limitations honestly.** Coming-soon tools, synthetic demo data, devnet defaults and the
    unimplemented mobile shell stay identifiable.
 
 ## 2. System context
@@ -66,14 +66,12 @@ flowchart TB
 
 | Component | Responsibility |
 | --- | --- |
-| `apps/web` | React SPA/PWA: workspaces, projects, jobs, files, finance, market |
+| `apps/web` | React SPA/PWA: workspaces, projects, jobs, files, finance |
 | `apps/desktop` | Tauri (Rust) shell over `apps/web`: native window, installers, external-link handling |
 | `apps/engine` | Python satellite engine — worker polls `survey_runs`, runs raster pipelines (water, minerals, soil, hazard), publishes deliverables, exposes MCP |
 | `supabase/functions/ai-chat` | Authenticated AI endpoint; streams NDJSON events into the shared agent core |
 | `supabase/functions/_shared` | Model routing, tools, memory, skills, workflows |
 | `solana-data`, `pesepay`, `web3-auth` | RPC proxy and market cache; fiat operations; SIWS nonces and wallet linking |
-| `market-verify-payment` | Confirms a marketplace transfer on chain; the only writer of an order's `completed` status |
-| `market-chat` | Market concierge — anonymous, rate-limited, read-only tools used by the assistant |
 | `satellite-survey` | Authenticated survey job intake and free dispatch to the engine |
 | `supabase/migrations` | `20260823000000_base_schema.sql` is a dump of the deployed schema; later files are incremental. Together they rebuild the database from empty |
 | `ai-gateway` | Optional Node static host and self-hosted `/api/chat` using the same agent contract; hosts the MCP server |
@@ -99,13 +97,13 @@ marketplace, academy) live in their own repositories.
 | `components/{ui,layout}` | shadcn/Radix primitives and application layout |
 
 Design language: shadcn-admin structure and neutral slate tokens, with SiteSurveyor red `#d92d20`
-kept for brand marks, primary actions, live indicators and market highlights. Baseline is
+kept for brand marks, primary actions and live indicators. Baseline is
 keyboard-operable controls, visible focus, labelled fields, field-associated errors and layouts that
 survive 390 px.
 
 The seven auth surfaces (`/login`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`,
 `/auth/callback`, `/account/security`) share `AuthShell` and `apps/web/src/styles/auth-plat.css`: one
-calm page, not a pane — a slim top bar (market escape, theme toggle), a single centred measure
+calm page, not a pane — a slim top bar (theme toggle), a single centred measure
 (`--auth-measure`, 28rem; 34rem for the wider screens), a centred brand moment above the working
 column, and a footer band. The document scrolls naturally; there is no boxed sheet with its own
 scroller. Each page owns only its form state, validation and copy, which is why the screens stay

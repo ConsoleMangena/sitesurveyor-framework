@@ -15,7 +15,6 @@ vi.mock("../../lib/repositories/jobEvents.ts", () => ({ listJobEvents: vi.fn() }
 vi.mock("../../lib/repositories/workspaceMembers.ts", () => ({ listWorkspaceMembers: vi.fn() }));
 vi.mock("../../lib/repositories/assets.ts", () => ({ listAssets: vi.fn(), listCalibrations: vi.fn() }));
 vi.mock("../../lib/repositories/quotes.ts", () => ({ listQuotes: vi.fn() }));
-vi.mock("../../components/market/MarketGlobeCard.tsx", () => ({ default: () => null }));
 vi.mock("../../components/dashboard/DatabaseStorageCard.tsx", () => ({ DatabaseStorageCard: () => null }));
 vi.mock("../../components/dashboard/Overview.tsx", () => ({ Overview: () => <div>Billing chart loaded</div> }));
 vi.mock("../../components/dashboard/RecentSales.tsx", () => ({

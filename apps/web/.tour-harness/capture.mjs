@@ -145,14 +145,6 @@ await shot(ws, 'anchors')
 await go('/workspace?view=assistant', `document.body.innerText.includes('42.9')`)
 await shot(ws, 'assistant')
 
-await go('/workspace?view=marketplace', `document.body.innerText.includes('Leica TS16 total station (hire)')`)
-await shot(ws, 'marketplace')
-
-await evalJs(ws, `[...document.querySelectorAll('[role="button"]')].find(el => el.textContent.includes('Leica TS16 total station (hire)')).click()`)
-await waitFor(ws, `document.body.innerText.includes('Request Hire') && document.body.innerText.includes('Reflectorless 1000 m')`, 10000)
-await sleep(800)
-await shot(ws, 'market-detail')
-
 await go('/workspace?view=billing&section=credits', `document.body.innerText.includes('SiteSurveyor credits') && document.body.innerText.includes('per credit')`)
 await shot(ws, 'credits')
 

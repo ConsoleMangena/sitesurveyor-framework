@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import ConsoleTab from "./ConsoleTab";
+import { backspaceIndent, completePythonToken, highlightPython, indentForNextLine } from "./pythonHighlight";
 import { useWorkbenchStore } from "./workbench-store";
 import type { EngineApi } from "./engineApi";
 import type { JobInfo } from "./types";
@@ -104,6 +105,17 @@ describe("ConsoleTab", () => {
     expect(screen.getByText(/done · 1\.5 s/)).toBeTruthy();
   });
 
+  it("exposes visibility controls: focus mode, font size and wrap", () => {
+    render(<ConsoleTab />);
+    expect(screen.getByRole("button", { name: /Focus/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Increase font size" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Decrease font size" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Wrap/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Persistent kernel/ })).toBeTruthy();
+    // Line-number gutter renders alongside the editor.
+    expect(screen.getByRole("textbox", { name: "Python code to run in the engine" })).toBeTruthy();
+  });
+
   it("clears the output pane", async () => {
     const exec = vi.fn().mockResolvedValue(jobFixture());
     useWorkbenchStore.setState({ api: mockApi(exec), log: ["before"] });
@@ -116,5 +128,55 @@ describe("ConsoleTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /clear/ }));
     expect(screen.queryByText("output line")).toBeNull();
+  });
+});
+
+describe("highlightPython", () => {
+  it("colours keywords, strings, comments and numbers", () => {
+    const html = highlightPython("import src.config as cfg  # the engine\nx = 42");
+    expect(html).toContain("color:#ff7b72"); // keyword
+    expect(html).toContain("color:#7d8590"); // comment
+    expect(html).toContain("color:#79c0ff"); // number
+    expect(html).toContain("src.config");
+  });
+
+  it("escapes markup in code so it can never inject HTML", () => {
+    const html = highlightPython('<script>alert(1)</script> & "quoted"');
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&amp;");
+    expect(html).toContain("color:#7ee787"); // string token
+  });
+
+  it("opens find with Ctrl+F and reports matches", async () => {
+    render(<ConsoleTab />);
+    const editor = screen.getByRole("textbox", { name: "Python code to run in the engine" }) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "print(cfg.OUT)\nprint(cfg.OUT)" } });
+    fireEvent.keyDown(editor, { key: "f", ctrlKey: true });
+    const find = await screen.findByLabelText("Find in code");
+    fireEvent.change(find, { target: { value: "cfg.OUT" } });
+    expect(screen.getByText("1/2")).toBeTruthy();
+    fireEvent.keyDown(find, { key: "Enter" });
+    expect(editor.selectionStart).toBeGreaterThan(0);
+  });
+
+  it("smart-indents after a colon and dedents on backspace", () => {
+    expect(indentForNextLine("for path in files:")).toBe("    ");
+    expect(indentForNextLine("    if x:")).toBe("        ");
+    expect(indentForNextLine("    y = 1")).toBe("    ");
+    expect(backspaceIndent("        x", 8)).toEqual({ text: "    x", caret: 4 });
+    expect(backspaceIndent("abc", 3)).toBeNull();
+  });
+
+  it("completes unique word prefixes and declines ambiguous ones", () => {
+    expect(completePythonToken("print(cfg.O)", 11)).toEqual({ start: 6, word: "cfg.OUT" });
+    expect(completePythonToken("x = cfg.S", 9)).toBeNull();
+    expect(completePythonToken("no match here", 5)).toBeNull();
+  });
+
+  it("handles f-strings and triple-quoted strings as single tokens", () => {
+    const html = highlightPython('print(f"value {x}")\n"""multi\nline"""');
+    expect(html).toContain("color:#7ee787");
+    expect(html).toContain("multi");
   });
 });

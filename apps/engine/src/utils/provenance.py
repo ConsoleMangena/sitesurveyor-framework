@@ -19,11 +19,42 @@ CLAIM_CEILING = (
 
 
 CATEGORY_INPUTS = {
-    "water": ["dem.tif", "landcover.tif", "alos.tif", "rain_mean.tif", "optical.tif"],
-    "minerals": ["dem.tif", "landcover.tif", "alos.tif", "optical.tif"],
-    "soil": ["dem.tif", "landcover.tif", "rain_mean.tif", "optical.tif", "fc_ls_2023.tif", "crop_mask.tif"],
-    "hazard": ["dem.tif", "landcover.tif", "rain_mean.tif", "optical.tif", "wofs.tif", "fc_ls_2023.tif"],
+    "water": ["dem.tif", "landcover.tif", "alos.tif", "s1.tif", "rain_mean.tif", "optical.tif"],
+    "minerals": ["dem.tif", "landcover.tif", "alos.tif", "s1.tif", "optical.tif"],
+    "soil": ["dem.tif", "landcover.tif", "rain_mean.tif", "optical.tif", "fc_ls_2023.tif", "crop_mask.tif",
+             "soilgrids_ph.tif", "soilgrids_clay.tif", "soilgrids_sand.tif", "soilgrids_soc.tif"],
+    "hazard": ["dem.tif", "landcover.tif", "rain_mean.tif", "rain_anomaly.tif", "optical.tif", "wofs.tif", "fc_ls_2023.tif"],
 }
+
+
+def field_validation(category: str) -> dict:
+    """Ledger-backed validation status for a category (0 obs = legacy shape)."""
+    from src.utils.ledger import validation_summary
+
+    summary = validation_summary(category)
+    required = {
+        "water": "Borehole water levels, drilling logs and pumping tests",
+        "minerals": "Geological mapping and laboratory geochemical assays",
+        "soil": "Soil profiles, laboratory tests and local agronomic observations",
+        "hazard": "Recorded hazard events and site-specific engineering investigation",
+    }[category]
+    if summary["observations"] == 0:
+        return {
+            "status": "not_validated_against_field_measurements",
+            "reference_observations": 0,
+            "accuracy": None,
+            "confidence_interval": None,
+            "required_evidence": required,
+        }
+    return {
+        "status": "validated_against_field_outcomes",
+        "reference_observations": summary["observations"],
+        "observed_successes": summary["observed_successes"],
+        "observed_failures": summary["observed_failures"],
+        "accuracy": summary["accuracy"],
+        "confidence_interval": summary["accuracy_ci95"],
+        "required_evidence": required,
+    }
 
 
 def model_identity() -> dict:
@@ -144,16 +175,5 @@ def capture_provenance(category: str, input_names: list[str]) -> dict:
         "optical_scenes": scenes_used() if "optical.tif" in input_names else [],
         "score_basis": SCORE_BASIS,
         "claim_ceiling": CLAIM_CEILING,
-        "field_validation": {
-            "status": "not_validated_against_field_measurements",
-            "reference_observations": 0,
-            "accuracy": None,
-            "confidence_interval": None,
-            "required_evidence": {
-                "water": "Borehole water levels, drilling logs and pumping tests",
-                "minerals": "Geological mapping and laboratory geochemical assays",
-                "soil": "Soil profiles, laboratory tests and local agronomic observations",
-                "hazard": "Recorded hazard events and site-specific engineering investigation",
-            }[category],
-        },
+        "field_validation": field_validation(category),
     }

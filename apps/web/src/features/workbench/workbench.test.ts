@@ -7,9 +7,10 @@
  * pretending an engine exists.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EngineApi } from "./engineApi";
 import { useWorkbenchStore } from "./workbench-store";
+import { parseGeoJson, parseKml, polygonRingFromGeoJson, ringAoi } from "./vectors";
 import type { EngineHealth, LayerInfo } from "./types";
 
 describe("EngineApi", () => {
@@ -41,7 +42,6 @@ describe("workbench store", () => {
       connection: "connecting",
       api: null,
       health: null,
-      categories: [],
       hasApiKey: false,
       layers: [],
       styles: {},
@@ -135,5 +135,121 @@ describe("workbench store", () => {
     expect(useWorkbenchStore.getState().flyTo).toEqual({ lat: -19.5, lon: 29.8 });
     store.clearFlyTo();
     expect(useWorkbenchStore.getState().flyTo).toBeNull();
+  });
+
+  it("reorders layers and round-trips a session export/import", async () => {
+    const layerA: LayerInfo = {
+      id: "raw__dem.tif", name: "dem.tif", group: "raw", path: "X:/raw/dem.tif",
+      crs: "EPSG:32735", bounds_wgs84: [29.7, -19.6, 30.0, -19.4], width: 10, height: 10,
+      count: 1, dtype: "float32", nodata: null, suggested_cmap: "terrain", size_bytes: 10, mtime: 1,
+    };
+    const layerB: LayerInfo = { ...layerA, id: "raw__optical.tif", name: "optical.tif" };
+    const setTarget = vi.fn().mockResolvedValue({});
+    useWorkbenchStore.setState({
+      layers: [layerA, layerB],
+      layerOrder: [layerA.id, layerB.id],
+      health: {
+        aoi: {
+          lat: -19.5, lon: 29.85, half_deg: 0.12, bbox_wgs84: [29.73, -19.62, 29.97, -19.38],
+          slug: "19.50S_29.85E", utm_zone: 35, epsg: 32735, cell_m: 30, polygon: null,
+        },
+        client: "Farm 12",
+      } as unknown as EngineHealth,
+      api: {
+        health: async () => ({
+          aoi: {
+            lat: -19.5, lon: 29.85, half_deg: 0.12, bbox_wgs84: [29.73, -19.62, 29.97, -19.38],
+            slug: "19.50S_29.85E", utm_zone: 35, epsg: 32735, cell_m: 30, polygon: null,
+          },
+          client: "Farm 12", dirs: { raw: "", external: "", out: "" },
+        }),
+        layers: async () => [layerA, layerB],
+        status: async () => ({ categories: [], has_api_key: true, outputs: [] }),
+        weights: async () => ({}),
+        sites: async () => [],
+        files: async () => [],
+        sources: async () => { throw new Error("no registry"); },
+        setTarget,
+        clearCache: async () => ({ target: "raw", files_removed: 0, bytes_freed: 0 }),
+      } as unknown as EngineApi,
+    });
+    const store = useWorkbenchStore.getState();
+    store.reorderLayer(layerB.id, "up");
+    expect(useWorkbenchStore.getState().layerOrder[0]).toBe(layerB.id);
+
+    store.setRunSources({ dem: "dem_srtm" });
+    store.addVector({ id: "v9", name: "parcels.geojson", data: { type: "FeatureCollection", features: [] }, featureCount: 0 });
+    const exported = store.exportSession();
+    expect(exported.version).toBe(1);
+    expect(exported.aoi.lat).toBe(-19.5);
+    expect(exported.vectors).toHaveLength(1);
+
+    useWorkbenchStore.setState({ vectors: [], runSources: {} });
+    await useWorkbenchStore.getState().importSession(exported);
+    expect(useWorkbenchStore.getState().vectors).toHaveLength(1);
+    expect(useWorkbenchStore.getState().runSources.dem).toBe("dem_srtm");
+    expect(setTarget).toHaveBeenCalled();
+
+    await expect(useWorkbenchStore.getState().importSession({ nope: true })).rejects.toThrow(/not a Sandbox session/);
+
+    await useWorkbenchStore.getState().resetSandbox();
+    expect(useWorkbenchStore.getState().vectors).toHaveLength(0);
+    expect(useWorkbenchStore.getState().aoiPolygon).toBeNull();
+  });
+
+  it("carries the drawn polygon, vectors and run options", () => {
+    const store = useWorkbenchStore.getState();
+    store.setAoiPolygon([[29.7, -19.6], [30.0, -19.4], [29.9, -19.3]]);
+    expect(useWorkbenchStore.getState().aoiPolygon).toHaveLength(3);
+    store.addVector({ id: "v1", name: "parcels.geojson", data: {}, featureCount: 2 });
+    expect(useWorkbenchStore.getState().vectors).toHaveLength(1);
+    store.removeVector("v1");
+    expect(useWorkbenchStore.getState().vectors).toHaveLength(0);
+    store.setRunSources({ dem: "dem_srtm" });
+    expect(useWorkbenchStore.getState().runSources.dem).toBe("dem_srtm");
+  });
+});
+
+describe("hosted engine + tile options", () => {
+  it("builds hosted tile URLs with band and explicit stretch", () => {
+    const api = new EngineApi(undefined, { baseUrl: "https://eo.example.com/", token: "secret" });
+    const url = api.tileUrl("raw__optical.tif", "viridis", "2,98", { band: "nir", vmin: 0, vmax: 9000 });
+    expect(url).toContain("https://eo.example.com/tiles/raw__optical.tif/");
+    expect(url).toContain("band=nir");
+    expect(url).toContain("vmin=0");
+    expect(url).toContain("vmax=9000");
+    expect(api.rgbTileUrl("raw__optical.tif")).toContain("/tiles-rgb/raw__optical.tif/");
+  });
+});
+
+describe("vector parsing", () => {
+  const polygonGeoJson = JSON.stringify({
+    type: "FeatureCollection",
+    features: [{
+      type: "Feature",
+      properties: { name: "Farm 12" },
+      geometry: { type: "Polygon", coordinates: [[[29.7, -19.6], [30.0, -19.6], [30.0, -19.4], [29.7, -19.4], [29.7, -19.6]]] },
+    }],
+  });
+
+  it("parses GeoJSON features and extracts the AOI ring", () => {
+    const vector = parseGeoJson(polygonGeoJson, "farm.geojson");
+    expect(vector.featureCount).toBe(1);
+    const ring = polygonRingFromGeoJson(polygonGeoJson);
+    expect(ring).toHaveLength(5);
+    const fitted = ringAoi(ring!);
+    expect(fitted.lon).toBeCloseTo(29.85, 5);
+    expect(fitted.lat).toBeCloseTo(-19.5, 5);
+  });
+
+  it("parses KML placemarks into GeoJSON features", () => {
+    const kml = `<?xml version="1.0"?><kml><Document>
+      <Placemark><name>Borehole 1</name><Point><coordinates>29.85,-19.5,0</coordinates></Point></Placemark>
+      <Placemark><name>Farm</name><Polygon><outerBoundaryIs><LinearRing>
+      <coordinates>29.7,-19.6,0 30,-19.6,0 30,-19.4,0 29.7,-19.4,0 29.7,-19.6,0</coordinates>
+      </LinearRing></outerBoundaryIs></Polygon></Placemark>
+    </Document></kml>`;
+    const vector = parseKml(kml, "field.kml");
+    expect(vector.featureCount).toBe(2);
   });
 });

@@ -9,7 +9,6 @@ import { ProfessionalPortfolioCard } from "@/features/personal/components/Profes
 import { Button } from "@/components/ui/button";
 import {
   countProfiles,
-  listAllMarketplaceListings,
   listAllProfessionals,
   listAuditLogs,
   listProfilesSummary,
@@ -35,7 +34,6 @@ export default function AdminOverviewPage({
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [listingsCount, setListingsCount] = useState<number | null>(null);
   const [professionalsCount, setProfessionalsCount] = useState<number | null>(null);
   const [recentActivity, setRecentActivity] = useState<AuditLogEntry[]>([]);
   const [activityActorLabels, setActivityActorLabels] = useState<Map<string, string>>(new Map());
@@ -46,16 +44,14 @@ export default function AdminOverviewPage({
     setError(null);
     try {
       // Core numbers fail the page; the extra panels degrade to "—" instead.
-      const [ws, profiles, listings, professionals, activity] = await Promise.all([
+      const [ws, profiles, professionals, activity] = await Promise.all([
         listWorkspaces(),
         countProfiles(),
-        listAllMarketplaceListings().catch(() => null),
         listAllProfessionals().catch(() => null),
         listAuditLogs({ limit: 8 }).catch(() => [] as AuditLogEntry[]),
       ]);
       setRows(ws);
       setUserCount(profiles);
-      setListingsCount(listings ? listings.filter((l) => l.is_global).length : null);
       setProfessionalsCount(professionals ? professionals.filter((p) => p.is_global).length : null);
       setRecentActivity(activity);
       setLastRefreshed(new Date());
@@ -93,7 +89,6 @@ export default function AdminOverviewPage({
         loading={loading}
         lastRefreshed={lastRefreshed}
         onRefresh={load}
-        listingsCount={listingsCount}
         professionalsCount={professionalsCount}
         recentActivity={recentActivity}
         activityActorLabels={activityActorLabels}

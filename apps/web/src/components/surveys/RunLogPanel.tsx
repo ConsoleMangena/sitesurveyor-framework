@@ -2,7 +2,7 @@ import { RotateCcw, ScrollText, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button.tsx";
 
-import { BlockTitle } from "./BlockTitle.tsx";
+import { WorkbenchSection } from "./WorkbenchSection.tsx";
 
 import type { SurveyRun } from "../../lib/repositories/satelliteSurveys.ts";
 
@@ -21,10 +21,18 @@ export default function RunLogPanel({ run, retrying, onRetry }: RunLogPanelProps
   const retryable = run.status === "failed" || run.status === "cancelled";
   if (run.logs.length === 0 && !run.errorMessage && !retryable) return null;
 
-  return (
-    <section className="sw-block space-y-2 px-3.5 py-3">
-      <BlockTitle>Run log</BlockTitle>
+  /** Folded, the block still says what the log amounts to. */
+  const summary = run.errorMessage
+    ? `${run.status} · ${run.logs.length} lines`
+    : `${run.logs.length} log line${run.logs.length === 1 ? "" : "s"}`;
 
+  return (
+    <WorkbenchSection
+      title="Run log"
+      summary={summary}
+      padding="px-3.5 py-3"
+      bodyClassName="mt-1.5 space-y-2"
+    >
       {run.errorMessage ? (
         <p
           role="alert"
@@ -62,6 +70,6 @@ export default function RunLogPanel({ run, retrying, onRetry }: RunLogPanelProps
           {retrying ? "Re-queueing…" : "Retry run"}
         </Button>
       ) : null}
-    </section>
+    </WorkbenchSection>
   );
 }

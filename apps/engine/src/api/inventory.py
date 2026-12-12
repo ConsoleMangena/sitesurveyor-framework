@@ -65,6 +65,8 @@ def _describe(path: Path, group: str) -> dict[str, Any] | None:
                 "width": src.width,
                 "height": src.height,
                 "count": src.count,
+                "bands": [d for d in (src.descriptions or ())] if any(src.descriptions or ())
+                else [str(i + 1) for i in range(src.count)],
                 "dtype": src.dtypes[0],
                 "nodata": src.nodata,
                 "suggested_cmap": _suggest_cmap(path.name),

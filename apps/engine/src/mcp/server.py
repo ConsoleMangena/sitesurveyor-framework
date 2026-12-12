@@ -181,12 +181,11 @@ def _report_progress(stage: str, percent: int) -> None:
 def _single_site(fn):
     """Let one site be under analysis per process.
 
-    The engines read bbox, grid size, cell pitch and target pixel from module-global
-    src.config, which every tool mutates via set_target_site. REST handlers now run in a
-    threadpool so /health keeps answering, which means two surveys genuinely overlap
-    unless something serializes them -- each would analyze the other's AOI and publish
-    plausible numbers for the wrong place. Drop this when an immutable per-job
-    SiteContext replaces those globals.
+    AOI state is now context-local (src.config.SiteContext), so two sites
+    can no longer overwrite each other's geometry. The lock remains as a
+    resource bound: one survey peaks at several hundred MB of raster
+    rendering, and concurrent surveys would multiply that by N on the
+    starter-tier instances this engine targets.
     """
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
@@ -203,6 +202,11 @@ def survey_site(
     client_name: str = "Client",
     address: str = "",
     half_deg: float = 0.08,
+    polygon: list | None = None,
+    weights: dict | None = None,
+    constraints: dict | None = None,
+    data_sources: dict | None = None,
+    composite: dict | None = None,
 ) -> dict:
     """
     Execute a comprehensive satellite screening survey across requested categories.
@@ -219,7 +223,16 @@ def survey_site(
         lists, primary GPS recommendations, and paths to maps, KMZ vectors, and the
         executive HTML dossier.
     """
-    cfg.set_target_site(latitude, longitude, half_deg=half_deg, client=client_name, address=address or None)
+    cfg.set_target_site(latitude, longitude, half_deg=half_deg, client=client_name,
+                        address=address or None, polygon=polygon, isolate_outputs=True)
+    if data_sources:
+        cfg.set_data_sources(data_sources)
+    if composite:
+        cfg.set_composite(composite)
+    if weights:
+        cfg.set_weights(weights)
+    if constraints:
+        cfg.set_constraints(constraints)
     cats = [c.lower().strip() for c in categories]
     run_all = "all" in cats
     _report_progress("Acquiring satellite layers", 6)
@@ -348,7 +361,7 @@ def get_boreholes(latitude: float, longitude: float, top_k: int = 5) -> dict:
         water at the target and at each ranked site, ranked candidate sites with GPS coordinates,
         proximity distance, score, and recommended geophysical verification steps (VES/ERT).
     """
-    cfg.set_target_site(latitude, longitude)
+    cfg.set_target_site(latitude, longitude, isolate_outputs=True)
     data = _cached_summary(cfg.OUT / "summary.json", latitude, longitude)
     if data is None:
         _ensure_data_present(_CATEGORY_REQUIRED_RASTERS["water"])
@@ -404,7 +417,7 @@ def get_minerals(latitude: float, longitude: float, top_k: int = 5) -> dict:
         alteration indicators (iron oxide, gossan, hydroxyl clay), ranked targets,
         and screened/indicated mineral systems (gold, base metals, lithium, nickel, iron ore, etc.).
     """
-    cfg.set_target_site(latitude, longitude)
+    cfg.set_target_site(latitude, longitude, isolate_outputs=True)
     data = _cached_summary(cfg.OUT / "mineral_summary.json", latitude, longitude)
     if data is None:
         _ensure_data_present(["dem.tif", "landcover.tif", "alos.tif", "optical.tif"])
@@ -474,7 +487,7 @@ def get_soil_capability(latitude: float, longitude: float, top_k: int = 5) -> di
     Returns:
         Dictionary with Soil Capability Index (SCI), erosion risk, and prime arable land zones.
     """
-    cfg.set_target_site(latitude, longitude)
+    cfg.set_target_site(latitude, longitude, isolate_outputs=True)
     data = _cached_summary(cfg.OUT / "soil_summary.json", latitude, longitude)
     if data is None:
         _ensure_data_present(_CATEGORY_REQUIRED_RASTERS["soil"])
@@ -511,7 +524,7 @@ def get_hazard_safety(latitude: float, longitude: float, top_k: int = 5) -> dict
         Dictionary with Site Safety Index (0-100, 100=Safest), detailed hazard breakdown,
         and ranked low-risk buildable locations.
     """
-    cfg.set_target_site(latitude, longitude)
+    cfg.set_target_site(latitude, longitude, isolate_outputs=True)
     data = _cached_summary(cfg.OUT / "hazard_summary.json", latitude, longitude)
     if data is None:
         _ensure_data_present(_CATEGORY_REQUIRED_RASTERS["hazard"])
@@ -561,6 +574,76 @@ def get_executive_dossier() -> dict:
         "executive_scorecard": dossier.get("executive_scorecard"),
         "dossier_path": str(dossier_path) if dossier_path.exists() else None,
         "dossier_size_bytes": dossier_path.stat().st_size if dossier_path.exists() else 0,
+    }
+
+
+@mcp.tool()
+def check_coverage(latitude: float, longitude: float, half_deg: float = 0.12) -> dict:
+    """Which data providers can serve this AOI, and which one is recommended.
+
+    Cheap and synchronous: an agent should plan against reality (DE Africa
+    envelope vs STAC fallback) before asking for compute.
+    """
+    from src.providers.stac import check_coverage as _check
+
+    return _check(latitude, longitude, half_deg)
+
+
+@mcp.tool()
+def record_outcome(
+    category: str,
+    latitude: float,
+    longitude: float,
+    observed,
+    kind: str = "field_outcome",
+    predicted_positive: bool | None = None,
+    source: str = "field",
+    notes: str = "",
+) -> dict:
+    """Record one field-verified outcome against a screening prediction.
+
+    This is the calibration loop: borehole yields, assays, soil tests and
+    construction outcomes accumulate here and `get_validation_summary`
+    turns them into measured hit-rates per category.
+    """
+    from src.utils.ledger import record_outcome as _record
+
+    record = _record(
+        category, latitude, longitude, observed, kind=kind,
+        predicted=predicted_positive, source=source, notes=notes or None,
+    )
+    return {"status": "recorded", **record}
+
+
+@mcp.tool()
+def get_validation_summary(category: str | None = None) -> dict:
+    """Measured accuracy of the screening categories from field outcomes."""
+    from src.utils.ledger import validation_summary
+
+    return validation_summary(category)
+
+
+@mcp.tool()
+@_single_site
+def get_ndvi_trend(latitude: float, longitude: float, years: list[int] | None = None) -> dict:
+    """Multi-year NDVI trend (Sen slope + Mann-Kendall) around a site.
+
+    Fetches the annual GeoMAD composite for each year (cached per year) and
+    reports whether the ground is significantly greening or declining --
+    the time-series evidence a single composite cannot provide.
+    """
+    cfg.set_target_site(latitude, longitude, isolate_outputs=True)
+    _ensure_data_present([])
+    from src.utils.timeseries import run_ndvi_timeseries
+
+    result = run_ndvi_timeseries(years)
+    return {
+        "target_coordinates": result["target_coordinates"],
+        "years": result["years"],
+        "target": result["target"],
+        "area_fraction_significant_decline": result["area_fraction_significant_decline"],
+        "claim_ceiling": result["claim_ceiling"],
+        "summary_path": str(cfg.OUT / "ndvi_timeseries_summary.json"),
     }
 
 

@@ -1846,847 +1846,6 @@ export type Database = {
         }
         Relationships: []
       }
-      market_events: {
-        Row: {
-          agenda: string[]
-          capacity: number | null
-          certification_body: string | null
-          city: string | null
-          country: string | null
-          cpd_points: number | null
-          created_at: string
-          currency: string
-          description: string | null
-          ends_at: string | null
-          id: string
-          instructor: string | null
-          is_remote: boolean
-          kind: string
-          latitude: number | null
-          location: string
-          longitude: number | null
-          photo_path: string | null
-          price: number
-          provider: string
-          registration_deadline: string | null
-          registration_url: string | null
-          seats_left: number | null
-          starts_at: string
-          timezone: string
-          title: string
-          updated_at: string
-          venue_address: string | null
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          agenda?: string[]
-          capacity?: number | null
-          certification_body?: string | null
-          city?: string | null
-          country?: string | null
-          cpd_points?: number | null
-          created_at?: string
-          currency?: string
-          description?: string | null
-          ends_at?: string | null
-          id?: string
-          instructor?: string | null
-          is_remote?: boolean
-          kind?: string
-          latitude?: number | null
-          location: string
-          longitude?: number | null
-          photo_path?: string | null
-          price?: number
-          provider: string
-          registration_deadline?: string | null
-          registration_url?: string | null
-          seats_left?: number | null
-          starts_at: string
-          timezone?: string
-          title: string
-          updated_at?: string
-          venue_address?: string | null
-          workspace_id: string
-        }
-        Update: {
-          agenda?: string[]
-          capacity?: number | null
-          certification_body?: string | null
-          city?: string | null
-          country?: string | null
-          cpd_points?: number | null
-          created_at?: string
-          currency?: string
-          description?: string | null
-          ends_at?: string | null
-          id?: string
-          instructor?: string | null
-          is_remote?: boolean
-          kind?: string
-          latitude?: number | null
-          location?: string
-          longitude?: number | null
-          photo_path?: string | null
-          price?: number
-          provider?: string
-          registration_deadline?: string | null
-          registration_url?: string | null
-          seats_left?: number | null
-          starts_at?: string
-          timezone?: string
-          title?: string
-          updated_at?: string
-          venue_address?: string | null
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "market_events_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      market_favorites: {
-        Row: {
-          created_at: string
-          id: string
-          market_id: string
-          market_kind: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          id?: string
-          market_id: string
-          market_kind: string
-          user_id?: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          market_id?: string
-          market_kind?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      market_firms: {
-        Row: {
-          about: string | null
-          accreditations: string[]
-          city: string | null
-          contact_email: string | null
-          country: string | null
-          created_at: string
-          founded_year: number | null
-          id: string
-          is_global: boolean
-          is_remote: boolean
-          latitude: number | null
-          location: string
-          logo_path: string | null
-          longitude: number | null
-          name: string
-          service_areas: string[]
-          services: string[]
-          staff_count: number | null
-          updated_at: string
-          verified: boolean
-          website: string | null
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          about?: string | null
-          accreditations?: string[]
-          city?: string | null
-          contact_email?: string | null
-          country?: string | null
-          created_at?: string
-          founded_year?: number | null
-          id?: string
-          is_global?: boolean
-          is_remote?: boolean
-          latitude?: number | null
-          location: string
-          logo_path?: string | null
-          longitude?: number | null
-          name: string
-          service_areas?: string[]
-          services?: string[]
-          staff_count?: number | null
-          updated_at?: string
-          verified?: boolean
-          website?: string | null
-          workspace_id: string
-        }
-        Update: {
-          about?: string | null
-          accreditations?: string[]
-          city?: string | null
-          contact_email?: string | null
-          country?: string | null
-          created_at?: string
-          founded_year?: number | null
-          id?: string
-          is_global?: boolean
-          is_remote?: boolean
-          latitude?: number | null
-          location?: string
-          logo_path?: string | null
-          longitude?: number | null
-          name?: string
-          service_areas?: string[]
-          services?: string[]
-          staff_count?: number | null
-          updated_at?: string
-          verified?: boolean
-          website?: string | null
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "market_firms_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      market_inquiries: {
-        Row: {
-          created_at: string
-          desired_start_date: string | null
-          id: string
-          intent: string
-          item_id: string
-          kind: string
-          message: string | null
-          requester_email: string | null
-          requester_name: string | null
-          requester_user_id: string
-          requester_workspace_id: string | null
-          responded_at: string | null
-          seats: number | null
-          status: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          desired_start_date?: string | null
-          id?: string
-          intent?: string
-          item_id: string
-          kind: string
-          message?: string | null
-          requester_email?: string | null
-          requester_name?: string | null
-          requester_user_id: string
-          requester_workspace_id?: string | null
-          responded_at?: string | null
-          seats?: number | null
-          status?: string
-        }
-        Update: {
-          created_at?: string
-          desired_start_date?: string | null
-          id?: string
-          intent?: string
-          item_id?: string
-          kind?: string
-          message?: string | null
-          requester_email?: string | null
-          requester_name?: string | null
-          requester_user_id?: string
-          requester_workspace_id?: string | null
-          responded_at?: string | null
-          seats?: number | null
-          status?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "market_inquiries_requester_workspace_id_fkey"
-            columns: ["requester_workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      market_job_posts: {
-        Row: {
-          apply_url: string | null
-          benefits: string[]
-          city: string | null
-          closes_at: string | null
-          company: string | null
-          country: string | null
-          created_at: string
-          currency: string
-          description: string | null
-          discipline: string
-          employment_type: string
-          id: string
-          is_global: boolean
-          is_remote: boolean
-          latitude: number | null
-          location: string
-          longitude: number | null
-          photo_path: string | null
-          rate: number | null
-          rate_per: string | null
-          requirements: string[] | null
-          seniority: string | null
-          starts_on: string | null
-          status: string
-          title: string
-          updated_at: string
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          apply_url?: string | null
-          benefits?: string[]
-          city?: string | null
-          closes_at?: string | null
-          company?: string | null
-          country?: string | null
-          created_at?: string
-          currency?: string
-          description?: string | null
-          discipline: string
-          employment_type?: string
-          id?: string
-          is_global?: boolean
-          is_remote?: boolean
-          latitude?: number | null
-          location: string
-          longitude?: number | null
-          photo_path?: string | null
-          rate?: number | null
-          rate_per?: string | null
-          requirements?: string[] | null
-          seniority?: string | null
-          starts_on?: string | null
-          status?: string
-          title: string
-          updated_at?: string
-          workspace_id: string
-        }
-        Update: {
-          apply_url?: string | null
-          benefits?: string[]
-          city?: string | null
-          closes_at?: string | null
-          company?: string | null
-          country?: string | null
-          created_at?: string
-          currency?: string
-          description?: string | null
-          discipline?: string
-          employment_type?: string
-          id?: string
-          is_global?: boolean
-          is_remote?: boolean
-          latitude?: number | null
-          location?: string
-          longitude?: number | null
-          photo_path?: string | null
-          rate?: number | null
-          rate_per?: string | null
-          requirements?: string[] | null
-          seniority?: string | null
-          starts_on?: string | null
-          status?: string
-          title?: string
-          updated_at?: string
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "market_job_posts_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      market_reactions: {
-        Row: {
-          anon_key: string | null
-          created_at: string
-          id: string
-          reaction: string
-          target_id: string
-          target_kind: string
-          user_id: string | null
-        }
-        ComputedFields: never
-        Insert: {
-          anon_key?: string | null
-          created_at?: string
-          id?: string
-          reaction?: string
-          target_id: string
-          target_kind: string
-          user_id?: string | null
-        }
-        Update: {
-          anon_key?: string | null
-          created_at?: string
-          id?: string
-          reaction?: string
-          target_id?: string
-          target_kind?: string
-          user_id?: string | null
-        }
-        Relationships: []
-      }
-      market_reviews: {
-        Row: {
-          author_user_id: string
-          body: string | null
-          created_at: string
-          id: string
-          is_hidden: boolean
-          item_id: string
-          kind: string
-          rating: number
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          author_user_id: string
-          body?: string | null
-          created_at?: string
-          id?: string
-          is_hidden?: boolean
-          item_id: string
-          kind: string
-          rating: number
-          updated_at?: string
-        }
-        Update: {
-          author_user_id?: string
-          body?: string | null
-          created_at?: string
-          id?: string
-          is_hidden?: boolean
-          item_id?: string
-          kind?: string
-          rating?: number
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      market_saved_searches: {
-        Row: {
-          created_at: string
-          id: string
-          listing_category: string
-          notify_on_match: boolean
-          query: string
-          scope: string
-          sort: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          id?: string
-          listing_category?: string
-          notify_on_match?: boolean
-          query?: string
-          scope?: string
-          sort?: string
-          user_id?: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          listing_category?: string
-          notify_on_match?: boolean
-          query?: string
-          scope?: string
-          sort?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      marketplace_listing_price_history: {
-        Row: {
-          changed_at: string
-          currency: string
-          id: string
-          listing_id: string
-          price: number
-        }
-        ComputedFields: never
-        Insert: {
-          changed_at?: string
-          currency: string
-          id?: string
-          listing_id: string
-          price: number
-        }
-        Update: {
-          changed_at?: string
-          currency?: string
-          id?: string
-          listing_id?: string
-          price?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "marketplace_listing_price_history_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_listing_price_history_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "public_market_listings"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      marketplace_listing_reviews: {
-        Row: {
-          body: string
-          created_at: string
-          id: string
-          is_hidden: boolean
-          listing_id: string
-          order_id: string
-          rating: number
-          reviewer_workspace_id: string
-          title: string
-        }
-        ComputedFields: never
-        Insert: {
-          body?: string
-          created_at?: string
-          id?: string
-          is_hidden?: boolean
-          listing_id: string
-          order_id: string
-          rating: number
-          reviewer_workspace_id: string
-          title?: string
-        }
-        Update: {
-          body?: string
-          created_at?: string
-          id?: string
-          is_hidden?: boolean
-          listing_id?: string
-          order_id?: string
-          rating?: number
-          reviewer_workspace_id?: string
-          title?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "marketplace_listing_reviews_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_listing_reviews_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "public_market_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_listing_reviews_order_id_fkey"
-            columns: ["order_id"]
-            isOneToOne: true
-            referencedRelation: "marketplace_orders"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      marketplace_listings: {
-        Row: {
-          asset_id: string | null
-          available_from: string | null
-          available_to: string | null
-          category: string
-          city: string | null
-          condition: string
-          country: string | null
-          created_at: string
-          currency: string
-          delivery: string | null
-          description: string | null
-          expires_at: string | null
-          id: string
-          is_global: boolean
-          is_remote: boolean
-          is_verified: boolean
-          latitude: number | null
-          listing_type: string | null
-          location: string
-          longitude: number | null
-          manufacture_year: number | null
-          name: string
-          negotiable: boolean
-          price: number
-          quantity: number
-          seller: string
-          seller_wallet_address: string | null
-          serial_number: string | null
-          specs: string[] | null
-          status: string
-          type: string
-          updated_at: string
-          warranty_months: number | null
-          workspace_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          asset_id?: string | null
-          available_from?: string | null
-          available_to?: string | null
-          category?: string
-          city?: string | null
-          condition: string
-          country?: string | null
-          created_at?: string
-          currency: string
-          delivery?: string | null
-          description?: string | null
-          expires_at?: string | null
-          id?: string
-          is_global?: boolean
-          is_remote?: boolean
-          is_verified?: boolean
-          latitude?: number | null
-          listing_type?: string | null
-          location: string
-          longitude?: number | null
-          manufacture_year?: number | null
-          name: string
-          negotiable?: boolean
-          price: number
-          quantity?: number
-          seller: string
-          seller_wallet_address?: string | null
-          serial_number?: string | null
-          specs?: string[] | null
-          status?: string
-          type: string
-          updated_at?: string
-          warranty_months?: number | null
-          workspace_id: string
-        }
-        Update: {
-          asset_id?: string | null
-          available_from?: string | null
-          available_to?: string | null
-          category?: string
-          city?: string | null
-          condition?: string
-          country?: string | null
-          created_at?: string
-          currency?: string
-          delivery?: string | null
-          description?: string | null
-          expires_at?: string | null
-          id?: string
-          is_global?: boolean
-          is_remote?: boolean
-          is_verified?: boolean
-          latitude?: number | null
-          listing_type?: string | null
-          location?: string
-          longitude?: number | null
-          manufacture_year?: number | null
-          name?: string
-          negotiable?: boolean
-          price?: number
-          quantity?: number
-          seller?: string
-          seller_wallet_address?: string | null
-          serial_number?: string | null
-          specs?: string[] | null
-          status?: string
-          type?: string
-          updated_at?: string
-          warranty_months?: number | null
-          workspace_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "marketplace_listings_asset_id_fkey"
-            columns: ["asset_id"]
-            isOneToOne: false
-            referencedRelation: "assets"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_listings_workspace_id_fkey"
-            columns: ["workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      marketplace_orders: {
-        Row: {
-          amount: number
-          buyer_workspace_id: string
-          created_at: string
-          currency: string
-          external_payment_ref: string | null
-          id: string
-          listing_id: string
-          listing_workspace_id: string
-          metadata: NonNullable<Json>
-          payment_status: string
-          platform_fee_amount: number
-          provider: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          amount: number
-          buyer_workspace_id: string
-          created_at?: string
-          currency: string
-          external_payment_ref?: string | null
-          id?: string
-          listing_id: string
-          listing_workspace_id: string
-          metadata?: NonNullable<Json>
-          payment_status?: string
-          platform_fee_amount?: number
-          provider?: string
-          updated_at?: string
-        }
-        Update: {
-          amount?: number
-          buyer_workspace_id?: string
-          created_at?: string
-          currency?: string
-          external_payment_ref?: string | null
-          id?: string
-          listing_id?: string
-          listing_workspace_id?: string
-          metadata?: NonNullable<Json>
-          payment_status?: string
-          platform_fee_amount?: number
-          provider?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "marketplace_orders_buyer_workspace_id_fkey"
-            columns: ["buyer_workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_orders_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_orders_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "public_market_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_orders_listing_workspace_id_fkey"
-            columns: ["listing_workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      marketplace_requests: {
-        Row: {
-          created_at: string
-          desired_end_date: string | null
-          desired_start_date: string | null
-          id: string
-          listing_id: string
-          message: string | null
-          requester_user_id: string
-          requester_workspace_id: string
-          status: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          desired_end_date?: string | null
-          desired_start_date?: string | null
-          id?: string
-          listing_id: string
-          message?: string | null
-          requester_user_id: string
-          requester_workspace_id: string
-          status?: string
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          desired_end_date?: string | null
-          desired_start_date?: string | null
-          id?: string
-          listing_id?: string
-          message?: string | null
-          requester_user_id?: string
-          requester_workspace_id?: string
-          status?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "marketplace_requests_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "marketplace_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_requests_listing_id_fkey"
-            columns: ["listing_id"]
-            isOneToOne: false
-            referencedRelation: "public_market_listings"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "marketplace_requests_requester_workspace_id_fkey"
-            columns: ["requester_workspace_id"]
-            isOneToOne: false
-            referencedRelation: "workspaces"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       notifications: {
         Row: {
           actor_id: string | null
@@ -2993,13 +2152,6 @@ export type Database = {
             columns: ["professional_id"]
             isOneToOne: false
             referencedRelation: "professionals"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "portfolio_items_professional_id_fkey"
-            columns: ["professional_id"]
-            isOneToOne: false
-            referencedRelation: "public_market_professionals"
             referencedColumns: ["id"]
           },
           {
@@ -3875,15 +3027,83 @@ export type Database = {
           },
         ]
       }
+      eo_outcomes: {
+        Row: {
+          category: string
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          latitude: number
+          longitude: number
+          notes: string | null
+          observed: boolean
+          predicted: Json | null
+          predicted_positive: boolean | null
+          source: string
+          survey_run_id: string | null
+          workspace_id: string
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          latitude: number
+          longitude: number
+          notes?: string | null
+          observed: boolean
+          predicted?: Json | null
+          predicted_positive?: boolean | null
+          source?: string
+          survey_run_id?: string | null
+          workspace_id: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          latitude?: number
+          longitude?: number
+          notes?: string | null
+          observed?: boolean
+          predicted?: Json | null
+          predicted_positive?: boolean | null
+          source?: string
+          survey_run_id?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "eo_outcomes_survey_run_id_fkey"
+            columns: ["survey_run_id"]
+            isOneToOne: false
+            referencedRelation: "survey_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "eo_outcomes_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       survey_runs: {
         Row: {
           address: string | null
+          aoi_polygon: Json | null
           batch_id: string | null
           categories: string[]
           claimed_at: string | null
           client_name: string
           completed_at: string | null
           composite: NonNullable<Json>
+          constraints: NonNullable<Json>
           created_at: string
           created_by: string | null
           credit_quote: Json | null
@@ -3903,24 +3123,28 @@ export type Database = {
           quoted_credits: number | null
           recurrence: string
           result: Json | null
+          sandbox_session: Json | null
           share_token: string | null
           stage: string | null
           status: string
           successor_of: string | null
           surface_area_km2: number | null
           updated_at: string
+          weights: NonNullable<Json>
           worker_id: string | null
           workspace_id: string
         }
         ComputedFields: never
         Insert: {
           address?: string | null
+          aoi_polygon?: Json | null
           batch_id?: string | null
           categories?: string[]
           claimed_at?: string | null
           client_name?: string
           completed_at?: string | null
           composite?: NonNullable<Json>
+          constraints?: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           credit_quote?: Json | null
@@ -3940,23 +3164,27 @@ export type Database = {
           quoted_credits?: number | null
           recurrence?: string
           result?: Json | null
+          sandbox_session?: Json | null
           share_token?: string | null
           stage?: string | null
           status?: string
           successor_of?: string | null
           surface_area_km2?: number | null
           updated_at?: string
+          weights?: NonNullable<Json>
           worker_id?: string | null
           workspace_id: string
         }
         Update: {
           address?: string | null
+          aoi_polygon?: Json | null
           batch_id?: string | null
           categories?: string[]
           claimed_at?: string | null
           client_name?: string
           completed_at?: string | null
           composite?: NonNullable<Json>
+          constraints?: NonNullable<Json>
           created_at?: string
           created_by?: string | null
           credit_quote?: Json | null
@@ -3976,12 +3204,14 @@ export type Database = {
           quoted_credits?: number | null
           recurrence?: string
           result?: Json | null
+          sandbox_session?: Json | null
           share_token?: string | null
           stage?: string | null
           status?: string
           successor_of?: string | null
           surface_area_km2?: number | null
           updated_at?: string
+          weights?: NonNullable<Json>
           worker_id?: string | null
           workspace_id?: string
         }
@@ -4585,6 +3815,38 @@ export type Database = {
           },
         ]
       }
+      workspace_eo_tokens: {
+        Row: {
+          deafrica_token: string
+          source: string
+          updated_at: string
+          updated_by: string | null
+          workspace_id: string
+        }
+        Insert: {
+          deafrica_token: string
+          source?: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id: string
+        }
+        Update: {
+          deafrica_token?: string
+          source?: string
+          updated_at?: string
+          updated_by?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_eo_tokens_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_settings: {
         Row: {
           country_code: string
@@ -4733,7 +3995,6 @@ export type Database = {
           created_at: string
           currency_code: string
           id: string
-          marketplace_wallet_address: string | null
           name: string
           owner_user_id: string
           slug: string | null
@@ -4750,7 +4011,6 @@ export type Database = {
           created_at?: string
           currency_code?: string
           id?: string
-          marketplace_wallet_address?: string | null
           name: string
           owner_user_id: string
           slug?: string | null
@@ -4766,7 +4026,6 @@ export type Database = {
           created_at?: string
           currency_code?: string
           id?: string
-          marketplace_wallet_address?: string | null
           name?: string
           owner_user_id?: string
           slug?: string | null
@@ -4798,243 +4057,6 @@ export type Database = {
           final_score?: number | null
           issued_at?: string | null
           lessons_completed?: number | null
-        }
-        Relationships: []
-      }
-      market_reaction_counts: {
-        Row: {
-          count: number | null
-          reaction: string | null
-          target_id: string | null
-          target_kind: string | null
-        }
-        ComputedFields: never
-        Relationships: []
-      }
-      public_market_events: {
-        Row: {
-          agenda: string[] | null
-          capacity: number | null
-          certification_body: string | null
-          city: string | null
-          country: string | null
-          cpd_points: number | null
-          created_at: string | null
-          currency: string | null
-          description: string | null
-          ends_at: string | null
-          id: string | null
-          instructor: string | null
-          is_remote: boolean | null
-          kind: string | null
-          latitude: number | null
-          location: string | null
-          longitude: number | null
-          photo_path: string | null
-          price: number | null
-          provider: string | null
-          registration_deadline: string | null
-          registration_url: string | null
-          saves: number | null
-          seats_left: number | null
-          starts_at: string | null
-          timezone: string | null
-          title: string | null
-          updated_at: string | null
-          venue_address: string | null
-        }
-        ComputedFields: never
-        Relationships: []
-      }
-      public_market_firms: {
-        Row: {
-          about: string | null
-          accreditations: string[] | null
-          city: string | null
-          contact_email: string | null
-          country: string | null
-          created_at: string | null
-          founded_year: number | null
-          id: string | null
-          is_remote: boolean | null
-          latitude: number | null
-          location: string | null
-          logo_path: string | null
-          longitude: number | null
-          name: string | null
-          rating: number | null
-          reviews: number | null
-          saves: number | null
-          service_areas: string[] | null
-          services: string[] | null
-          staff_count: number | null
-          updated_at: string | null
-          verified: boolean | null
-          website: string | null
-        }
-        ComputedFields: never
-        Relationships: []
-      }
-      public_market_jobs: {
-        Row: {
-          apply_url: string | null
-          benefits: string[] | null
-          city: string | null
-          closes_at: string | null
-          company: string | null
-          country: string | null
-          created_at: string | null
-          currency: string | null
-          description: string | null
-          discipline: string | null
-          employment_type: string | null
-          id: string | null
-          is_remote: boolean | null
-          latitude: number | null
-          location: string | null
-          longitude: number | null
-          photo_path: string | null
-          rate: number | null
-          rate_per: string | null
-          requirements: string[] | null
-          saves: number | null
-          seniority: string | null
-          starts_on: string | null
-          status: string | null
-          title: string | null
-          updated_at: string | null
-        }
-        ComputedFields: never
-        Relationships: []
-      }
-      public_market_listings: {
-        Row: {
-          available_from: string | null
-          available_to: string | null
-          category: string | null
-          city: string | null
-          condition: string | null
-          country: string | null
-          created_at: string | null
-          currency: string | null
-          delivery: string | null
-          description: string | null
-          expires_at: string | null
-          id: string | null
-          is_remote: boolean | null
-          is_verified: boolean | null
-          latitude: number | null
-          listing_type: string | null
-          location: string | null
-          longitude: number | null
-          manufacture_year: number | null
-          name: string | null
-          negotiable: boolean | null
-          photos: string[] | null
-          price: number | null
-          quantity: number | null
-          saves: number | null
-          seller: string | null
-          serial_number: string | null
-          specs: string[] | null
-          status: string | null
-          type: string | null
-          updated_at: string | null
-          warranty_months: number | null
-        }
-        ComputedFields: never
-        Relationships: []
-      }
-      public_market_portfolio_items: {
-        Row: {
-          created_at: string | null
-          description: string | null
-          id: string | null
-          image_path: string | null
-          professional_id: string | null
-          sort_order: number | null
-          title: string | null
-          year: string | null
-        }
-        ComputedFields: never
-        Relationships: [
-          {
-            foreignKeyName: "portfolio_items_professional_id_fkey"
-            columns: ["professional_id"]
-            isOneToOne: false
-            referencedRelation: "professionals"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "portfolio_items_professional_id_fkey"
-            columns: ["professional_id"]
-            isOneToOne: false
-            referencedRelation: "public_market_professionals"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      public_market_professionals: {
-        Row: {
-          availability: string | null
-          avatar_path: string | null
-          banner_path: string | null
-          bio: string | null
-          certifications: string[] | null
-          city: string | null
-          country: string | null
-          created_at: string | null
-          credential_expires_on: string | null
-          credential_issuer: string | null
-          currency: string | null
-          discipline: string | null
-          experience: string | null
-          id: string | null
-          is_remote: boolean | null
-          is_verified: boolean | null
-          languages: string[] | null
-          latitude: number | null
-          location: string | null
-          longitude: number | null
-          name: string | null
-          rate: number | null
-          rate_per: string | null
-          rating: number | null
-          reviews: number | null
-          saves: number | null
-          skills: string[] | null
-          title: string | null
-          travel_radius_km: number | null
-          updated_at: string | null
-        }
-        ComputedFields: never
-        Relationships: []
-      }
-      public_market_reviews: {
-        Row: {
-          body: string | null
-          created_at: string | null
-          id: string | null
-          item_id: string | null
-          kind: string | null
-          rating: number | null
-        }
-        ComputedFields: never
-        Insert: {
-          body?: string | null
-          created_at?: string | null
-          id?: string | null
-          item_id?: string | null
-          kind?: string | null
-          rating?: number | null
-        }
-        Update: {
-          body?: string | null
-          created_at?: string | null
-          id?: string | null
-          item_id?: string | null
-          kind?: string | null
-          rating?: number | null
         }
         Relationships: []
       }
@@ -5164,14 +4186,6 @@ export type Database = {
       }
       admin_remove_workspace_member: {
         Args: { p_member_id: string }
-        Returns: undefined
-      }
-      admin_set_inquiry_status: {
-        Args: { p_inquiry_id: string; p_status: string }
-        Returns: undefined
-      }
-      admin_set_order_payment_status: {
-        Args: { p_order_id: string; p_status: string }
         Returns: undefined
       }
       admin_set_platform_setting: {
@@ -5433,50 +4447,6 @@ export type Database = {
         }
         Returns: undefined
       }
-      market_create_order: {
-        Args: {
-          p_buyer_workspace_id: string
-          p_currency: string
-          p_listing_id: string
-          p_payer_wallet_address: string
-        }
-        Returns: {
-          amount: number
-          buyer_workspace_id: string
-          created_at: string
-          currency: string
-          external_payment_ref: string | null
-          id: string
-          listing_id: string
-          listing_workspace_id: string
-          metadata: NonNullable<Json>
-          payment_status: string
-          platform_fee_amount: number
-          provider: string
-          updated_at: string
-        }[]
-        SetofOptions: {
-          from: "*"
-          to: "marketplace_orders"
-          isOneToOne: false
-          isSetofReturn: true
-        }
-      }
-      market_item_workspace: {
-        Args: { p_item_id: string; p_kind: string }
-        Returns: string
-      }
-      market_listing_payout: {
-        Args: { p_listing_id: string }
-        Returns: {
-          wallet_address: string
-        }[]
-      }
-      market_order_attach_signature: {
-        Args: { p_order_id: string; p_signature: string }
-        Returns: string
-      }
-      market_order_cancel: { Args: { p_order_id: string }; Returns: string }
       path_first_segment_uuid: { Args: { path: string }; Returns: string }
       pay_workspace_invoice_with_balance: {
         Args: {
@@ -5714,10 +4684,6 @@ export type Database = {
       unlink_email_signin: { Args: { p_user_id: string }; Returns: undefined }
       unlink_web3_identity: {
         Args: { p_address: string; p_chain: string; p_user_id: string }
-        Returns: undefined
-      }
-      update_marketplace_wallet: {
-        Args: { p_address: string; p_workspace_id: string }
         Returns: undefined
       }
       update_survey_run_progress: {

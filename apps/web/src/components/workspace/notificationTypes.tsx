@@ -4,9 +4,7 @@ import {
   FileCheck,
   HardHat,
   MessageSquare,
-  ShoppingBag,
   UserPlus,
-  BellRing,
 } from "lucide-react";
 import type { WorkspaceView } from "../../features/workspace/types.ts";
 import { isWorkspaceView } from "../../features/workspace/types.ts";
@@ -17,8 +15,6 @@ export type NotificationCategory =
   | "job_assigned"
   | "quote_accepted"
   | "workspace_invitation"
-  | "marketplace_request"
-  | "market_alert"
   | "general";
 
 export interface CategoryTheme {
@@ -58,20 +54,6 @@ export const NOTIFICATION_CATEGORIES: Record<NotificationCategory, CategoryTheme
     text: "text-accent-purple",
     badge: "Invite",
   },
-  marketplace_request: {
-    icon: ShoppingBag,
-    label: "Marketplace Request",
-    bg: "bg-rose-500/10",
-    text: "text-rose-500",
-    badge: "Market",
-  },
-  market_alert: {
-    icon: BellRing,
-    label: "Market Alert",
-    bg: "bg-primary/10",
-    text: "text-primary",
-    badge: "Alert",
-  },
   general: {
     icon: Bell,
     label: "Notification",
@@ -109,8 +91,6 @@ export function getNotificationTargetView(
   if (type === "job_assigned") return "dispatch";
   if (type === "quote_accepted") return "quotes";
   if (type === "workspace_invitation") return "team";
-  if (type === "marketplace_request") return "marketplace";
-  if (type === "market_alert") return "marketplace";
 
   return null;
 }

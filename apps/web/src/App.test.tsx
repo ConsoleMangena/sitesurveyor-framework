@@ -66,9 +66,6 @@ vi.mock("./pages/auth/AuthCallbackPage", () => ({ default: () => null }));
 vi.mock("./components/SplashScreen", () => ({ default: () => <div>Loading</div> }));
 vi.mock("./components/GlobalLoader", () => ({ default: () => null }));
 vi.mock("./components/ui/sonner", () => ({ Toaster: () => null }));
-vi.mock("./components/assistant/AssistantProvider.tsx", () => ({
-  AssistantProvider: ({ children }: { children: React.ReactNode }) => children,
-}));
 vi.mock("./components/auth/RecoveryRedirect", () => ({ default: () => null }));
 vi.mock("./components/PendingOnboardingRedirect", () => ({ default: () => null }));
 vi.mock("./components/WorkspaceRouter", () => ({

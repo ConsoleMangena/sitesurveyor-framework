@@ -1,14 +1,23 @@
 /**
  * The map canvas: basemap, the AOI, engine-rendered styled rasters, candidate
  * sites, and click-to-identify — the QGIS canvas over the real Python engine.
+ *
+ * Also: draw-a-polygon AOI mode (click vertices, double-click to finish --
+ * the ring is stored and applied as the survey target), a measure tool
+ * (click points, running distance), uploaded GeoJSON/KML vector layers,
+ * and per-layer band/stretch/RGB tile URLs from the layer tree.
  */
 
+import { Download, TerminalSquare, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
   CircleMarker,
+  GeoJSON,
   MapContainer,
+  Polygon,
+  Polyline,
   Popup,
   Rectangle,
   ScaleControl,
@@ -17,12 +26,13 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import {
-  BASEMAP_ATTRIBUTION,
-  BASEMAP_BASE_URL,
-  BASEMAP_LABELS_URL,
+  publicBasemapById,
 } from "@/components/map/basemap";
+import BasemapSwitcher from "@/components/map/BasemapSwitcher";
 import { useWorkbenchStore } from "./workbench-store";
 import type { IdentifyResult, SiteTable } from "./types";
+import { ringAoi } from "./vectors";
+import { lineLengthKm, ringAreaKm2, type LatLon } from "./measure";
 
 const MAX_NATIVE_ZOOM = 14;
 const SITE_ZOOM = 15;
@@ -106,7 +116,7 @@ function Identify({ enabled }: { enabled: boolean }) {
       layers
         .filter((layer) => styles[layer.id]?.visible)
         .map((layer) => layer.id)
-        .reverse(), // topmost layer's value first
+        .reverse(),
     [layers, styles],
   );
 
@@ -145,9 +155,7 @@ function Identify({ enabled }: { enabled: boolean }) {
         {results?.length === 0 && !busy && <p className="text-muted-foreground">no data here</p>}
         {results?.map((result) => (
           <p key={result.id} className="flex justify-between gap-2">
-            <span className="max-w-32 truncate" title={result.name}>
-              {result.name}
-            </span>
+            <span className="max-w-32 truncate" title={result.name}>{result.name}</span>
             <span className="tabular-nums">{result.value.toFixed(3)}</span>
           </p>
         ))}
@@ -156,25 +164,356 @@ function Identify({ enabled }: { enabled: boolean }) {
   );
 }
 
-export default function WorkbenchMap({ identifyMode }: { identifyMode: boolean }) {
+type LatLngTuple = [number, number];
+
+/** Draw-a-polygon AOI: click to add vertices, double-click to finish. */
+function DrawPolygon({ enabled, onDone }: { enabled: boolean; onDone: () => void }) {
+  const setAoiPolygon = useWorkbenchStore((s) => s.setAoiPolygon);
+  const applyTarget = useWorkbenchStore((s) => s.applyTarget);
+  const health = useWorkbenchStore((s) => s.health);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const [draft, setDraft] = useState<LatLngTuple[]>([]);
+  const map = useMap();
+
+  useEffect(() => {
+    if (!enabled) setDraft([]);
+  }, [enabled]);
+
+  useMapEvents({
+    click(event) {
+      if (!enabled) return;
+      setDraft((points) => [...points, [event.latlng.lat, event.latlng.lng]]);
+    },
+    dblclick(event) {
+      if (!enabled || draft.length < 3) return;
+      const ring: Array<[number, number]> = draft.map(([lat, lon]) => [lon, lat]);
+      setAoiPolygon(ring);
+      const fitted = ringAoi(ring);
+      setDraft([]);
+      appendLog(`polygon AOI drawn: ${ring.length} points`);
+      void applyTarget({
+        lat: fitted.lat,
+        lon: fitted.lon,
+        half_deg: fitted.halfDeg,
+        client: health?.client ?? "",
+        address: "",
+        polygon: ring,
+      }).catch((error) => {
+        appendLog(`!! polygon AOI apply failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      onDone();
+      void event;
+    },
+  });
+
+  useEffect(() => {
+    map.doubleClickZoom.disable();
+    return () => {
+      map.doubleClickZoom.enable();
+    };
+  }, [map]);
+
+  if (!enabled || draft.length === 0) return null;
+  return (
+    <>
+      {draft.length >= 3 ? (
+        <Polygon positions={draft} pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "4 4", fillOpacity: 0.08 }} />
+      ) : (
+        <Polyline positions={draft} pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "4 4" }} />
+      )}
+      {draft.map((position, i) => (
+        <CircleMarker key={i} center={position} radius={4} pathOptions={{ color: "#d14141", fillColor: "#fff", fillOpacity: 1 }} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * Measure tool: click points for a running distance, or a closed polygon for
+ * an area. The readout lives in the status bar, so the canvas stays clear --
+ * one overlay chip would have to be dismissed before every second measurement.
+ * Double-click finishes the ring; turning the tool off clears it.
+ */
+function Measure({
+  mode,
+  onMeasure = () => {},
+}: {
+  mode: "distance" | "area";
+  onMeasure?: (readout: { distanceKm: number | null; areaKm2: number | null }) => void;
+}) {
+  const [points, setPoints] = useState<LatLngTuple[]>([]);
+  const [finished, setFinished] = useState(false);
+  const map = useMap();
+
+  // The parent re-renders on every readout, so the callback is held in a ref:
+  // depending on its identity would restart this effect on each render.
+  const report = useRef(onMeasure);
+  useEffect(() => {
+    report.current = onMeasure;
+  });
+
+  // Double-click closes a ring, so it must not also zoom the canvas.
+  useEffect(() => {
+    map.doubleClickZoom.disable();
+    return () => {
+      map.doubleClickZoom.enable();
+    };
+  }, [map]);
+
+  const distanceKm = useMemo(
+    () => (mode === "distance" && points.length > 1 ? lineLengthKm(points) : null),
+    [mode, points],
+  );
+  const areaKm2 = useMemo(
+    () => (mode === "area" && points.length >= 3 ? ringAreaKm2(points) : null),
+    [mode, points],
+  );
+
+  useEffect(() => {
+    report.current({ distanceKm, areaKm2 });
+  }, [distanceKm, areaKm2]);
+
+  useMapEvents({
+    click(event) {
+      // A finished ring is a result to read, not a scratchpad: the next click
+      // starts the next measurement rather than growing the old one.
+      if (finished) {
+        setFinished(false);
+        setPoints([[event.latlng.lat, event.latlng.lng]]);
+        return;
+      }
+      setPoints((current) => [...current, [event.latlng.lat, event.latlng.lng]]);
+    },
+    dblclick() {
+      if (mode === "area" && points.length >= 3) setFinished(true);
+    },
+  });
+
+  if (points.length === 0) return null;
+  if (mode === "area") {
+    return (
+      <>
+        <Polygon
+          positions={points}
+          pathOptions={{ color: "#2563eb", weight: 2, dashArray: finished ? undefined : "5 4", fillColor: "#2563eb", fillOpacity: 0.08 }}
+        />
+        {points.map((position, i) => (
+          <CircleMarker key={i} center={position} radius={3.5} pathOptions={{ color: "#2563eb", fillColor: "#fff", fillOpacity: 1 }} />
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      <Polyline positions={points} pathOptions={{ color: "#2563eb", weight: 2 }} />
+      {points.map((position, i) => (
+        <CircleMarker key={i} center={position} radius={4} pathOptions={{ color: "#2563eb", fillColor: "#fff", fillOpacity: 1 }} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * The view's own readouts: pointer position and zoom level, pushed up to the
+ * status bar. Kept as its own component because `useMapEvents` has to sit
+ * inside the map container.
+ */
+function CanvasReadout({
+  onCursor = () => {},
+  onZoom = () => {},
+}: {
+  onCursor?: (cursor: LatLon | null) => void;
+  onZoom?: (zoom: number) => void;
+}) {
+  const map = useMap();
+  const cursor = useRef(onCursor);
+  const zoom = useRef(onZoom);
+  useEffect(() => {
+    cursor.current = onCursor;
+    zoom.current = onZoom;
+  });
+
+  useEffect(() => {
+    zoom.current(map.getZoom());
+  }, [map]);
+
+  useMapEvents({
+    mousemove(event) {
+      cursor.current([event.latlng.lat, event.latlng.lng]);
+    },
+    mouseout() {
+      cursor.current(null);
+    },
+    zoomend() {
+      zoom.current(map.getZoom());
+    },
+  });
+
+  return null;
+}
+
+export default function WorkbenchMap({
+  identifyMode,
+  drawMode = false,
+  measureMode = null,
+  onDrawDone,
+  onMeasure,
+  onCursor,
+  onZoom,
+  onOpenConsole,
+  onOpenRunPanel,
+}: {
+  identifyMode: boolean;
+  drawMode?: boolean;
+  /** `null` when no measure tool is armed; the mode picks the readout. */
+  measureMode?: "distance" | "area" | null;
+  onDrawDone?: () => void;
+  onMeasure?: (readout: { distanceKm: number | null; areaKm2: number | null }) => void;
+  onCursor?: (cursor: LatLon | null) => void;
+  onZoom?: (zoom: number) => void;
+  onOpenConsole?: () => void;
+  onOpenRunPanel?: () => void;
+}) {
   const health = useWorkbenchStore((s) => s.health);
   const layers = useWorkbenchStore((s) => s.layers);
+  const layerOrder = useWorkbenchStore((s) => s.layerOrder);
   const styles = useWorkbenchStore((s) => s.styles);
   const api = useWorkbenchStore((s) => s.api);
   const siteTables = useWorkbenchStore((s) => s.sites);
+  const vectors = useWorkbenchStore((s) => s.vectors);
+  const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
+  const startJob = useWorkbenchStore((s) => s.startJob);
+  const refresh = useWorkbenchStore((s) => s.refresh);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
   const sites = useMemo(() => parseSites(siteTables), [siteTables]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The basemap is a viewing choice, not part of the session: remembered per
+  // machine, so reopening the sandbox lands on the canvas you last read.
+  const [basemapId, setBasemapId] = useState(() => {
+    try {
+      return localStorage.getItem("wb:basemap") ?? "light";
+    } catch {
+      return "light";
+    }
+  });
+  const basemap = publicBasemapById(basemapId);
+  const changeBasemap = (id: string) => {
+    setBasemapId(id);
+    try {
+      localStorage.setItem("wb:basemap", id);
+    } catch { /* the choice still applies to this window */ }
+  };
+  const [starterDismissed, setStarterDismissed] = useState(() => {
+    try {
+      return localStorage.getItem("wb:starter-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
 
-  const visible = useMemo(
-    () =>
-      layers.filter((layer) => styles[layer.id]?.visible),
-    [layers, styles],
-  );
+  const visible = useMemo(() => {
+    const rank = (id: string) => {
+      const index = layerOrder.indexOf(id);
+      return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+    };
+    return layers
+      .filter((layer) => styles[layer.id]?.visible)
+      .sort((a, b) => rank(a.id) - rank(b.id));
+  }, [layers, styles, layerOrder]);
+
+  const dismissStarter = () => {
+    setStarterDismissed(true);
+    try {
+      localStorage.setItem("wb:starter-dismissed", "1");
+    } catch { /* convenience only */ }
+  };
+
+  /** Composite the visible raster tiles into a downloadable PNG. */
+  const exportPng = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const container = root.querySelector<HTMLElement>(".leaflet-container");
+    if (!container) return;
+    const width = Math.min(2000, container.clientWidth || 1200);
+    const height = Math.round((container.clientHeight || 800) * (width / (container.clientWidth || 1200)));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#f8f9fa";
+    ctx.fillRect(0, 0, width, height);
+    const scale = width / (container.clientWidth || width);
+    const containerRect = container.getBoundingClientRect();
+    let drawn = 0;
+    root.querySelectorAll<HTMLImageElement>("img.leaflet-tile").forEach((img) => {
+      if (!img.complete || img.naturalWidth === 0) return;
+      const rect = img.getBoundingClientRect();
+      try {
+        ctx.drawImage(
+          img,
+          (rect.left - containerRect.left) * scale,
+          (rect.top - containerRect.top) * scale,
+          rect.width * scale,
+          rect.height * scale,
+        );
+        drawn += 1;
+      } catch {
+        // A tile host without CORS headers taints the canvas; skip its tiles.
+      }
+    });
+    if (!drawn) {
+      appendLog("map export failed: no tiles could be drawn (a tile host blocks cross-origin export)");
+      return;
+    }
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        appendLog("map export failed: the browser blocked the canvas (cross-origin tiles)");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "sandbox-map.png";
+      anchor.click();
+      URL.revokeObjectURL(url);
+      appendLog(`map exported (${drawn} tiles)`);
+    }, "image/png");
+  }, [appendLog]);
+
+  const onDrop = async (event: React.DragEvent) => {
+    event.preventDefault();
+    const file = Array.from(event.dataTransfer.files).find((f) =>
+      /\.(tif|tiff|geotiff)$/i.test(f.name),
+    );
+    if (!file) {
+      appendLog("drop a GeoTIFF (.tif) to import it as a layer");
+      return;
+    }
+    if (!api) return;
+    try {
+      appendLog(`importing ${file.name}…`);
+      await api.uploadRaster(file);
+      await refresh();
+      appendLog(`imported layer ${file.name} — toggle it in the layer tree`);
+    } catch (error) {
+      appendLog(`!! raster import failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 
   const aoi = health?.aoi;
   const bounds = aoi?.bbox_wgs84 ?? null;
+  const polygonPositions: LatLngTuple[] | null = aoiPolygon
+    ? aoiPolygon.map(([lon, lat]) => [lat, lon] as LatLngTuple)
+    : null;
 
   return (
-    <div className="relative h-full w-full">
+    <div
+      ref={rootRef}
+      className="relative h-full w-full"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => void onDrop(event)}
+    >
       <MapContainer
         center={[aoi?.lat ?? -19.5, aoi?.lon ?? 29.85]}
         zoom={12}
@@ -182,21 +521,47 @@ export default function WorkbenchMap({ identifyMode }: { identifyMode: boolean }
         attributionControl
         preferCanvas
       >
-        <TileLayer url={BASEMAP_BASE_URL} attribution={BASEMAP_ATTRIBUTION} maxZoom={19} />
-        <TileLayer url={BASEMAP_LABELS_URL} maxZoom={19} />
-
-        {visible.map((layer, index) => (
+        <TileLayer
+          key={basemap.id}
+          url={basemap.url}
+          attribution={basemap.attribution}
+          maxNativeZoom={basemap.maxNativeZoom}
+          maxZoom={19}
+          crossOrigin
+        />
+        {basemap.labelsUrl ? (
           <TileLayer
-            key={layer.id}
-            url={api!.tileUrl(layer.id, styles[layer.id].cmap, "2,98")}
-            opacity={styles[layer.id].opacity}
-            zIndex={100 + index}
-            maxNativeZoom={MAX_NATIVE_ZOOM}
+            key={`${basemap.id}-labels`}
+            url={basemap.labelsUrl}
+            maxNativeZoom={basemap.maxNativeZoom}
             maxZoom={19}
+            crossOrigin
           />
-        ))}
+        ) : null}
 
-        {bounds && (
+        {visible.map((layer, index) => {
+          const style = styles[layer.id];
+          const url = style.rgb
+            ? api!.rgbTileUrl(layer.id)
+            : api!.tileUrl(layer.id, style.cmap, "2,98", {
+                band: style.band,
+                vmin: style.vmin ?? undefined,
+                vmax: style.vmax ?? undefined,
+              });
+          return (
+            <TileLayer
+              key={`${layer.id}-${style.rgb ? "rgb" : style.band ?? "b1"}-${style.vmin ?? ""}-${style.vmax ?? ""}`}
+              url={url}
+              opacity={style.opacity}
+              zIndex={100 + index}
+              maxNativeZoom={MAX_NATIVE_ZOOM}
+              maxZoom={19}
+              crossOrigin
+            />
+          );
+        })}
+
+        {bounds && !polygonPositions ? (
           <Rectangle
             bounds={[
               [bounds[1], bounds[0]],
@@ -204,18 +569,42 @@ export default function WorkbenchMap({ identifyMode }: { identifyMode: boolean }
             ]}
             pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "6 4", fill: false }}
           />
-        )}
+        ) : null}
+        {polygonPositions && polygonPositions.length >= 3 ? (
+          <Polygon
+            positions={polygonPositions}
+            pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "6 4", fillOpacity: 0.05 }}
+          />
+        ) : null}
+
+        {vectors.map((vector) => (
+          <GeoJSON
+            key={vector.id}
+            data={vector.data as never}
+            pointToLayer={(_feature, latlng) =>
+              L.circleMarker(latlng, { radius: 5, color: "#2563eb", fillColor: "#fff", fillOpacity: 0.9 })
+            }
+            onEachFeature={(feature, layer) => {
+              const props = (feature?.properties ?? {}) as Record<string, unknown>;
+              const rows = Object.entries(props)
+                .slice(0, 8)
+                .map(([k, v]) => `<div><b>${k}</b>: ${String(v)}</div>`)
+                .join("");
+              if (rows) layer.bindPopup(`<div class="font-mono text-[11px]">${rows}</div>`);
+            }}
+          />
+        ))}
 
         {sites.map((site, index) => (
           <CircleMarker
             key={`${site.label}-${index}`}
             center={[site.lat, site.lon]}
             radius={5}
-            pathOptions={{ color: "#d14141", weight: 2, fillColor: "#ffffff", fillOpacity: 0.9 }}
+            pathOptions={{ color: "#d14141", fillColor: "#ffffff", fillOpacity: 0.9 }}
           >
             <Popup>
               <div className="min-w-56 space-y-0.5 font-mono text-[11px]">
-                <p className="mb-1 font-semibold">{site.label}</p>
+                <p className="font-semibold">{site.label}</p>
                 {Object.entries(site.fields)
                   .filter(([, value]) => value !== "" && value !== undefined)
                   .slice(0, 12)
@@ -233,8 +622,81 @@ export default function WorkbenchMap({ identifyMode }: { identifyMode: boolean }
         <ScaleControl position="bottomleft" imperial={false} />
         <FitAoi bounds={bounds ?? [29.7, -19.6, 30, -19.4]} />
         <FlyToController />
-        <Identify enabled={identifyMode} />
+        <CanvasReadout onCursor={onCursor} onZoom={onZoom} />
+        <Identify enabled={identifyMode && !drawMode && !measureMode} />
+        <DrawPolygon enabled={drawMode} onDone={() => onDrawDone?.()} />
+        {measureMode ? (
+          <Measure key={measureMode} mode={measureMode} onMeasure={onMeasure} />
+        ) : null}
       </MapContainer>
+      {drawMode ? (
+        <div className="pointer-events-none absolute left-1/2 top-2 z-[500] -translate-x-1/2 rounded bg-background/90 px-2.5 py-1 text-[11px] shadow">
+          Click to add polygon corners — double-click to finish
+        </div>
+      ) : null}
+      {measureMode ? (
+        <div className="pointer-events-none absolute left-1/2 top-2 z-[500] -translate-x-1/2 rounded bg-background/90 px-2.5 py-1 text-[11px] shadow">
+          {measureMode === "area"
+            ? "Click an outline of the area — double-click to close it"
+            : "Click points along the line — the distance adds up as you go"}
+        </div>
+      ) : null}
+      <div className="absolute bottom-7 right-2 z-[500]">
+        <BasemapSwitcher value={basemap.id} onChange={changeBasemap} />
+      </div>
+      <button
+        type="button"
+        onClick={exportPng}
+        title="Export the map (basemap + visible rasters) as PNG"
+        className="absolute right-2 top-2 z-[500] flex items-center gap-1 rounded border border-border bg-background/90 px-2 py-1 text-[11px] shadow hover:bg-accent"
+      >
+        <Download className="h-3.5 w-3.5" /> PNG
+      </button>
+      {layers.length === 0 && !starterDismissed ? (
+        <div className="absolute bottom-3 left-1/2 z-[500] w-[min(92vw,26rem)] -translate-x-1/2 rounded-lg border border-border bg-background/95 p-3 shadow-xl">
+          <button
+            type="button"
+            aria-label="Dismiss starter"
+            onClick={dismissStarter}
+            className="absolute right-1.5 top-1.5 rounded p-1 text-muted-foreground hover:bg-accent"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+          <p className="text-sm font-semibold">Start anywhere</p>
+          <p className="pt-0.5 text-[11px] leading-snug text-muted-foreground">
+            A blank canvas — no preset survey. Three ways in:
+          </p>
+          <div className="space-y-1.5 pt-2">
+            <button
+              type="button"
+              onClick={() => onOpenRunPanel?.()}
+              className="w-full rounded border border-border px-2 py-1.5 text-left text-[12px] hover:bg-accent"
+            >
+              <span className="font-medium">1 · Set a place</span>
+              <span className="block text-[10px] text-muted-foreground">Coordinates, drawn polygon, or an uploaded AOI.</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void startJob((client) => client.fetch("missing"), "Fetch missing layers")}
+              className="w-full rounded border border-border px-2 py-1.5 text-left text-[12px] hover:bg-accent"
+            >
+              <span className="font-medium">2 · Fetch its layers</span>
+              <span className="block text-[10px] text-muted-foreground">Satellite rasters for that place — or drop your own GeoTIFF onto the map.</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenConsole?.()}
+              className="flex w-full items-center gap-1.5 rounded border border-border px-2 py-1.5 text-left text-[12px] hover:bg-accent"
+            >
+              <TerminalSquare className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <span>
+                <span className="font-medium">3 · Open the console</span>
+                <span className="block text-[10px] text-muted-foreground">Drive the real Python engine yourself (Ctrl+`).</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

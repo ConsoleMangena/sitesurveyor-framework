@@ -61,6 +61,7 @@ function run(id: string, jobId: string, projectId: string | null, active = false
     stage: null, progress: 0, latitude: -17.8, longitude: 31, halfDeg: 0.06, categories: ["water"],
     clientName: jobId, address: null, estimatedMinutes: 4, surfaceAreaKm2: null,
     errorMessage: null, logs: [], shareToken: null, groundTruth: [], dataSources: {},
+    weights: {}, constraints: {}, aoiPolygon: null, sandboxSession: null,
     createdAt: "2026-11-10T00:00:00Z", completedAt: null, result: null,
     batchId: null, recurrence: "none" };
 }

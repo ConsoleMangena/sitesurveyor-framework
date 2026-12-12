@@ -1,7 +1,7 @@
 # SiteSurveyor AI — Platform & MCP Server Plan (v2)
 
 **Project**: SiteSurveyor AI · **Organization**: Eineva Labs
-**Date**: 2026-11-05 · **Status**: Planning · **Supersedes**: v1 (10-category monolith plan)
+**Date**: 2026-11-05 · **Status**: Phases 0–2 substantially implemented (see §13) · **Supersedes**: v1 (10-category monolith plan)
 
 **What v2 changes**
 
@@ -9,6 +9,50 @@
 2. Every capability is now classified against the **verified Digital Earth Africa WCS catalog** (48 coverages, read live from `GetCapabilities`/`DescribeCoverage` on 2026-11-05). v1 assumed ASTER, MODIS, VIIRS, Sentinel-1 and OSM as if they were on tap. Some are; several are not.
 3. Adds the missing engineering layer: async jobs, per-job isolation, token-budgeted responses, error taxonomy, provenance, and a validation ledger.
 4. Adds a Phase 0 that fixes the defects which make the current build unsafe to expose to a model or a client at all.
+
+---
+
+## 13. Implementation status (2026-12, engine v2/v3)
+
+Shipped against this plan; section references are to the plan text below.
+
+- **Phase 0 isolation**: immutable `SiteContext` in `src/config.py` (context-local state,
+  per-AOI/per-job output directories); the two strict-xfail isolation tests now pass.
+  Band resolution by name was already in place. Terrain D8 intentionally unchanged
+  (golden-raster tests pin its behaviour); tile serving gained band/stretch/RGB + ETag caching.
+- **Phase 2 inputs**: polygon AOI end-to-end (engine mask, sandbox draw/upload, cloud
+  `aoi_polygon` column, worker plumbing); NDVI Mann–Kendall time-series tool
+  (`src/utils/timeseries.py`, MCP `get_ndvi_trend`, workbench button); CHIRPS follows the
+  composite year and publishes a standardised anomaly raster used by hazard drought;
+  Sentinel-1 VH merged into lineament detection; SoilGrids 0–30 cm (thickness-weighted
+  depths) feeds soil erodibility; STAC fallback provider (`src/providers/stac.py`) serves
+  Sentinel-2/Copernicus DEM outside the DE Africa envelope.
+- **Scoring honesty (§5, §8)**: every summary/dossier carries `method =
+  weighted_linear_combination`, `score_basis = relative_to_aoi_percentile`, per-category
+  `constraints_applied`, and a ±50% one-at-a-time sensitivity report
+  (`src/utils/sensitivity.py`). Constraints exclude cells (nodata) via
+  `weighted_overlay(exclude_mask=...)`.
+- **Phase 4 ledger (§6 T6, §10)**: `record_outcome` shipped three ways — engine ledger
+  (`eo_outcome_ledger.jsonl`), MCP tools (`record_outcome`, `get_validation_summary`),
+  and the platform `eo_outcomes` table fed by the web ground-truth panel and the
+  workbench candidate ✓/✗ buttons. Provenance reports measured accuracy + Wilson
+  intervals per category once outcomes exist; with zero outcomes it keeps the legacy
+  `not_validated_against_field_measurements` shape. Publishing a hit-rate still waits
+  for real field data to accumulate — the instrument, not the claim, is what shipped.
+- **Sandbox (workbench)**: data-source/composite pickers, band/RGB/stretch/histogram
+  layer styling, vector uploads, measure tool, saved console scripts, cache housekeeping,
+  hosted-engine pairing (URL + `ENGINE_API_TOKEN`), and promote-to-project. The sandbox is
+  deliberately category-free (blank canvas — no water/minerals/soil/hazard selection,
+  presets or constraint toggles; those live in the guided EO flow and, for power users,
+  `cfg.set_weights`/`set_constraints` in the console), with collapsible panels, a two-step
+  New-Sandbox reset, named session save/load + auto-restore, GeoTIFF import (drag-drop or
+  panel button), layer reorder/delete/legends, a stateful console kernel (gated on hosted
+  instances by `ENGINE_API_ALLOW_EXEC`), Tab completion, and session-aware promote
+  (`survey_runs.sandbox_session`).
+
+Still open by design: supervised recalibration of weights from the ledger (needs
+outcomes), design-event flood modelling, and any new category until a preceding one
+carries a measured hit-rate (§10 rule).
 
 ---
 

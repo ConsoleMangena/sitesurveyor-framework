@@ -10,59 +10,37 @@ import type { SurveyCategory } from "../repositories/satelliteSurveys.ts";
 export const SURVEY_CATEGORY_OPTIONS: {
   id: SurveyCategory;
   dossier: DossierCategory;
-  /** One line on what the domain answers — shown in the type picker. */
-  blurb: string;
 }[] = [
-  {
-    id: "water",
-    dossier: "water",
-    blurb: "Find groundwater: depth to water, springs and wet zones, ranked as borehole targets.",
-  },
-  {
-    id: "minerals",
-    dossier: "minerals",
-    blurb: "Screen for mineral prospectivity — which deposit systems are indicated and where to explore first.",
-  },
-  {
-    id: "soil",
-    dossier: "soil_land",
-    blurb: "Map soil and land capability — what the ground can carry, farm or irrigate.",
-  },
-  {
-    id: "hazard",
-    dossier: "hazard_safety",
-    blurb: "Flag hazards and safe build sites — slopes, flood exposure and unstable ground.",
-  },
+  { id: "water", dossier: "water" },
+  { id: "minerals", dossier: "minerals" },
+  { id: "soil", dossier: "soil_land" },
+  { id: "hazard", dossier: "hazard_safety" },
 ];
 
 export type DossierCategory = "water" | "minerals" | "soil_land" | "hazard_safety";
 
 export const CATEGORY_LABELS: Record<
   DossierCategory,
-  { name: string; short: string; noun: string; sheet: string }
+  { name: string; short: string; sheet: string }
 > = {
   water: {
     name: "Groundwater",
     short: "Water",
-    noun: "borehole targets",
     sheet: "WATER",
   },
   minerals: {
     name: "Mineral exploration & prospectivity",
     short: "Mineral Prospectivity",
-    noun: "exploration targets",
     sheet: "MINERAL PROSPECTIVITY",
   },
   soil_land: {
     name: "Soil & land capability",
     short: "Soil",
-    noun: "land zones",
     sheet: "SOIL & LAND",
   },
   hazard_safety: {
     name: "Hazard & site safety",
     short: "Hazard",
-    noun: "safe build sites",
     sheet: "HAZARD & SAFETY",
   },
 };

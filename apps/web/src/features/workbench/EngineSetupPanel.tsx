@@ -1,0 +1,273 @@
+/**
+ * The Sandbox's engine setup: which Python runs the analysis engine.
+ *
+ * The engine is a real Python pipeline, so the page cannot start without an
+ * interpreter that has its stack. Rather than a dead "engine is not reachable"
+ * screen, this shows the interpreters the shell found and what each one is
+ * missing, and offers the two ways out: install the requirements into one the
+ * operator already has, or let the shell build a private environment.
+ *
+ * Nothing here requires a system GDAL — `rasterio` and `pyproj` carry GDAL and
+ * PROJ inside their wheels, which is why the rows read them out as versions
+ * rather than looking for binaries.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, Check, Download, Loader2, RefreshCw, TerminalSquare } from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  ENGINE_PACKAGES,
+  choosePythons,
+  describeReport,
+  installCommand,
+  installInto,
+  interpreterCommand,
+  listPythons,
+  prepareEnvironment,
+  pythonSetupAvailable,
+  reportState,
+  type PythonReport,
+} from "@/lib/desktop/engineSetup";
+
+interface EngineSetupProps {
+  /** Called once an interpreter is chosen, so the page can reconnect. */
+  onReady?: () => void;
+  /** The hosted-engine form, shown as the fallback path. */
+  children?: React.ReactNode;
+}
+
+function StateBadge({ state }: { state: "ready" | "incomplete" | "unusable" }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        state === "ready" && "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+        state === "incomplete" && "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+        state === "unusable" && "border-border bg-muted text-muted-foreground",
+      )}
+    >
+      {state === "ready" ? "ready" : state === "incomplete" ? "needs packages" : "unusable"}
+    </span>
+  );
+}
+
+function Row({
+  report,
+  busy,
+  onUse,
+}: {
+  report: PythonReport;
+  busy: boolean;
+  onUse: (report: PythonReport) => void;
+}) {
+  const state = reportState(report);
+  return (
+    <li className="rounded border border-border bg-background p-2">
+      <div className="flex items-center gap-2">
+        <StateBadge state={state} />
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={interpreterCommand(report)}>
+          {interpreterCommand(report)}
+        </span>
+        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          {report.version || "—"}
+          {report.bits ? ` · ${report.bits}-bit` : ""}
+          {report.in_venv ? " · venv" : ""}
+        </span>
+        <button
+          type="button"
+          disabled={state !== "ready" || busy}
+          onClick={() => onUse(report)}
+          className="shrink-0 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-accent disabled:opacity-40"
+        >
+          Use this
+        </button>
+      </div>
+      <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground" title={describeReport(report)}>
+        {describeReport(report)}
+      </p>
+      {state === "incomplete" ? (
+        <pre className="mt-1 overflow-x-auto rounded bg-muted/60 px-1.5 py-1 font-mono text-[10px]">{installCommand(report)}</pre>
+      ) : null}
+    </li>
+  );
+}
+
+export default function EngineSetupPanel({ onReady, children }: EngineSetupProps) {
+  const available = pythonSetupAvailable();
+  const [reports, setReports] = useState<PythonReport[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!available) return;
+    try {
+      setReports(await listPythons());
+    } catch (cause) {
+      setReports([]);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [available]);
+
+  useEffect(() => {
+    // The report is remote data: this effect exists to fetch it, and the
+    // state it sets arrives after the await -- not on the synchronous path.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refresh();
+  }, [refresh]);
+
+  const use = async (report: PythonReport) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await choosePythons(report.program, report.args);
+      onReady?.();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const installIntoFirst = async () => {
+    const target = reports?.find((report) => reportState(report) === "incomplete");
+    if (!target) return;
+    setBusy(true);
+    setError(null);
+    setLog("");
+    try {
+      const result = await installInto(interpreterCommand(target));
+      setLog(result.log.trim() || "(no output)");
+      if (result.ok) {
+        await refresh();
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const prepare = async () => {
+    setBusy(true);
+    setError(null);
+    setLog("");
+    try {
+      const result = await prepareEnvironment();
+      setLog(result.log.trim() || "(no output)");
+      if (result.ok) {
+        await refresh();
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const incomplete = reports?.find((report) => reportState(report) === "incomplete");
+  const ready = reports?.some((report) => reportState(report) === "ready") ?? false;
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-6">
+      <div className="w-full max-w-2xl space-y-3">
+        <div className="flex items-center gap-2">
+          <TerminalSquare className="h-5 w-5 text-primary" aria-hidden="true" />
+          <h2 className="text-base font-semibold">Choose the Python that runs the engine</h2>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          The Sandbox runs <code className="rounded bg-muted px-1">apps/engine</code> as a real Python
+          process. Any CPython 3.11–3.14 with {ENGINE_PACKAGES.length} packages will do — there is no
+          GDAL to install separately: the rasterio and pyproj wheels carry their own.
+        </p>
+
+        {!available ? (
+          <p className="rounded border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+            The desktop shell is what finds interpreters. In a browser, connect to a hosted engine below.
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void refresh()}
+                disabled={busy}
+                className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50"
+              >
+                <RefreshCw className="h-3 w-3" /> Check again
+              </button>
+              <button
+                type="button"
+                onClick={() => void prepare()}
+                disabled={busy}
+                className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50"
+                title="Let the shell build a private environment in app data — uv when it is available, otherwise venv"
+              >
+                {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                Build a private environment
+              </button>
+              {incomplete ? (
+                <button
+                  type="button"
+                  onClick={() => void installIntoFirst()}
+                  disabled={busy}
+                  className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50"
+                  title="Run pip install -r requirements.txt -r requirements-workbench.txt into the interpreter above"
+                >
+                  <Download className="h-3 w-3" /> Install into {incomplete.program.split(/[\\/]/).pop()}
+                </button>
+              ) : null}
+              {ready ? (
+                <span className="flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                  <Check className="h-3 w-3" /> an interpreter is ready — press Use this
+                </span>
+              ) : null}
+            </div>
+
+            {reports === null ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Asking the interpreters on this machine…
+              </div>
+            ) : reports.length === 0 ? (
+              <p className="rounded border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+                No Python was found. Install Python 3.11–3.14 from python.org, then press Check again.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {reports.map((report) => (
+                  <Row
+                    key={`${report.program}-${report.args.join(" ")}`}
+                    report={report}
+                    busy={busy}
+                    onUse={(picked) => void use(picked)}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+
+        {error ? (
+          <p className="flex items-start gap-1.5 rounded border border-red-500/40 bg-red-500/10 p-2 text-[11px] text-red-600 dark:text-red-400">
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {error}
+          </p>
+        ) : null}
+
+        {log ? (
+          <pre className="max-h-48 overflow-auto rounded border border-border bg-muted/50 p-2 font-mono text-[10px] leading-snug">
+            {log}
+          </pre>
+        ) : null}
+
+        {children ? (
+          <div className="border-t border-border pt-3">
+            <p className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Or use a hosted engine
+            </p>
+            {children}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

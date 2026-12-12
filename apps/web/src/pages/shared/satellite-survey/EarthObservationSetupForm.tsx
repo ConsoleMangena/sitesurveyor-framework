@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -18,11 +18,13 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Label } from "@/components/ui/label.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
+import { cn } from "@/lib/utils.ts";
 
 import type { SurveyCategory } from "../../../lib/repositories/satelliteSurveys.ts";
 import { createJob, type JobWithProject } from "../../../lib/repositories/jobs.ts";
 import {
   AOI_CHOICES,
+  CATEGORY_LABELS,
   PRIORITY_CHOICES,
   SURVEY_CATEGORY_OPTIONS,
   coverageNoteFor,
@@ -78,6 +80,62 @@ interface EarthObservationSetupFormProps {
   onNavigate?: (view: string, context?: Record<string, string>) => void;
 }
 
+/** Short name of a survey type, in the words the type picker uses. */
+function categoryName(id: SurveyCategory): string {
+  const dossier = SURVEY_CATEGORY_OPTIONS.find((option) => option.id === id)?.dossier ?? "water";
+  return CATEGORY_LABELS[dossier].short;
+}
+
+/**
+ * One panel of the setup workspace, folded from its own header strip.
+ *
+ * The form is three panels deep, so each one folds the way the console's blocks
+ * do: the caret and the title are the control, and a folded panel keeps the
+ * setting it is about on its header line. Only inputs hide -- never the answer.
+ */
+function SetupPanel({
+  title,
+  summary,
+  action,
+  children,
+}: {
+  title: string;
+  summary?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <Card className="sw-setup__panel">
+      <CardHeader className="sw-setup__panel-header">
+        <CardTitle className="sw-setup__panel-title min-w-0">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+            className="flex w-full items-center gap-1.5 text-left hover:text-foreground"
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className={cn("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")}
+            />
+            <span className="truncate">{title}</span>
+            {!open && summary ? (
+              <span className="ms-auto truncate font-mono text-[10.5px] font-normal normal-case tracking-normal tabular-nums text-muted-foreground">
+                {summary}
+              </span>
+            ) : null}
+          </button>
+        </CardTitle>
+        {/* A header control acts on the panel's content, so it goes with the content. */}
+        {open ? action : null}
+      </CardHeader>
+      {open ? <CardContent className="sw-setup__panel-body">{children}</CardContent> : null}
+    </Card>
+  );
+}
+
 /** Create a project survey without exposing the legacy job-selection workflow. */
 export default function EarthObservationSetupForm({
   workspaceId,
@@ -109,12 +167,35 @@ export default function EarthObservationSetupForm({
   const [shapefileError, setShapefileError] = useState<string | null>(null);
   const [shapefileBusy, setShapefileBusy] = useState(false);
 
-  /** Opens the local Python workbench instead of queueing a guided survey. */
+  /**
+   * Opens the Sandbox in its own window instead of queueing a guided
+   * survey. A separate window is deliberate: the sandbox is a full-screen
+   * workspace (map, layers, console), and the guided form you filled in
+   * stays intact behind it -- starting afresh there must not lose the
+   * survey you were composing here. The shell keeps one named workbench
+   * window, so repeat clicks re-focus it instead of spawning tabs, and the
+   * place typed above travels with the open as a one-shot localStorage
+   * handoff.
+   *
+   * Desktop shell only: the sandbox drives the local Python engine the shell
+   * spawns, so a browser build has nothing behind the button. Nothing that
+   * calls this is rendered there -- both the notice button and the type
+   * picker's action are gated on `isTauri()`.
+   */
   const openSandbox = async () => {
+    const handoff = {
+      lat: parseCoordinate(latitude),
+      lon: parseCoordinate(longitude),
+      halfDeg,
+      client: surveyName.trim() || undefined,
+    };
+    try {
+      localStorage.setItem("wb:handoff-aoi", JSON.stringify(handoff));
+    } catch { /* the shell window still opens; the sandbox just starts at its default AOI */ }
     try {
       await invokeShell("workbench_open");
     } catch (err) {
-      toast.error("Could not open the sandbox", {
+      toast.error("Could not open the Sandbox", {
         description: err instanceof Error ? err.message : "The engine could not be started.",
       });
     }
@@ -241,6 +322,17 @@ export default function EarthObservationSetupForm({
     }
   }
 
+  // What each panel still says once it is folded, in the same one-line form the
+  // sandbox panels use: the place, its extent, and the feeds behind it.
+  const targetSummary = aoiMethod === "shapefile"
+    ? shapefileName ?? "no shapefile"
+    : `${parsedLatitude !== null && parsedLongitude !== null
+      ? `${parsedLatitude.toFixed(5)}, ${parsedLongitude.toFixed(5)}`
+      : "no centre"} ±${halfDeg}°`;
+  const feedsSummary = `${product.label} · ${year} ${windowId}${
+    overlays.length > 0 ? ` · ${overlays.length} overlay${overlays.length === 1 ? "" : "s"}` : ""
+  }`;
+
   return (
     <div className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6">
       <div className="sw-setup overflow-hidden rounded-[3px] border border-border">
@@ -292,8 +384,9 @@ export default function EarthObservationSetupForm({
                   Open Sandbox
                 </Button>
                 <p className="max-w-md text-xs text-muted-foreground">
-                  Or analyse this machine locally: the Python engine workbench needs no project —
-                  fetch layers, run the surveys and read the maps yourself.
+                  Or analyse this machine locally: the Sandbox needs no project —
+                  fetch layers for any place, explore the maps, and drive the engine
+                  from its Python console yourself.
                 </p>
               </div>
             ) : null}
@@ -303,10 +396,11 @@ export default function EarthObservationSetupForm({
         <>
           <div className="sw-setup__body">
             <div className="sw-setup__col">
-          <Card className="sw-setup__panel">
-            <CardHeader className="sw-setup__panel-header"><CardTitle className="sw-setup__panel-title">Survey details</CardTitle></CardHeader>
-            <CardContent className="sw-setup__panel-body">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <SetupPanel
+            title="Survey details"
+            summary={`${surveyName.trim() || "unnamed"} · ${categoryName(category)}`}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="eo-create-title" className={labelClass}>Survey Name *</Label>
                   <Input
@@ -341,21 +435,14 @@ export default function EarthObservationSetupForm({
                 <SurveyTypePicker
                   value={category}
                   onChange={(id) => setCategory(id)}
-                  triggerClassName={fieldClass}
                   disabled={saving}
                   onOpenSandbox={isTauri() ? () => void openSandbox() : undefined}
                 />
-                <p className="text-[12px] sm:text-[11px] leading-snug text-muted-foreground">
-                  {SURVEY_CATEGORY_OPTIONS.find((option) => option.id === category)?.blurb}
-                </p>
               </div>
-            </CardContent>
-          </Card>
+          </SetupPanel>
 
-          <Card className="sw-setup__panel">
-            <CardHeader className="sw-setup__panel-header"><CardTitle className="sw-setup__panel-title">Area to be analysed</CardTitle></CardHeader>
-            <CardContent className="sw-setup__panel-body">
-              <div className="space-y-1.5">
+          <SetupPanel title="Area to be analysed" summary={targetSummary}>
+            <div className="space-y-1.5">
                 <Label className={labelClass}>How is the area defined?</Label>
                 <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Area definition method">
                   {(["coords", "shapefile"] as const).map((method) => (
@@ -555,19 +642,19 @@ export default function EarthObservationSetupForm({
                 ) : null}
               </div>
               {note ? <p role="status" className="rounded-[3px] border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs leading-snug text-amber-300">{note}</p> : null}
-            </CardContent>
-          </Card>
+          </SetupPanel>
 
             </div>
             <div className="sw-setup__col">
-          <Card className="sw-setup__panel">
-            <CardHeader className="sw-setup__panel-header">
-              <CardTitle className="sw-setup__panel-title">Earth Observation data inputs</CardTitle>
+          <SetupPanel
+            title="Earth Observation data inputs"
+            summary={feedsSummary}
+            action={
               <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs text-primary" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((open) => !open)}>
                 {sourcesOpen ? <>Collapse <ChevronUp className="size-3.5" /></> : <>Customize feeds <ChevronDown className="size-3.5" /></>}
               </Button>
-            </CardHeader>
-            <CardContent className="sw-setup__panel-body">
+            }
+          >
               <div className="sw-setup__feeds">
                 <span className="sw-setup__feeds-label">Active feeds:</span>
                 <span className="sw-setup__chip">{product.label} ({year}, {composite.window})</span>
@@ -664,8 +751,7 @@ export default function EarthObservationSetupForm({
                   </details>
                 </div>
               ) : null}
-            </CardContent>
-          </Card>
+          </SetupPanel>
 
             <p className="text-[12px] sm:text-[11px] text-muted-foreground">
               Earth Observation analysis is free — no credits are charged, however many surveys you run.

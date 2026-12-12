@@ -3,12 +3,53 @@
  * their CSVs. Clicking a row flies the canvas to that site.
  */
 
-import { MapPin } from "lucide-react";
+import { Check, MapPin, X } from "lucide-react";
 import { useWorkbenchStore } from "./workbench-store";
+
+/** Map a candidate-table filename to its ledger category + outcome kind. */
+function outcomeKindFor(tableName: string): { category: string; kind: string } {
+  const name = tableName.toLowerCase();
+  if (name.includes("borehole")) return { category: "water", kind: "borehole_yield" };
+  if (name.includes("mineral")) return { category: "minerals", kind: "assay" };
+  if (name.includes("land") || name.includes("soil")) return { category: "soil", kind: "soil_test" };
+  if (name.includes("safest") || name.includes("hazard")) return { category: "hazard", kind: "construction" };
+  return { category: "water", kind: "field_outcome" };
+}
 
 export default function SitesTable() {
   const sites = useWorkbenchStore((s) => s.sites);
   const requestFlyTo = useWorkbenchStore((s) => s.requestFlyTo);
+  const api = useWorkbenchStore((s) => s.api);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
+
+  const recordOutcome = async (
+    tableName: string,
+    row: Record<string, string>,
+    observed: boolean,
+  ) => {
+    if (!api) return;
+    const lat = Number(row.latitude);
+    const lon = Number(row.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const { category, kind } = outcomeKindFor(tableName);
+    try {
+      await api.recordOutcome({
+        category,
+        latitude: lat,
+        longitude: lon,
+        observed,
+        kind,
+        predicted_positive: true,
+        source: "workbench_sites_table",
+        notes: tableName,
+      });
+      appendLog(
+        `outcome recorded: ${category} at ${lat.toFixed(5)}, ${lon.toFixed(5)} — ${observed ? "hit" : "miss"}`,
+      );
+    } catch (error) {
+      appendLog(`!! outcome record failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 
   if (sites.length === 0) {
     return (
@@ -55,7 +96,37 @@ export default function SitesTable() {
                       </td>
                     ))}
                     <td className="px-2 py-1">
-                      {locate && <MapPin className="h-3 w-3 text-muted-foreground" aria-hidden />}
+                      <div className="flex items-center gap-0.5">
+                        {locate && <MapPin className="h-3 w-3 text-muted-foreground" aria-hidden />}
+                        {locate ? (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Record hit for site ${index + 1} in ${table.name}`}
+                              title="Field-verified: the predicted feature was there (records a hit in the validation ledger)"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void recordOutcome(table.name, row, true);
+                              }}
+                              className="rounded p-0.5 text-green-600 hover:bg-accent dark:text-green-400"
+                            >
+                              <Check className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Record miss for site ${index + 1} in ${table.name}`}
+                              title="Field-verified: the predicted feature was not there (records a miss in the validation ledger)"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void recordOutcome(table.name, row, false);
+                              }}
+                              className="rounded p-0.5 text-red-600 hover:bg-accent dark:text-red-400"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );

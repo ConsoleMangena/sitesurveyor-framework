@@ -88,14 +88,13 @@ production treasury.
 
 ## 4. Workspace and database controls
 
-Authenticated Supabase access, workspace-scoped repository queries, and RLS across AI, marketplace,
-portfolio, wallet, storage-purchase and payment tables. Verify the **deployed** schema before
+Authenticated Supabase access, workspace-scoped repository queries, and RLS across AI, portfolio,
+wallet, storage-purchase and payment tables. Verify the **deployed** schema before
 production rather than assuming every table is covered by a migration in this repository:
 
 - every exposed table and view is deny-by-default;
 - membership is enforced server-side for both personal and business workspaces;
 - buckets and object paths enforce the same boundaries as attachment metadata;
-- public market views expose only deliberately public fields;
 - platform-operator capabilities are limited to authorised accounts;
 - `security definer` functions have reviewed search paths, privileges and row exposure;
 - service-role credentials never reach frontend code, Vite variables, logs or bundles.
@@ -155,14 +154,6 @@ amount and treasury, fee payer and available SOL, then the signature and confirm
 cluster**. A devnet signature is not mainnet proof; a submitted signature is not a confirmation; an
 anchor is not a payment; and a payment signature is not proof that an invoice reconciled.
 
-**Marketplace orders enforce that in code.** Checkout writes the order as `pending` before signing,
-so an abandoned tab leaves a traceable record instead of an untraceable transfer.
-`market_order_attach_signature` moves it to `submitted`; the `guard_marketplace_order_status` trigger
-rejects `completed` from any non-service role and refuses to reopen a completed order or replace a
-recorded signature. Only `market-verify-payment` completes an order, after `getTransaction` shows the
-seller wallet receiving at least the order amount on a non-failing transaction. The payout address is
-resolved at pay time (`market_listing_payout`), not from the copy stored when the listing was created.
-
 ## 8. Fiat payments
 
 PesePay is a separate rail and is **sandbox-only in development**: secrets stay server-side and out
@@ -187,9 +178,9 @@ exceptions: `admin_get_pricing_configuration()`, `admin_update_billing_package()
 `admin_update_billing_operation_rate()`. They are executable by `authenticated`, not `anon`, and each
 call re-checks `profiles.is_platform_admin`; ordinary users cannot use them to read inactive rates or
 write prices. Package identifiers and package kinds are immutable, all numeric inputs are checked in
-Postgres, and the pricing tables still expose only active rows through their SELECT policies. These RPCs update existing configuration rows and do
-not write historical purchase or credit-ledger snapshots. Marketplace prices remain seller-owned and
-are outside this rate card.
+Postgres, and the pricing tables still expose only active rows through their SELECT policies. These
+RPCs update existing configuration rows and do not write historical purchase or credit-ledger
+snapshots.
 
 ## 9. Secrets
 
@@ -217,7 +208,7 @@ physical-access risk and sign out.
 
 Access and data — review the whole deployed schema, views and storage policies; test cross-workspace
 access with non-privileged accounts; confirm sensitive buckets are private; configure backups,
-restoration tests, retention and deletion; review public market and public storage exposure.
+restoration tests, retention and deletion; review public storage exposure.
 
 AI — threat-model every service-role tool and every ID that can cross workspaces; configure provider
 retention terms and an approved confidential-data policy; test prompt injection, unauthorised access,

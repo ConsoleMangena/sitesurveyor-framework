@@ -2,9 +2,8 @@
 //
 // Serves the built frontend (frontend/dist) and exposes /api/chat — the
 // offline-fallback runtime for the SiteSurveyor AI agent (primary is the
-// `ai-chat` Supabase Edge Function). /api/market-chat is the same fallback
-// for the anonymous public-market concierge (`market-chat` Edge Function).
-// Both speak identical NDJSON events:
+// `ai-chat` Supabase Edge Function).
+// It speaks NDJSON events:
 // {"type":"delta"|"final"|"error"|"status", ...}.
 //
 // Agent engine: the inline streaming NVIDIA NIM (Nemotron)
@@ -19,7 +18,7 @@
 //   SUPABASE_URL=https://<project>.supabase.co
 //   SUPABASE_SERVICE_ROLE_KEY=<service role key>
 //   ALLOWED_ORIGINS=https://app.example.com   optional comma-separated CORS
-//                                             allowlist for /api/market-chat;
+//                                             allowlist for /api/chat;
 //                                             empty = same-origin only
 //
 // The USE_OPENCLAW path requires the ambient openclaw config (~/.openclaw/
@@ -557,138 +556,6 @@ async function handleChat(req: http.IncomingMessage, res: http.ServerResponse) {
   }
 }
 
-// ── Public market concierge (anonymous, read-only) ─────────────────────────
-// Fallback for the `market-chat` Edge Function: same NDJSON contract, same
-// shared agent core in `market` mode. No auth and no persistence — only a
-// per-IP rate limit and hard size caps, since the endpoint is public.
-
-const marketChatBuckets = new Map<string, { count: number; resetAt: number }>();
-const MARKET_CHAT_LIMIT = { limit: 8, windowMs: 60_000 };
-const MARKET_MAX_MESSAGE_CHARS = 2_000;
-const MARKET_MAX_HISTORY_TURNS = 8;
-const MARKET_MAX_HISTORY_TURN_CHARS = 1_200;
-
-/**
- * Client IP for rate limiting. Forwarded headers are client-spoofable, so they
- * are only honoured when the direct peer is a configured trusted proxy
- * (TRUSTED_PROXY_IPS) — and then the *last* XFF entry is used, because a
- * trusted proxy appends the address it actually saw. Otherwise the socket
- * peer address is the only trustworthy value.
- */
-function requestIp(req: http.IncomingMessage): string {
-  const peer = req.socket.remoteAddress || "";
-  const trustedProxies = (process.env.TRUSTED_PROXY_IPS ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
-  if (peer && trustedProxies.includes(peer)) {
-    const forwarded = req.headers["x-forwarded-for"];
-    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-    const last = raw?.split(",").map((value) => value.trim()).filter(Boolean).pop();
-    return last || peer || "unknown";
-  }
-  return peer || "unknown";
-}
-
-function marketChatAllowed(ip: string): boolean {
-  const now = Date.now();
-  if (marketChatBuckets.size > 10_000) {
-    for (const [key, bucket] of marketChatBuckets) {
-      if (bucket.resetAt <= now) marketChatBuckets.delete(key);
-      if (marketChatBuckets.size <= 10_000) break;
-    }
-  }
-  const bucket = marketChatBuckets.get(ip);
-  if (!bucket || bucket.resetAt <= now) {
-    marketChatBuckets.set(ip, { count: 1, resetAt: now + MARKET_CHAT_LIMIT.windowMs });
-    return true;
-  }
-  if (bucket.count >= MARKET_CHAT_LIMIT.limit) return false;
-  bucket.count += 1;
-  return true;
-}
-
-function sanitizeMarketHistory(raw: unknown): { role: "user" | "assistant"; content: string }[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .slice(-MARKET_MAX_HISTORY_TURNS)
-    .map((turn) => {
-      if (!turn || typeof turn !== "object") return null;
-      const role = (turn as { role?: unknown }).role;
-      const content = (turn as { content?: unknown }).content;
-      if (role !== "user" && role !== "assistant") return null;
-      if (typeof content !== "string" || !content.trim()) return null;
-      return { role, content: content.slice(0, MARKET_MAX_HISTORY_TURN_CHARS) };
-    })
-    .filter((turn): turn is { role: "user" | "assistant"; content: string } => turn !== null);
-}
-
-async function handleMarketChat(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (!NVIDIA_API_KEY || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    return json(res, 503, { error: "The market concierge is not configured on this host." }, corsHeaders(req));
-  }
-  if (!streamRunAgent) {
-    return json(res, 503, { error: "No agent engine available on this host." }, corsHeaders(req));
-  }
-  if (!marketChatAllowed(requestIp(req))) {
-    return json(res, 429, { error: "Too many messages — wait a minute and try again." }, corsHeaders(req));
-  }
-
-  let payload: { message?: unknown; history?: unknown; model?: unknown };
-  try {
-    const raw = await readBody(req);
-    if (raw === null) return json(res, 413, { error: "Request body too large." }, corsHeaders(req));
-    payload = JSON.parse(raw || "{}");
-  } catch {
-    return json(res, 400, { error: "Invalid JSON body." }, corsHeaders(req));
-  }
-
-  const message = typeof payload.message === "string" ? payload.message.trim() : "";
-  if (!message) return json(res, 400, { error: "message is required." }, corsHeaders(req));
-  if (message.length > MARKET_MAX_MESSAGE_CHARS) {
-    return json(res, 400, {
-      error: `Keep the message under ${MARKET_MAX_MESSAGE_CHARS} characters.`,
-    }, corsHeaders(req));
-  }
-
-  const history = sanitizeMarketHistory(payload.history);
-  // Public concierge stays on the free NVIDIA tier: paid models (Mistral)
-  // require SiteSurveyor credits in the workspace chat, so they fall back to
-  // the default here instead of spending the platform's paid key anonymously.
-  const rawModel = typeof payload.model === "string" ? payload.model.trim() : "";
-  const model = resolveModel(
-    rawModel || undefined,
-    scoreComplexity(message, 0),
-    NVIDIA_NEMOTRON_MODELS,
-  );
-
-  res.writeHead(200, {
-    "Content-Type": "application/x-ndjson; charset=utf-8",
-    "Cache-Control": "no-cache, no-transform",
-    ...corsHeaders(req),
-  });
-  const send = (event: Record<string, unknown>) =>
-    res.write(JSON.stringify(event) + "\n");
-  try {
-    for await (const event of streamRunAgent.runAgent({
-      mode: "market",
-      context: "marketplace",
-      history,
-      userMessage: message,
-      nvidiaApiKey: NVIDIA_API_KEY,
-      supabaseUrl: SUPABASE_URL,
-      serviceKey: SUPABASE_SERVICE_ROLE_KEY,
-      model,
-    })) {
-      send(event);
-    }
-  } catch (err) {
-    send({ type: "error", message: (err as Error).message });
-  } finally {
-    res.end();
-  }
-}
-
 // ── Static file serving ────────────────────────────────────────────────────
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -745,18 +612,6 @@ const server = http.createServer((req, res) => {
   const route = (req.url ?? "").split("?")[0];
   if (route === "/api/chat") {
     void handleChat(req, res);
-    return;
-  }
-  if (route === "/api/market-chat") {
-    if (req.method !== "POST" && req.method !== "OPTIONS") {
-      res.writeHead(405, { "Content-Type": "application/json" });
-      return res.end(JSON.stringify({ error: "Method not allowed. Use POST." }));
-    }
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, corsHeaders(req));
-      return res.end();
-    }
-    void handleMarketChat(req, res);
     return;
   }
   serveStatic(req, res);

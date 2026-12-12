@@ -34,6 +34,7 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 mod engine;
+mod python_env;
 
 /// Window label. The capability file grants permissions to this label only.
 const MAIN_WINDOW: &str = "main";
@@ -330,7 +331,11 @@ pub fn run() {
             show_notification,
             engine::engine_start,
             engine::engine_status,
-            engine::workbench_open
+            engine::workbench_open,
+            python_env::engine_python_report,
+            python_env::engine_set_python,
+            python_env::engine_install_requirements,
+            python_env::engine_prepare_env
         ])
         .setup(|app| {
             app.manage(DeepLinkState::default());
@@ -380,7 +385,7 @@ pub fn run() {
             build_tray(&handle)?;
 
             // Dev aid: SITESURVEYOR_OPEN_WORKBENCH=1 starts the app with the
-            // workbench window open, so its startup can be exercised without
+            // Sandbox window open, so its startup can be exercised without
             // a click.
             if std::env::var("SITESURVEYOR_OPEN_WORKBENCH").is_ok() {
                 let workbench_handle = handle.clone();
