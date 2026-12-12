@@ -41,7 +41,6 @@ import {
 } from "../../components/ui/select.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice.tsx";
 import FieldError from "../../components/errors/FieldError.tsx";
-import WorkspaceTemplatesSection from "../../components/workspace/WorkspaceTemplatesSection.tsx";
 import InviteEarnSection from "../../components/workspace/InviteEarnSection.tsx";
 import { buildWorkspaceCsvFiles, buildWorkspaceExport } from "../../lib/repositories/workspaceExport.ts";
 import { downloadTextFile } from "../../lib/share/shareLinks.ts";
@@ -432,14 +431,6 @@ export default function WorkspaceSettingsPage({
           {settingsError}
         </ErrorNotice>
       ) : null}
-
-      <DashboardSection title="Start from a template">
-        <Card>
-          <CardContent className="pt-4">
-            <WorkspaceTemplatesSection workspaceId={workspaceId} canManage={canManage} />
-          </CardContent>
-        </Card>
-      </DashboardSection>
 
       <DashboardSection title="Data export">
         <Card>
