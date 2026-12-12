@@ -3,16 +3,40 @@
  *
  * Same trust model as the QGIS console — the analyst's own machine, their own
  * files. Code runs in a fresh interpreter with the engine importable; its
- * stdout streams into the workbench log and — here — into an output pane
- * beside the editor, so a run's result never hides in another tab.
+ * stdout streams into the workbench log and — here — into a run history
+ * beside the editor, so a run's result never hides in another tab and an
+ * earlier attempt is not erased by the next one.
  */
 
-import { ArrowDown, ChevronDown, ChevronUp, Copy, Eraser, FileDown, Loader2, Maximize2, Minimize2, Play, RotateCcw, WrapText, X } from "lucide-react";
+import {
+  ArrowDown,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Copy,
+  Download,
+  Eraser,
+  FileCode2,
+  FileDown,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Play,
+  RotateCcw,
+  Save,
+  Trash2,
+  Type,
+  Upload,
+  WrapText,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { backspaceIndent, completePythonToken, highlightPython, indentForNextLine } from "./pythonHighlight";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
+import type { ScriptFile } from "./engineApi";
+import type { FileArtifact } from "./types";
 
 const DEFAULT_SNIPPET = `# The engine environment: import it exactly as the pipelines do.
 import src.config as cfg
@@ -121,8 +145,13 @@ print(check_coverage(cfg.TARGET_LAT, cfg.TARGET_LON, cfg.HALF_DEG))`,
 ];
 
 const SCRIPTS_KEY = "wb:console-scripts";
+const SCRIPTS_MIGRATED_KEY = "wb:console-scripts-migrated";
 const HISTORY_KEY = "wb:console-history";
+const FONT_KEY = "wb:console-font";
+const WRAP_KEY = "wb:console-wrap";
+const SPLIT_KEY = "wb:console-split";
 
+/** Browser-side copies, kept for engines without a scripts folder. */
 function loadScripts(): Record<string, string> {
   try {
     const raw = localStorage.getItem(SCRIPTS_KEY);
@@ -141,12 +170,6 @@ function loadHistory(): string[] {
   }
 }
 
-type OutputLine = { text: string; stream: "out" | "error" | "info" };
-
-const FONT_KEY = "wb:console-font";
-const WRAP_KEY = "wb:console-wrap";
-const SPLIT_KEY = "wb:console-split";
-
 function loadNumber(key: string, fallback: number): number {
   try {
     const parsed = Number(localStorage.getItem(key));
@@ -156,14 +179,140 @@ function loadNumber(key: string, fallback: number): number {
   }
 }
 
-function elapsed(
-  job: { started: number | null; finished: number | null } | null,
-  nowMs: number = Date.now(),
-): string | null {
-  if (!job?.started) return null;
-  const end = job.finished ?? nowMs / 1000;
-  const seconds = Math.max(0, end - job.started);
+/** A script name as the engine will accept it: one flat, safe file name. */
+function scriptFileName(raw: string): string {
+  const base = raw.trim().replace(/\.py$/i, "").replace(/[^A-Za-z0-9._-]+/g, "_");
+  const trimmed = base.replace(/^[^A-Za-z0-9]+/, "").slice(0, 60);
+  return `${trimmed || "console_script"}.py`;
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+type Stream = "out" | "error" | "info";
+
+type OutputLine = { text: string; stream: Stream };
+
+type ConsoleRun = {
+  id: string;
+  /** "Console" or "selection · 4 lines" — what was actually sent. */
+  label: string;
+  lines: OutputLine[];
+  /** Log index this run started at: a running block reads the log from here. */
+  startIndex: number;
+  status: "running" | "done" | "error";
+  startedAt: number;
+  finishedAt: number | null;
+  collapsed: boolean;
+  error: string | null;
+};
+
+function streamFor(text: string): Stream {
+  if (text.startsWith("!!") || text.startsWith("Traceback") || /^\s+File "/.test(text)) return "error";
+  if (text.startsWith("engine") || text.startsWith("console")) return "info";
+  return "out";
+}
+
+/** Paths a run printed that point at an image it wrote. */
+const IMAGE_PATH = /[\w.:/\\-]+\.(?:png|jpe?g|webp|gif)\b/gi;
+
+function imageBaseName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? "";
+}
+
+function elapsedLabel(startedAt: number, finishedAt: number | null, nowMs = Date.now()): string {
+  const seconds = Math.max(0, (finishedAt ?? nowMs / 1000) - startedAt);
   return seconds < 1 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(1)} s`;
+}
+
+/** One dropdown in the console header: a button and a role=menu panel. */
+function Menu({
+  label,
+  title,
+  icon,
+  children,
+}: {
+  label: string;
+  title: string;
+  icon: React.ReactNode;
+  children: (close: () => void) => React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={title}
+        onClick={() => setOpen((current) => !current)}
+        className={cn(
+          "flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent",
+          open && "bg-accent",
+        )}
+      >
+        {icon}
+        {label}
+        <ChevronDown className="h-3 w-3" />
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label={`${label} menu`}
+          className="absolute end-0 top-full z-30 mt-1 max-h-72 min-w-56 overflow-auto rounded-md border border-border bg-background p-1 shadow-lg"
+        >
+          {children(() => setOpen(false))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function MenuItem({
+  children,
+  onSelect,
+  icon,
+  disabled,
+  name,
+}: {
+  children: React.ReactNode;
+  onSelect: () => void;
+  icon?: React.ReactNode;
+  disabled?: boolean;
+  name?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      aria-label={name}
+      disabled={disabled}
+      onClick={onSelect}
+      className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent disabled:opacity-40"
+    >
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+    </button>
+  );
 }
 
 export default function ConsoleTab() {
@@ -171,13 +320,16 @@ export default function ConsoleTab() {
   const job = useWorkbenchStore((s) => s.job);
   const log = useWorkbenchStore((s) => s.log);
   const startJob = useWorkbenchStore((s) => s.startJob);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
 
   const [code, setCode] = useState(DEFAULT_SNIPPET);
   const [timeoutSeconds, setTimeoutSeconds] = useState(300);
-  const [runStart, setRunStart] = useState<number | null>(null);
+  const [runs, setRuns] = useState<ConsoleRun[]>([]);
   const [copied, setCopied] = useState(false);
   const [scripts, setScripts] = useState<Record<string, string>>(() => loadScripts());
+  const [scriptFiles, setScriptFiles] = useState<ScriptFile[] | null>(null);
   const [scriptName, setScriptName] = useState("");
+  const [saveOpen, setSaveOpen] = useState(false);
   const [history, setHistory] = useState<string[]>(() => loadHistory());
   // Visibility state: focus mode (full-screen editor), font size, soft wrap
   // and the editor/output split -- all remembered across sessions.
@@ -198,12 +350,14 @@ export default function ConsoleTab() {
       return false;
     }
   });
-  const appendLog = useWorkbenchStore((s) => s.appendLog);
   const [caretLine, setCaretLine] = useState(0);
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
   const [stickBottom, setStickBottom] = useState(true);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [artifacts, setArtifacts] = useState<FileArtifact[]>([]);
+  const [preview, setPreview] = useState<string | null>(null);
+
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const outputRef = useRef<HTMLDivElement>(null);
   const splitRef = useRef<HTMLDivElement>(null);
@@ -214,6 +368,11 @@ export default function ConsoleTab() {
   const gutterInnerRef = useRef<HTMLDivElement>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const scriptNameRef = useRef<HTMLInputElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+  const runSeq = useRef(0);
+  // Which run is collecting the log right now, and how much of the log it has
+  // already taken. Refs, not state: the log subscription fires every line.
+  const activeRunRef = useRef<string | null>(null);
 
   const lineHeight = Math.round(fontSize * 1.55);
 
@@ -294,6 +453,15 @@ export default function ConsoleTab() {
     return () => window.removeEventListener("keydown", onKey);
   }, [focused]);
 
+  useEffect(() => {
+    if (!preview) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreview(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [preview]);
+
   const persistFont = (value: number) => {
     const clamped = Math.min(18, Math.max(11, value));
     setFontSize(clamped);
@@ -364,19 +532,44 @@ export default function ConsoleTab() {
   const isConsoleJob = job?.kind === "exec";
   const jobStatus = isConsoleJob ? job?.status : undefined;
 
-  // The run's own output: everything the shared log gained since Run was
-  // pressed. Jobs are serialised, so nothing else writes to it mid-run.
-  const output: OutputLine[] = useMemo(() => {
-    if (runStart === null) return [];
-    return log.slice(runStart).map((text) => ({
-      text,
-      stream: text.startsWith("!!") || text.startsWith("Traceback") || /^\s+File "/.test(text)
-        ? "error"
-        : text.startsWith("engine") || text.startsWith("console")
-          ? "info"
-          : "out",
-    }));
-  }, [log, runStart]);
+  // A running block reads its lines straight from the shared log, from where
+  // it started; a finished one keeps the snapshot it froze when its job ended.
+  // Jobs are serialised, so nothing else writes to that slice mid-run.
+  const displayRuns = useMemo(() => runs.map((entry) => (
+    entry.status === "running"
+      ? { ...entry, lines: log.slice(entry.startIndex).map((text) => ({ text, stream: streamFor(text) })) }
+      : entry
+  )), [runs, log]);
+
+  const refreshArtifacts = useCallback(async () => {
+    if (!api) return;
+    try {
+      setArtifacts(await api.files());
+    } catch { /* thumbnails are a bonus, never a blocker */ }
+  }, [api]);
+
+  // Close out the running block when its job ends, freezing its lines and
+  // picking up whatever files the run wrote so its images can be shown rather
+  // than merely named.
+  useEffect(() => {
+    const active = activeRunRef.current;
+    if (!active) return;
+    if (!job || job.kind !== "exec") return;
+    if (job.status !== "done" && job.status !== "error") return;
+    activeRunRef.current = null;
+    setRuns((current) => current.map((run) => (
+      run.id === active
+        ? {
+            ...run,
+            lines: log.slice(run.startIndex).map((text) => ({ text, stream: streamFor(text) })),
+            status: job.status === "done" ? "done" : "error",
+            finishedAt: job.finished ?? Date.now() / 1000,
+            error: job.error,
+          }
+        : run
+    )));
+    void refreshArtifacts();
+  }, [job, log, refreshArtifacts]);
 
   // Live clock for the running elapsed readout + sticky-bottom output:
   // scrolling up to read pauses auto-scroll until the user jumps back down.
@@ -389,7 +582,51 @@ export default function ConsoleTab() {
   useEffect(() => {
     const node = outputRef.current;
     if (node && stickBottom) node.scrollTop = node.scrollHeight;
-  }, [output, stickBottom]);
+  }, [displayRuns, stickBottom]);
+
+  // Loaded after paint, not in the effect body: the file list is a bonus and
+  // must never block the first render of the editor.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refreshArtifacts(), 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshArtifacts]);
+
+  const refreshScripts = useCallback(async () => {
+    if (!api) return;
+    try {
+      const files = await api.scripts();
+      const legacy = loadScripts();
+      const legacyNames = Object.keys(legacy);
+      let migrated = "1";
+      try {
+        migrated = localStorage.getItem(SCRIPTS_MIGRATED_KEY) ?? "";
+      } catch { /* storage unavailable: nothing to migrate */ }
+      // One-time hand-over: scripts saved in this browser before they were
+      // files become files, so a reinstall stops losing them.
+      if (files.length === 0 && legacyNames.length > 0 && !migrated) {
+        for (const name of legacyNames) await api.saveScript(scriptFileName(name), legacy[name]);
+        const moved = await api.scripts();
+        setScriptFiles(moved);
+        setScripts({});
+        try {
+          localStorage.removeItem(SCRIPTS_KEY);
+          localStorage.setItem(SCRIPTS_MIGRATED_KEY, "1");
+        } catch { /* convenience only */ }
+        appendLog(`moved ${legacyNames.length} browser script(s) into the workspace scripts folder`);
+        return;
+      }
+      setScriptFiles(files);
+    } catch {
+      // An engine without /scripts (older sidecar, hosted build): stay on the
+      // browser copy rather than pretending the menu is empty.
+      setScriptFiles(null);
+    }
+  }, [api, appendLog]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refreshScripts(), 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshScripts]);
 
   const onOutputScroll = () => {
     const node = outputRef.current;
@@ -399,22 +636,46 @@ export default function ConsoleTab() {
 
   const run = useCallback(async () => {
     if (!api || !code.trim()) return;
-    if (busy && !isConsoleJob) {
-      appendLog("!! another job is running — the console waits for it (jobs run one at a time)");
+    if (busy) {
+      appendLog("!! another job is running — wait for it to finish before running console code (jobs run one at a time)");
       return;
     }
-    if (busy) return;
+    // Run the selection when there is one: trying two lines out must not mean
+    // commenting the rest of the buffer out first.
+    const editor = editorRef.current;
+    const from = editor?.selectionStart ?? 0;
+    const to = editor?.selectionEnd ?? 0;
+    const selected = to > from ? code.slice(from, to) : "";
+    const snippet = selected.trim() ? selected : code;
+    if (!snippet.trim()) return;
+    const selectedLines = snippet.trimEnd().split("\n").length;
+    const label = selected.trim()
+      ? `selection · ${selectedLines} line${selectedLines === 1 ? "" : "s"}`
+      : "Console";
+
     setStickBottom(true);
-    setRunStart(useWorkbenchStore.getState().log.length);
+    const id = `run-${(runSeq.current += 1)}`;
+    activeRunRef.current = id;
+    setRuns((current) => [...current, {
+      id,
+      label,
+      lines: [],
+      startIndex: useWorkbenchStore.getState().log.length,
+      status: "running",
+      startedAt: Date.now() / 1000,
+      finishedAt: null,
+      collapsed: false,
+      error: null,
+    }]);
     setHistory((current) => {
-      const next = [code, ...current.filter((entry) => entry !== code)].slice(0, 20);
+      const next = [snippet, ...current.filter((entry) => entry !== snippet)].slice(0, 20);
       try {
         localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
       } catch { /* storage full/unavailable -- history is a convenience */ }
       return next;
     });
-    await startJob((client) => client.exec(code, timeoutSeconds, stateful), "Console");
-  }, [api, busy, isConsoleJob, appendLog, code, startJob, timeoutSeconds, stateful]);
+    await startJob((client) => client.exec(snippet, timeoutSeconds, stateful), "Console");
+  }, [api, busy, appendLog, code, startJob, timeoutSeconds, stateful]);
 
   const toggleStateful = () => {
     setStateful((current) => {
@@ -431,13 +692,15 @@ export default function ConsoleTab() {
       await api.restartConsole();
       appendLog("console kernel restarted — variables cleared");
     } catch (error) {
-      appendLog(`!! kernel restart failed: ${error instanceof Error ? error.message : String(error)}`);
+      appendLog(`!! kernel restart failed: ${message(error)}`);
     }
   };
 
+  const collected = useMemo(() => displayRuns.flatMap((entry) => entry.lines), [displayRuns]);
+
   const saveOutput = async () => {
-    if (output.length === 0) return;
-    const blob = new Blob([output.map((line) => line.text).join("\n") + "\n"], { type: "text/plain" });
+    if (collected.length === 0) return;
+    const blob = new Blob([collected.map((line) => line.text).join("\n") + "\n"], { type: "text/plain" });
     try {
       if (canSaveNatively()) {
         await saveBlobNatively(blob, "console-output.log");
@@ -452,19 +715,54 @@ export default function ConsoleTab() {
     } catch { /* download is best-effort; copy still works */ }
   };
 
-  const saveScript = () => {
-    const name = scriptName.trim();
-    if (!name) return;
-    setScripts((current) => {
-      const next = { ...current, [name]: code };
-      try {
-        localStorage.setItem(SCRIPTS_KEY, JSON.stringify(next));
-      } catch { /* convenience only */ }
-      return next;
-    });
+  const copyOutput = async () => {
+    if (collected.length === 0) return;
+    await navigator.clipboard.writeText(collected.map((line) => line.text).join("\n"));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
-  const deleteScript = (name: string) => {
+  const saveScriptAs = async () => {
+    const name = scriptFileName(scriptName);
+    try {
+      localStorage.setItem(SCRIPTS_KEY, JSON.stringify({ ...scripts, [name]: code }));
+    } catch { /* storage full -- the file copy below is the real one */ }
+    setScriptName(name);
+    setSaveOpen(false);
+    if (!api) {
+      setScripts((current) => ({ ...current, [name]: code }));
+      return;
+    }
+    try {
+      await api.saveScript(name, code);
+      await refreshScripts();
+      appendLog(`saved ${name} to the workspace scripts folder`);
+    } catch (error) {
+      setScriptFiles(null);
+      setScripts((current) => ({ ...current, [name]: code }));
+      appendLog(`!! could not save ${name} as a file (${message(error)}) — kept it in this browser instead`);
+    }
+  };
+
+  const openScript = async (name: string) => {
+    try {
+      const text = scriptFiles && api ? await api.readScript(name) : scripts[name];
+      if (typeof text !== "string") return;
+      setCode(text);
+      setScriptName(name);
+      editorRef.current?.focus();
+    } catch (error) {
+      appendLog(`!! could not open ${name}: ${message(error)}`);
+    }
+  };
+
+  const removeScript = async (name: string) => {
+    try {
+      if (api && scriptFiles) await api.deleteScript(name);
+    } catch (error) {
+      appendLog(`!! could not delete ${name}: ${message(error)}`);
+      return;
+    }
     setScripts((current) => {
       const next = { ...current };
       delete next[name];
@@ -473,6 +771,38 @@ export default function ConsoleTab() {
       } catch { /* convenience only */ }
       return next;
     });
+    if (scriptName === name) setScriptName("");
+    appendLog(`deleted script ${name}`);
+    void refreshScripts();
+  };
+
+  const exportScript = async () => {
+    const name = scriptFileName(scriptName || "console_script");
+    const blob = new Blob([code], { type: "text/x-python" });
+    try {
+      if (canSaveNatively()) {
+        await saveBlobNatively(blob, name);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = name;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch { /* best-effort */ }
+  };
+
+  const importScript = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setCode(await file.text());
+      setScriptName(scriptFileName(file.name));
+      setSaveOpen(true);
+      editorRef.current?.focus();
+    } catch (error) {
+      appendLog(`!! could not read ${file.name}: ${message(error)}`);
+    }
   };
 
   const openFind = useCallback(() => {
@@ -497,8 +827,11 @@ export default function ConsoleTab() {
     }
     if (mod && event.key.toLowerCase() === "s") {
       event.preventDefault();
-      scriptNameRef.current?.focus();
-      scriptNameRef.current?.select();
+      setSaveOpen(true);
+      requestAnimationFrame(() => {
+        scriptNameRef.current?.focus();
+        scriptNameRef.current?.select();
+      });
       return;
     }
     if (event.key === "Escape" && findOpen) {
@@ -569,12 +902,31 @@ export default function ConsoleTab() {
     }
   };
 
-  const copyOutput = async () => {
-    if (output.length === 0) return;
-    await navigator.clipboard.writeText(output.map((line) => line.text).join("\n"));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
+  // Files a run wrote, newest run claims each name first: a picture belongs to
+  // the run that produced it, not to every run that mentioned the path later.
+  const imagesByRun = useMemo(() => {
+    const available = new Set(artifacts.map((file) => file.name));
+    const seen = new Set<string>();
+    const owned = new Map<string, string[]>();
+    for (const entry of [...displayRuns].reverse()) {
+      const names: string[] = [];
+      for (const line of entry.lines) {
+        for (const match of line.text.matchAll(IMAGE_PATH)) {
+          const base = imageBaseName(match[0]);
+          if (!base || seen.has(base) || !available.has(base)) continue;
+          seen.add(base);
+          names.push(base);
+        }
+      }
+      if (names.length) owned.set(entry.id, names);
+    }
+    return owned;
+  }, [displayRuns, artifacts]);
+
+  const scriptNames = useMemo(
+    () => (scriptFiles ? scriptFiles.map((file) => file.name) : Object.keys(scripts).sort()),
+    [scriptFiles, scripts],
+  );
 
   return (
     <>
@@ -585,6 +937,27 @@ export default function ConsoleTab() {
           onClick={() => setFocused(false)}
           className="fixed inset-0 z-40 cursor-default bg-black/50"
         />
+      ) : null}
+      {preview ? (
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-black/80 p-6"
+          onClick={() => setPreview(null)}
+        >
+          <button
+            type="button"
+            aria-label="Close preview"
+            onClick={() => setPreview(null)}
+            className="absolute end-4 top-4 rounded border border-white/20 p-1 text-white/80 hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <img
+            src={api?.fileUrl(preview)}
+            alt={preview}
+            className="max-h-[80vh] max-w-full rounded border border-white/15 bg-black/40 object-contain"
+          />
+          <span className="font-mono text-[11px] text-white/80">{preview}</span>
+        </div>
       ) : null}
     <div
       className={cn(
@@ -599,42 +972,154 @@ export default function ConsoleTab() {
           <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-5 w-5" />
           <span className="sr-only">Python console</span>
         </h2>
-        <span className="hidden min-w-0 truncate text-[10px] text-muted-foreground md:inline">
-          engine env · <code className="font-mono">import src.config as cfg</code> · Ctrl+Enter run · Ctrl+F find · Ctrl+S save
+        <span className="hidden min-w-0 flex-1 truncate text-[10px] text-muted-foreground md:block">
+          engine env · <code className="font-mono">import src.config as cfg</code> · Ctrl+Enter runs the selection
         </span>
 
-        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-          <span className="flex items-center gap-0.5" aria-label="Editor font size">
-            <button
-              type="button"
-              aria-label="Decrease font size"
-              onClick={() => persistFont(fontSize - 1)}
-              className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
-            >
-              A−
-            </button>
-            <span className="min-w-7 text-center font-mono text-[10px] tabular-nums text-muted-foreground">{fontSize}px</span>
-            <button
-              type="button"
-              aria-label="Increase font size"
-              onClick={() => persistFont(fontSize + 1)}
-              className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
-            >
-              A+
-            </button>
-          </span>
-          <button
-            type="button"
-            onClick={toggleWrap}
-            aria-pressed={wrap}
-            title={wrap ? "Long lines wrap" : "Long lines scroll horizontally"}
-            className={cn(
-              "flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent",
-              wrap && "bg-primary/10 border-primary/40 font-semibold text-primary",
+        <div className="ms-auto flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <Menu label="Aa" title="Editor text: font size and wrapping" icon={<Type className="h-3 w-3" />}>
+            {(close) => (
+              <>
+                <div className="flex items-center justify-between gap-2 px-2 py-1">
+                  <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Font</span>
+                  <span className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-label="Decrease font size"
+                      onClick={() => persistFont(fontSize - 1)}
+                      className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+                    >
+                      A−
+                    </button>
+                    <span className="min-w-7 text-center font-mono text-[10px] tabular-nums text-muted-foreground">{fontSize}px</span>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-label="Increase font size"
+                      onClick={() => persistFont(fontSize + 1)}
+                      className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+                    >
+                      A+
+                    </button>
+                  </span>
+                </div>
+                <MenuItem
+                  icon={<WrapText className="h-3 w-3" />}
+                  name="Toggle soft wrap"
+                  onSelect={() => {
+                    toggleWrap();
+                    close();
+                  }}
+                >
+                  {wrap ? "Soft wrap on" : "Soft wrap off"}
+                </MenuItem>
+              </>
             )}
-          >
-            <WrapText className="h-3 w-3" /> Wrap
-          </button>
+          </Menu>
+
+          <Menu label="Scripts" title="Save, open, import and export console scripts" icon={<FileCode2 className="h-3 w-3" />}>
+            {(close) => (
+              <>
+                <MenuItem
+                  icon={<Save className="h-3 w-3" />}
+                  onSelect={() => {
+                    setSaveOpen(true);
+                    close();
+                    requestAnimationFrame(() => {
+                      scriptNameRef.current?.focus();
+                      scriptNameRef.current?.select();
+                    });
+                  }}
+                >
+                  Save as…
+                </MenuItem>
+                <MenuItem
+                  icon={<Upload className="h-3 w-3" />}
+                  onSelect={() => {
+                    importRef.current?.click();
+                    close();
+                  }}
+                >
+                  Import a .py file…
+                </MenuItem>
+                <MenuItem
+                  icon={<Download className="h-3 w-3" />}
+                  onSelect={() => {
+                    void exportScript();
+                    close();
+                  }}
+                >
+                  Export to disk
+                </MenuItem>
+                <div className="my-1 border-t border-border" />
+                <p className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {scriptFiles ? "In the workspace" : "In this browser"}
+                </p>
+                {scriptNames.length === 0 ? (
+                  <p className="px-2 py-1 text-[11px] text-muted-foreground">No saved scripts yet.</p>
+                ) : (
+                  scriptNames.map((name) => (
+                    <div key={name} className="flex items-center gap-1">
+                      <MenuItem
+                        onSelect={() => {
+                          void openScript(name);
+                          close();
+                        }}
+                      >
+                        {name}
+                      </MenuItem>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        aria-label={`Delete script ${name}`}
+                        onClick={() => {
+                          void removeScript(name);
+                          close();
+                        }}
+                        className="rounded p-1 text-muted-foreground hover:bg-accent"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))
+                )}
+                <div className="my-1 border-t border-border" />
+                <p className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">Insert a snippet</p>
+                {SNIPPETS.map((snippet) => (
+                  <MenuItem
+                    key={snippet.label}
+                    onSelect={() => {
+                      setCode(snippet.code);
+                      close();
+                      editorRef.current?.focus();
+                    }}
+                  >
+                    {snippet.label}
+                  </MenuItem>
+                ))}
+                {history.length ? (
+                  <>
+                    <div className="my-1 border-t border-border" />
+                    <p className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">Recent runs</p>
+                    {history.slice(0, 8).map((entry, index) => (
+                      <MenuItem
+                        key={`${index}-${entry.slice(0, 12)}`}
+                        onSelect={() => {
+                          setCode(entry);
+                          close();
+                          editorRef.current?.focus();
+                        }}
+                      >
+                        {entry.split("\n")[0].slice(0, 48) || `run ${index + 1}`}
+                      </MenuItem>
+                    ))}
+                  </>
+                ) : null}
+              </>
+            )}
+          </Menu>
+
           <button
             type="button"
             onClick={toggleStateful}
@@ -674,86 +1159,7 @@ export default function ConsoleTab() {
             {focused ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
             {focused ? "Exit focus" : "Focus"}
           </button>
-        <input
-          ref={scriptNameRef}
-          aria-label="Script name to save"
-          value={scriptName}
-          onChange={(event) => setScriptName(event.target.value)}
-          placeholder="save as…"
-          className="w-28 rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
-        />
-        <button
-          type="button"
-          disabled={!scriptName.trim()}
-          onClick={saveScript}
-          className="rounded border border-border px-1.5 py-0.5 text-[11px] hover:bg-accent disabled:opacity-40"
-        >
-          Save script
-        </button>
-        <select
-          aria-label="Load a saved script"
-          value=""
-          onChange={(event) => {
-            const savedCode = scripts[event.target.value];
-            if (savedCode) {
-              setCode(savedCode);
-              setScriptName(event.target.value);
-              editorRef.current?.focus();
-            }
-          }}
-          className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
-        >
-          <option value="" disabled>Saved scripts…</option>
-          {Object.keys(scripts).sort().map((name) => (
-            <option key={name} value={name}>{name}</option>
-          ))}
-        </select>
-        {scriptName && scripts[scriptName] ? (
-          <button
-            type="button"
-            onClick={() => deleteScript(scriptName)}
-            className="rounded border border-border px-1.5 py-0.5 text-[11px] hover:bg-accent"
-          >
-            Delete “{scriptName}”
-          </button>
-        ) : null}
-        <select
-          aria-label="Reload a recent run"
-          value=""
-          onChange={(event) => {
-            const entry = history[Number(event.target.value)];
-            if (entry) setCode(entry);
-          }}
-          className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
-        >
-          <option value="" disabled>Recent runs…</option>
-          {history.map((entry, i) => (
-            <option key={i} value={i}>{entry.split("\n")[0].slice(0, 48) || `run ${i + 1}`}</option>
-          ))}
-        </select>
-          <select
-            aria-label="Insert a snippet"
-            value=""
-            onChange={(event) => {
-              const snippet = SNIPPETS.find((item) => item.label === event.target.value);
-              if (snippet) {
-                setCode(snippet.code);
-                editorRef.current?.focus();
-              }
-            }}
-            className="max-w-36 rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
-          >
-            <option value="" disabled>
-              Insert snippet…
-            </option>
-            {SNIPPETS.map((snippet) => (
-              <option key={snippet.label} value={snippet.label}>
-                {snippet.label}
-              </option>
-            ))}
-          </select>
-          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            timeout
+          <label className="flex items-center gap-1 text-[10px] text-muted-foreground" title="Console timeout">
             <input
               type="number"
               min={1}
@@ -767,8 +1173,12 @@ export default function ConsoleTab() {
           </label>
           <button
             type="button"
-            disabled={(busy && isConsoleJob) || !api}
-            title={busy && !isConsoleJob ? "Another job is running — the console will explain when clicked" : "Run (Ctrl+Enter)"}
+            disabled={busy || !api}
+            title={
+              busy
+                ? "Another job is running — the console will explain when clicked"
+                : "Run Ctrl+Enter: the selection when there is one, otherwise the whole buffer"
+            }
             onClick={() => void run()}
             className="flex items-center gap-1.5 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground disabled:opacity-50"
           >
@@ -781,6 +1191,60 @@ export default function ConsoleTab() {
           </button>
         </div>
       </div>
+      <input
+        ref={importRef}
+        type="file"
+        accept=".py,text/x-python"
+        aria-label="Import a Python file"
+        className="hidden"
+        onChange={(event) => {
+          void importScript(event.target.files?.[0]);
+          event.target.value = "";
+        }}
+      />
+      {saveOpen ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/60 px-3 py-1">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Save script</span>
+          <input
+            ref={scriptNameRef}
+            aria-label="Script name to save"
+            value={scriptName}
+            onChange={(event) => setScriptName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void saveScriptAs();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setSaveOpen(false);
+                editorRef.current?.focus();
+              }
+            }}
+            placeholder="name.py"
+            className="w-44 rounded border border-border bg-background px-2 py-1 font-mono text-[11px] outline-none focus-visible:ring-[2px] focus-visible:ring-ring/60"
+          />
+          <button
+            type="button"
+            onClick={() => void saveScriptAs()}
+            className="rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground"
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSaveOpen(false);
+              editorRef.current?.focus();
+            }}
+            className="rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
+          >
+            Cancel
+          </button>
+          <span className="text-[10px] text-muted-foreground">
+            {scriptFiles ? "Saved as a .py file in the workspace scripts folder." : "Saved in this browser."}
+          </span>
+        </div>
+      ) : null}
       {findOpen ? (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-3 py-1">
           <input
@@ -927,11 +1391,16 @@ export default function ConsoleTab() {
                 )}
               >
                 {jobStatus}
-                {elapsed(job, nowTick) ? ` · ${elapsed(job, nowTick)}` : ""}
+                {job?.started ? ` · ${elapsedLabel(job.started, job.finished, nowTick)}` : ""}
               </span>
             )}
+            {runs.length ? (
+              <span className="text-[10px] tabular-nums text-slate-500">
+                {runs.length} run{runs.length === 1 ? "" : "s"}
+              </span>
+            ) : null}
             <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
-              {!stickBottom && output.length ? (
+              {!stickBottom && collected.length ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -947,7 +1416,7 @@ export default function ConsoleTab() {
               <button
                 type="button"
                 onClick={() => void copyOutput()}
-                disabled={output.length === 0}
+                disabled={collected.length === 0}
                 className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent disabled:opacity-40"
               >
                 <Copy className="h-3 w-3" /> {copied ? "copied" : "copy"}
@@ -955,17 +1424,18 @@ export default function ConsoleTab() {
               <button
                 type="button"
                 onClick={() => void saveOutput()}
-                disabled={output.length === 0}
+                disabled={collected.length === 0}
                 className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent disabled:opacity-40"
-                title="Download this run's output as console-output.log"
+                title="Download this session's output as console-output.log"
               >
                 <FileDown className="h-3 w-3" /> save
               </button>
               <button
                 type="button"
-                onClick={() => setRunStart(useWorkbenchStore.getState().log.length)}
-                disabled={output.length === 0 && runStart === null}
+                onClick={() => setRuns([])}
+                disabled={runs.length === 0}
                 className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent disabled:opacity-40"
+                title="Clear the pane (the workbench log keeps every line)"
               >
                 <Eraser className="h-3 w-3" /> clear
               </button>
@@ -974,42 +1444,118 @@ export default function ConsoleTab() {
           <div
             ref={outputRef}
             onScroll={onOutputScroll}
-            className="min-h-0 flex-1 overflow-auto px-3 py-1.5"
+            className="min-h-0 flex-1 overflow-auto px-2 py-1.5"
             style={{ fontSize: Math.max(10, fontSize - 1), lineHeight: `${lineHeight}px` }}
           >
-            {output.length === 0 ? (
+            {runs.length === 0 ? (
               <p className="py-3 text-center font-mono text-slate-500">
                 {busy ? "running…" : "Run something — stdout and tracebacks land here."}
               </p>
             ) : (
-              <pre className="whitespace-pre-wrap break-words font-mono text-slate-200">
-                {output.map((line, index) => {
-                  const lineMatch = line.stream === "error" ? /line (\d+)/.exec(line.text) : null;
-                  const className = cn(
-                    line.stream === "error" && "text-red-400",
-                    line.stream === "info" && "text-slate-500",
-                  );
-                  if (lineMatch) {
-                    const targetLine = Number(lineMatch[1]);
-                    return (
-                      <button
-                        key={index}
-                        type="button"
-                        title={`Jump to line ${targetLine} in the editor`}
-                        onClick={() => jumpToLine(targetLine)}
-                        className={cn("block text-left hover:underline", className)}
-                      >
-                        {line.text}
-                      </button>
-                    );
-                  }
+              <div className="space-y-1.5">
+                {displayRuns.map((entry) => {
+                  const images = imagesByRun.get(entry.id) ?? [];
+                  const duration = entry.finishedAt ? elapsedLabel(entry.startedAt, entry.finishedAt) : null;
                   return (
-                    <div key={index} className={className}>
-                      {line.text}
-                    </div>
+                    <section key={entry.id} className="rounded border border-white/10">
+                      <button
+                        type="button"
+                        aria-expanded={!entry.collapsed}
+                        aria-label={`${entry.collapsed ? "Expand" : "Collapse"} ${entry.label} run`}
+                        onClick={() => setRuns((current) => current.map((item) => (
+                          item.id === entry.id ? { ...item, collapsed: !item.collapsed } : item
+                        )))}
+                        className="flex w-full items-center gap-1.5 px-2 py-1 text-left hover:bg-white/[0.03]"
+                      >
+                        <ChevronRight
+                          className={cn("h-3 w-3 shrink-0 text-slate-500 transition-transform", !entry.collapsed && "rotate-90")}
+                        />
+                        <span className="min-w-0 shrink truncate font-mono text-[10px] text-slate-300">{entry.label}</span>
+                        <span className="shrink-0 text-[10px] tabular-nums text-slate-500">
+                          {entry.lines.length} line{entry.lines.length === 1 ? "" : "s"}
+                        </span>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded px-1 py-px text-[9px] font-medium uppercase tracking-wide",
+                            entry.status === "running" && "bg-blue-500/10 text-blue-400",
+                            entry.status === "done" && "bg-green-500/10 text-green-400",
+                            entry.status === "error" && "bg-red-500/10 text-red-400",
+                          )}
+                        >
+                          {entry.status}
+                        </span>
+                        {duration ? (
+                          <span className="shrink-0 text-[10px] tabular-nums text-slate-500">{duration}</span>
+                        ) : null}
+                        {images.length ? (
+                          <span className="ms-auto shrink-0 text-[10px] text-slate-500">
+                            {images.length} image{images.length === 1 ? "" : "s"}
+                          </span>
+                        ) : null}
+                      </button>
+                      {entry.collapsed ? null : (
+                        <div className="border-t border-white/5 px-2 pb-1 pt-0.5">
+                          {entry.lines.length === 0 ? (
+                            <p className="py-1 font-mono text-slate-500">waiting for output…</p>
+                          ) : (
+                            <div className="whitespace-pre-wrap break-words font-mono text-slate-200">
+                              {entry.lines.map((line, index) => {
+                                const className = cn(
+                                  line.stream === "error" && "text-red-400",
+                                  line.stream === "info" && "text-slate-500",
+                                );
+                                const lineMatch = line.stream === "error" ? /line (\d+)/.exec(line.text) : null;
+                                if (lineMatch) {
+                                  const targetLine = Number(lineMatch[1]);
+                                  return (
+                                    <button
+                                      key={index}
+                                      type="button"
+                                      title={`Jump to line ${targetLine} in the editor`}
+                                      onClick={() => jumpToLine(targetLine)}
+                                      className={cn("block text-left hover:underline", className)}
+                                    >
+                                      {line.text}
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  <div key={index} className={className}>
+                                    {line.text}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {entry.error ? (
+                            <p className="mt-1 font-mono text-red-400">{entry.error}</p>
+                          ) : null}
+                          {images.length ? (
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {images.map((name) => (
+                                <button
+                                  key={name}
+                                  type="button"
+                                  onClick={() => setPreview(name)}
+                                  title={`Open ${name}`}
+                                  className="group relative h-16 w-16 overflow-hidden rounded border border-white/15 hover:border-primary/60"
+                                >
+                                  <img
+                                    src={api?.fileUrl(name)}
+                                    alt={name}
+                                    loading="lazy"
+                                    className="h-full w-full object-cover"
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
+                    </section>
                   );
                 })}
-              </pre>
+              </div>
             )}
           </div>
         </div>

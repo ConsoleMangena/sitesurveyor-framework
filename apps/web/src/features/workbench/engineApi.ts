@@ -146,6 +146,13 @@ export interface TileOptions {
   vmax?: number | null;
 }
 
+/** One saved console snippet, as the engine's /scripts list reports it. */
+export interface ScriptFile {
+  name: string;
+  size_bytes: number;
+  mtime: number;
+}
+
 export class EngineApi {
   private readonly baseUrl: string;
   private readonly token?: string;
@@ -269,6 +276,32 @@ export class EngineApi {
 
   restartConsole(): Promise<{ status: string }> {
     return this.post<{ status: string }>("/console/restart");
+  }
+
+  /** Saved console snippets: real .py files in the workspace, not in outputs/. */
+  scripts(): Promise<ScriptFile[]> {
+    return this.get<ScriptFile[]>("/scripts");
+  }
+
+  async readScript(name: string): Promise<string> {
+    const payload = await this.get<{ code: string }>(`/scripts/${encodeURIComponent(name)}`);
+    return payload.code;
+  }
+
+  async saveScript(name: string, code: string): Promise<void> {
+    const path = `/scripts/${encodeURIComponent(name)}`;
+    const response = await this._fetch(`${this.baseUrl}${path}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    if (!response.ok) throw await this.failure(path, response);
+  }
+
+  async deleteScript(name: string): Promise<void> {
+    const path = `/scripts/${encodeURIComponent(name)}`;
+    const response = await this._fetch(`${this.baseUrl}${path}`, { method: "DELETE" });
+    if (!response.ok) throw await this.failure(path, response);
   }
 
   /** Install the user-set DE Africa token on this engine (never echoed back). */

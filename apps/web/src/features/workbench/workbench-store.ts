@@ -330,7 +330,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!api || get().job?.status === "running") return;
     try {
       const job = await submit(api);
-      set({ job, log: [`${title} — job ${job.id}`] });
+      // Append the job banner instead of replacing the log: the console
+      // slices the log from the length it saw before the run, so truncating
+      // it here would hide the run's own output from the console pane.
+      get().appendLog(`${title} — job ${job.id}`);
+      set({ job });
       api.subscribeJob(job.id, {
         onEvent: (event) => {
           if (event.type === "log") get().appendLog(event.line);

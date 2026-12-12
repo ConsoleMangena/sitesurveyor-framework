@@ -1,7 +1,7 @@
 /**
  * Console tab tests: the run button posts the editor's code through the
- * store's job flow, the output pane shows that run's lines, and the tab
- * explains the contract it runs under.
+ * store's job flow, every run keeps its own block in the output pane, a
+ * selection runs on its own, and scripts are files in the workspace.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,10 +11,20 @@ import ConsoleTab from "./ConsoleTab";
 import { backspaceIndent, completePythonToken, highlightPython, indentForNextLine } from "./pythonHighlight";
 import { useWorkbenchStore } from "./workbench-store";
 import type { EngineApi } from "./engineApi";
-import type { JobInfo } from "./types";
+import type { FileArtifact, JobInfo } from "./types";
 
-function mockApi(exec = vi.fn()) {
-  return { exec } as unknown as EngineApi;
+function mockApi(exec = vi.fn(), overrides: Record<string, unknown> = {}) {
+  return {
+    exec,
+    subscribeJob: vi.fn(),
+    files: vi.fn().mockResolvedValue([]),
+    scripts: vi.fn().mockResolvedValue([]),
+    saveScript: vi.fn().mockResolvedValue(undefined),
+    readScript: vi.fn().mockResolvedValue(""),
+    deleteScript: vi.fn().mockResolvedValue(undefined),
+    fileUrl: (name: string) => `http://engine/files/${name}`,
+    ...overrides,
+  } as unknown as EngineApi;
 }
 
 function jobFixture(overrides: Partial<JobInfo> = {}): JobInfo {
@@ -30,6 +40,10 @@ function jobFixture(overrides: Partial<JobInfo> = {}): JobInfo {
     dropped: 0,
     ...overrides,
   };
+}
+
+function imageFixture(name: string): FileArtifact {
+  return { name, kind: "image", size_bytes: 1024, mtime: 0 };
 }
 
 describe("ConsoleTab", () => {
@@ -88,6 +102,84 @@ describe("ConsoleTab", () => {
     expect(screen.queryByText("an older line")).toBeNull();
   });
 
+  it("keeps earlier log lines when a job starts, so the console's output slice still finds the run", async () => {
+    const exec = vi.fn().mockResolvedValue(jobFixture());
+    useWorkbenchStore.setState({ api: mockApi(exec), log: ["an older line"], job: null });
+
+    render(<ConsoleTab />);
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }));
+
+    await vi.waitFor(() => expect(exec).toHaveBeenCalled());
+    // startJob must append the banner, not replace the log: the console took
+    // its slice start from the log length before the run.
+    const log = useWorkbenchStore.getState().log;
+    expect(log[0]).toBe("an older line");
+    expect(log.at(-1)).toContain("Console — job job1");
+  });
+
+  it("keeps a block per run instead of wiping the previous output", async () => {
+    const exec = vi.fn().mockResolvedValue(jobFixture());
+    useWorkbenchStore.setState({ api: mockApi(exec), job: null, log: [] });
+    render(<ConsoleTab />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }));
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
+    useWorkbenchStore.setState({
+      job: jobFixture({ status: "done", started: 1, finished: 1.2 }),
+      log: [...useWorkbenchStore.getState().log, "first run says hi"],
+    });
+    await vi.waitFor(() => expect(screen.getByText("first run says hi")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }));
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
+    useWorkbenchStore.setState({
+      job: jobFixture({ id: "job2", status: "done", started: 2, finished: 2.6 }),
+      log: [...useWorkbenchStore.getState().log, "second run says hi"],
+    });
+
+    await vi.waitFor(() => expect(screen.getByText("second run says hi")).toBeTruthy());
+    expect(screen.getByText("first run says hi")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Collapse Console run/ })).toHaveLength(2);
+    expect(screen.getByText("2 runs")).toBeTruthy();
+  });
+
+  it("runs only the selected lines when the editor has a selection", async () => {
+    const exec = vi.fn().mockResolvedValue(jobFixture());
+    useWorkbenchStore.setState({ api: mockApi(exec) });
+    render(<ConsoleTab />);
+
+    const editor = screen.getByRole("textbox", {
+      name: "Python code to run in the engine",
+    }) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "print('one')\nprint('two')" } });
+    editor.setSelectionRange(0, 12);
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }));
+
+    await vi.waitFor(() => expect(exec).toHaveBeenCalled());
+    expect(exec.mock.calls[0][0]).toBe("print('one')");
+    expect(screen.getByText(/selection · 1 line/)).toBeTruthy();
+  });
+
+  it("shows a thumbnail for an image the run wrote", async () => {
+    const exec = vi.fn().mockResolvedValue(jobFixture());
+    const files = vi.fn().mockResolvedValue([imageFixture("ndvi.png")]);
+    useWorkbenchStore.setState({ api: mockApi(exec, { files }), job: null, log: [] });
+
+    render(<ConsoleTab />);
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }));
+    await vi.waitFor(() => expect(exec).toHaveBeenCalled());
+    useWorkbenchStore.setState({
+      job: jobFixture({ status: "done", started: 1, finished: 1.1 }),
+      log: [...useWorkbenchStore.getState().log, "wrote outputs/ndvi.png"],
+    });
+
+    const thumb = await screen.findByRole("img", { name: "ndvi.png" });
+    expect(thumb.getAttribute("src")).toBe("http://engine/files/ndvi.png");
+    // Clicking opens the full picture, not a new tab.
+    fireEvent.click(thumb);
+    expect(screen.getByLabelText("Close preview")).toBeTruthy();
+  });
+
   it("disables Run while a job is running", () => {
     useWorkbenchStore.setState({
       job: jobFixture({ id: "running1", status: "running", started: Date.now() / 1000 }),
@@ -105,15 +197,50 @@ describe("ConsoleTab", () => {
     expect(screen.getByText(/done · 1\.5 s/)).toBeTruthy();
   });
 
-  it("exposes visibility controls: focus mode, font size and wrap", () => {
+  it("keeps the header to run controls, with text and script actions in menus", () => {
     render(<ConsoleTab />);
     expect(screen.getByRole("button", { name: /Focus/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Increase font size" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Decrease font size" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Wrap/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Persistent kernel/ })).toBeTruthy();
-    // Line-number gutter renders alongside the editor.
-    expect(screen.getByRole("textbox", { name: "Python code to run in the engine" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Scripts/ })).toBeTruthy();
+    // The loose "save as…" field and the font buttons only appear when asked for.
+    expect(screen.queryByLabelText("Script name to save")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Aa" }));
+    expect(screen.getByRole("menuitem", { name: "Increase font size" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Decrease font size" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Toggle soft wrap" })).toBeTruthy();
+  });
+
+  it("saves a script as a .py file in the workspace", async () => {
+    const saveScript = vi.fn().mockResolvedValue(undefined);
+    useWorkbenchStore.setState({ api: mockApi(vi.fn(), { saveScript }), job: null, log: [] });
+    render(<ConsoleTab />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Scripts/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Save as/ }));
+    const input = screen.getByLabelText("Script name to save");
+    fireEvent.change(input, { target: { value: "my_check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => expect(saveScript).toHaveBeenCalled());
+    expect(saveScript.mock.calls[0][0]).toBe("my_check.py");
+    expect(String(saveScript.mock.calls[0][1])).toContain("import src.config as cfg");
+  });
+
+  it("falls back to the browser when the engine has no scripts folder", async () => {
+    const saveScript = vi.fn().mockRejectedValue(new Error("/scripts/x.py → HTTP 404"));
+    useWorkbenchStore.setState({ api: mockApi(vi.fn(), { saveScript }), job: null, log: [] });
+    render(<ConsoleTab />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Scripts/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Save as/ }));
+    fireEvent.change(screen.getByLabelText("Script name to save"), { target: { value: "offline" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => expect(saveScript).toHaveBeenCalled());
+    await vi.waitFor(() => {
+      expect(useWorkbenchStore.getState().log.join("\n")).toContain("kept it in this browser instead");
+    });
   });
 
   it("clears the output pane", async () => {

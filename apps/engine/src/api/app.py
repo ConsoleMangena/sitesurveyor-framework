@@ -19,6 +19,7 @@ import faulthandler
 import hashlib
 import importlib
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -130,6 +131,17 @@ class TimeseriesPayload(BaseModel):
 
 class TokenPayload(BaseModel):
     token: str
+
+
+class ScriptPayload(BaseModel):
+    """A console snippet saved as a .py file in the workspace.
+
+    Not a run: saving a script never executes it. The size cap is the same
+    order as the console timeout's patience -- a script big enough to matter
+    is a file the analyst should write with an editor instead.
+    """
+
+    code: str = Field(max_length=2_000_000)
 
 
 class ExecPayload(BaseModel):
@@ -829,6 +841,66 @@ def create_app() -> FastAPI:
         if target.resolve().parent != Path(cfg.OUT).resolve() or not target.is_file():
             raise HTTPException(status_code=404, detail="unknown file")
         return FileResponse(target, filename=name)
+
+    # ---------------------------------------------------------- console scripts
+
+    def _scripts_dir() -> Path:
+        """Beside outputs, not inside it: a saved script is source, not an artifact."""
+        return Path(cfg.OUT).parent / "scripts"
+
+    def _script_path(name: str) -> Path:
+        """The one place a script name becomes a path.
+
+        Flat names only: no separators, no traversal, and it must end .py so a
+        stray request cannot write a .tif the layer tree would try to image.
+        """
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.py", name):
+            raise HTTPException(
+                status_code=400,
+                detail="script names are 1-64 letters, digits, dots, dashes or "
+                "underscores and must end in .py",
+            )
+        return _scripts_dir() / name
+
+    @app.get("/scripts")
+    def list_scripts() -> list[dict[str, Any]]:
+        _apply()
+        folder = _scripts_dir()
+        if not folder.is_dir():
+            return []
+        return [
+            {"name": path.name, "size_bytes": path.stat().st_size, "mtime": path.stat().st_mtime}
+            for path in sorted(folder.glob("*.py"), key=lambda item: item.name.lower())
+            if path.is_file()
+        ]
+
+    @app.get("/scripts/{name}")
+    def read_script(name: str) -> dict[str, Any]:
+        _apply()
+        path = _script_path(name)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail=f"unknown script: {name}")
+        return {"name": path.name, "code": path.read_text(encoding="utf-8", errors="replace", newline="")}
+
+    @app.put("/scripts/{name}")
+    def write_script(name: str, payload: ScriptPayload) -> dict[str, Any]:
+        _apply()
+        path = _script_path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Write-then-rename: a half-written script must never replace a good one.
+        staging = path.with_name(path.name + ".tmp")
+        staging.write_text(payload.code, encoding="utf-8", newline="")
+        staging.replace(path)
+        return {"name": path.name, "size_bytes": path.stat().st_size}
+
+    @app.delete("/scripts/{name}")
+    def delete_script(name: str) -> dict[str, Any]:
+        _apply()
+        path = _script_path(name)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail=f"unknown script: {name}")
+        path.unlink()
+        return {"status": "deleted", "name": path.name}
 
     return app
 
