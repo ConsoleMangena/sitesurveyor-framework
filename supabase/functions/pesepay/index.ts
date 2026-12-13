@@ -1,4 +1,4 @@
-import { adminClient, corsHeaders, getCaller, json } from "../_shared/supabase.ts";
+import { adminClient, corsHeaders, getCaller, hasServiceKey, json } from "../_shared/supabase.ts";
 import { invoicePaymentProblem } from "../_shared/pesepayMatch.ts";
 
 const PESEPAY_PRODUCTION_URL = "https://api.pesepay.com/api/payments-engine/v1";
@@ -1023,11 +1023,7 @@ Deno.serve(async (req) => {
     if (body.action === "reconcile") {
       // Cron (service role) or a platform admin reviewing the books. Never a
       // workspace member: this sweeps every workspace's pending payments.
-      const serviceKey =
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY");
-      const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-      const isService = Boolean(serviceKey) && token === serviceKey;
-      if (!isService) {
+      if (!hasServiceKey(req)) {
         if (!caller) return json({ error: "service role or platform admin required" }, 401);
         const { data } = await admin
           .from("profiles")

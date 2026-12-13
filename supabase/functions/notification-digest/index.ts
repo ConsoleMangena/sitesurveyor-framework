@@ -3,8 +3,10 @@
  * -----------------------------------
  * Sends each user a daily email digest of their unread workspace notifications.
  *
- * Authorization: the caller must present the service-role key (this is how the
- * pg_cron schedule invokes it), or be a signed-in platform admin (manual runs).
+ * Authorization: the caller must present the project's service key (this is how
+ * the pg_cron schedule invokes it; either the legacy service_role JWT or the
+ * new sb_secret key, whichever the project is configured with), or be a
+ * signed-in platform admin (manual runs).
  *
  * Behaviour:
  *   1. Loads unread notifications with their workspace name, the workspace's
@@ -24,7 +26,7 @@
  * Scheduled daily at 07:00 UTC by migration 20261212000000 (pg_cron).
  */
 
-import { corsHeaders, json, adminClient, getCaller } from "../_shared/supabase.ts";
+import { corsHeaders, json, adminClient, getCaller, hasServiceKey } from "../_shared/supabase.ts";
 import { mailerConfigured, sendEmail } from "../_shared/mailer.ts";
 import {
   buildDigestEmail,
@@ -35,11 +37,9 @@ import {
 } from "../_shared/notificationDigest.ts";
 
 function isServiceRole(req: Request): boolean {
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const token = authHeader.replace(/^Bearer\s+/i, "");
-  const serviceKey =
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY");
-  return Boolean(serviceKey) && token === serviceKey;
+  // One implementation of the check for every function: it compares the
+  // presented credential with the configured secret in either key format.
+  return hasServiceKey(req);
 }
 
 async function isPlatformAdmin(admin: ReturnType<typeof adminClient>, userId: string): Promise<boolean> {
