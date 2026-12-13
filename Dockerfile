@@ -27,13 +27,26 @@ ARG VITE_SOLANA_CLUSTER=devnet
 ARG VITE_SOLANA_RPC_URL=https://api.devnet.solana.com
 ARG VITE_SOLANA_USDC_MINT=4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU
 ARG VITE_SOLANA_TREASURY_ADDRESS=
+# The Sandbox reaches a hosted engine by URL, the basemap may need a CARTO
+# key, and the desktop shell needs the public origin for its auth bridge.
+# Each is optional but has to be declared: a hosting platform passes a
+# service's variables to a build only for the names the Dockerfile asks
+# for, so a missing ARG silently ships a bundle without it.
+ARG VITE_ENGINE_URL=
+ARG VITE_CARTO_API_KEY=
+ARG VITE_PUBLIC_APP_URL=
+ARG VITE_ENABLE_PLATFORM_ADMIN_SIGNUP=
 
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
     VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY \
     VITE_SOLANA_CLUSTER=$VITE_SOLANA_CLUSTER \
     VITE_SOLANA_RPC_URL=$VITE_SOLANA_RPC_URL \
     VITE_SOLANA_USDC_MINT=$VITE_SOLANA_USDC_MINT \
-    VITE_SOLANA_TREASURY_ADDRESS=$VITE_SOLANA_TREASURY_ADDRESS
+    VITE_SOLANA_TREASURY_ADDRESS=$VITE_SOLANA_TREASURY_ADDRESS \
+    VITE_ENGINE_URL=$VITE_ENGINE_URL \
+    VITE_CARTO_API_KEY=$VITE_CARTO_API_KEY \
+    VITE_PUBLIC_APP_URL=$VITE_PUBLIC_APP_URL \
+    VITE_ENABLE_PLATFORM_ADMIN_SIGNUP=$VITE_ENABLE_PLATFORM_ADMIN_SIGNUP
 
 # Fail the build early when the Supabase configuration is missing. Vite would
 # otherwise emit a bundle that throws at runtime on the first Supabase call.
