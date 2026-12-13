@@ -41,8 +41,7 @@ whatever port the domain target happens to be, and the health check fails.
 
 ```text
 INSTALL_WORKBENCH_API=true  PORT=8080
-ENGINE_API_TOKEN=<secret>                 # operator credential: CLI, worker, curl
-SUPABASE_JWT_SECRET=<project JWT secret>  # lets a signed-in user's token through
+ENGINE_API_TOKEN=<secret>      # operator credential: CLI, worker, curl
 ENGINE_API_ALLOW_EXEC=false
 ENGINE_CORS_ORIGINS=https://sitesurveyor.tech,https://www.sitesurveyor.tech,http://localhost:5174
 SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
@@ -65,15 +64,25 @@ Both credentials are in play, and they are not interchangeable:
 - **`ENGINE_API_TOKEN`** is the operator's. The CLI, the worker and `curl` use
   it. It says only "you were told the password", so it never goes into a
   browser bundle and never reaches `localStorage`.
-- **`SUPABASE_JWT_SECRET`** is what makes the web app work without anybody
-  pasting anything. It is the project's JWT secret (Supabase → Project
-  Settings → API → JWT Settings), and with it the engine verifies the access
-  token every signed-in session already carries — HS256, `aud: authenticated`,
-  expiry enforced, `iss` pinned to `SUPABASE_URL` when that is set. The browser
-  sends it per request, so an hour-long token never has to be renewed by hand.
+- **`SUPABASE_URL`** is what makes the web app work without anybody pasting
+  anything. A current Supabase project signs user sessions with an asymmetric
+  key and publishes the public halves at
+  `{SUPABASE_URL}/auth/v1/.well-known/jwks.json`; the engine fetches those keys
+  (cached ten minutes, refetched when a new `kid` appears) and verifies the
+  access token every signed-in session already carries. `aud` must be
+  `authenticated`, expiry is enforced, and `iss` is pinned to `SUPABASE_URL`.
 
-Set `SUPABASE_JWT_SECRET` and the Sandbox is simply open to anyone signed into
-the site. Rotate it in Supabase and every user token is invalidated with it.
+`SUPABASE_JWT_SECRET` is only for a project still on HS256 — the legacy scheme
+that signs the anon key and the user tokens with one secret. Do not set it on
+an ES256 project: it will not validate anything, and an engine that appears
+configured while refusing every real session is worse than one that is
+obviously not configured. Check which you are with:
+
+```bash
+curl -s https://<ref>.supabase.co/auth/v1/.well-known/jwks.json
+# {"keys":[{"alg":"ES256",...}]}  -> asymmetric; SUPABASE_URL is all you need
+# 404 or empty                   -> HS256; set SUPABASE_JWT_SECRET
+```
 
 ## Deploying
 

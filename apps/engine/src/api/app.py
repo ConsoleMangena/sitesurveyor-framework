@@ -66,7 +66,7 @@ def _hosted_engine() -> bool:
     secret that lets a signed-in user's token be verified. Either one means the
     open-by-default desktop posture no longer applies.
     """
-    return bool(os.getenv("ENGINE_API_TOKEN", "").strip()) or engine_auth.configured()
+    return bool(os.getenv("ENGINE_API_TOKEN", "").strip()) or engine_auth.secret_configured()
 
 
 def _credential(request: Request) -> str:
@@ -97,7 +97,10 @@ def _require_engine_token(request: Request) -> None:
     if request.url.path.rstrip("/") in ("/health", ""):
         return
     operator = os.getenv("ENGINE_API_TOKEN", "").strip()
-    if not operator and not engine_auth.configured():
+    # Whether a credential is *required* is deliberately independent of whether
+    # one could be checked: a local sidecar that happens to know SUPABASE_URL
+    # must not start demanding tokens.
+    if not operator and not engine_auth.secret_configured():
         return
 
     provided = _credential(request)

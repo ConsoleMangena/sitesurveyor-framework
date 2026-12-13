@@ -53,11 +53,16 @@ credentials open it, and they are not interchangeable:
 | Web app (a signed-in user) | their Supabase access token | the session, read per request by `src/lib/auth/engine-token.ts` |
 | CLI, worker, `curl` | `ENGINE_API_TOKEN` | the Railway variable |
 
-`SUPABASE_JWT_SECRET` is what makes the first row work: the engine verifies the
-token itself (`apps/engine/src/api/auth.py`, HS256, `aud: authenticated`, `iss`
-pinned to `SUPABASE_URL`). Nobody is asked to paste anything, and no secret
-travels in the bundle. `/health` stays open so a health check can tell liveness
-from permission.
+`SUPABASE_URL` is what makes the first row work: the engine verifies the token
+itself against the project's published keys (`apps/engine/src/api/auth.py`, ES256
+via `/auth/v1/.well-known/jwks.json`, `aud: authenticated`, `iss` pinned to
+`SUPABASE_URL`). Nobody is asked to paste anything, and no secret travels in the
+bundle. `/health` stays open so a health check can tell liveness from permission.
+
+A project still on the legacy HS256 scheme sets `SUPABASE_JWT_SECRET` instead;
+`curl -s <project>/auth/v1/.well-known/jwks.json` tells you which you have. Do
+not set both — a secret on an ES256 project validates nothing and hides the
+misconfiguration behind a configured-looking engine.
 
 Full runbook: [`apps/engine/docs/RAILWAY_DEPLOYMENT.md`](apps/engine/docs/RAILWAY_DEPLOYMENT.md).
 In short:

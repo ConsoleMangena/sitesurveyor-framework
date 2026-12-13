@@ -158,7 +158,7 @@ function Offline({ refused = false }: { refused?: boolean }) {
         </h2>
         <p className="text-sm text-muted-foreground">
           {refused
-            ? "The engine answered, but it would not take this session. Signing in again usually settles it; if you run the deployment, the engine is missing its Supabase JWT secret."
+            ? "The engine answered, but it would not take this session. Signing in again usually settles it."
             : "The Sandbox runs on our Earth Observation engine, and this browser cannot reach it at the moment. There is nothing to set up on your side — it is usually brief."}
         </p>
         <button

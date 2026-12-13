@@ -13,4 +13,5 @@ pmtiles>=3.8
 owslib>=0.28
 python-dotenv>=1.0
 requests>=2.28
+PyJWT[crypto]>=2.9
 mcp>=2.3.0
