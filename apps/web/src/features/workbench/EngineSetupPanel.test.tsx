@@ -17,6 +17,14 @@ vi.mock("@/lib/desktop/tauri", () => ({
   invokeShell: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args),
 }));
 
+// The panel offers the backend choice, so it reads the Sandbox store. Mocking it
+// keeps this test about the choice, not about connecting.
+const setEngineMode = vi.fn(async () => {});
+vi.mock("./workbench-store", () => ({
+  useWorkbenchStore: (select: (state: unknown) => unknown) =>
+    select({ engineMode: "cloud", setEngineMode }),
+}));
+
 const READY: PythonReport = {
   program: "C:\\Python312\\python.exe",
   args: [],
@@ -107,5 +115,26 @@ describe("engine setup panel", () => {
       </EngineSetupPanel>,
     );
     expect(await screen.findByText("hosted form goes here")).toBeInTheDocument();
+  });
+});
+
+describe("backend choice", () => {
+  it("offers the cloud workspace and this machine, and says what each costs", () => {
+    render(<EngineSetupPanel />);
+
+    expect(screen.getByText("Where the Sandbox works")).toBeTruthy();
+    expect(screen.getByText("Cloud workspace")).toBeTruthy();
+    expect(screen.getByText("This machine")).toBeTruthy();
+    // The trade is the point: one uploads and survives, one does not.
+    expect(screen.getByText(/outlives this laptop/)).toBeTruthy();
+    expect(screen.getByText(/Nothing is uploaded/)).toBeTruthy();
+  });
+
+  it("switches backend on a click", () => {
+    render(<EngineSetupPanel />);
+
+    fireEvent.click(screen.getByText("This machine"));
+
+    expect(setEngineMode).toHaveBeenCalledWith("local");
   });
 });

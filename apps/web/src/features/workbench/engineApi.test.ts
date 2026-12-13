@@ -277,3 +277,47 @@ describe("which workspace a request is about", () => {
     expect(sentHeaders().get("X-Workspace-Id")).toBeNull();
   });
 });
+
+describe("which backend the Sandbox talks to", () => {
+  const CLOUD = "https://engine.test";
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  it("prefers the deployment when the mode asks for the cloud", async () => {
+    vi.stubEnv("VITE_ENGINE_URL", "");
+    localStorage.setItem("wb:engine-url", CLOUD);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+
+    await expect(connectEngine(() => {}, { mode: "cloud" })).resolves.toEqual({ baseUrl: CLOUD });
+  });
+
+  it("never leaves this machine when the local mode is chosen", async () => {
+    // A cloud engine is configured, and the choice says not to use it.
+    vi.stubEnv("VITE_ENGINE_URL", "");
+    localStorage.setItem("wb:engine-url", CLOUD);
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
+
+    await expect(connectEngine(() => {}, { mode: "local" })).resolves.toEqual({
+      baseUrl: "http://127.0.0.1:8642",
+    });
+  });
+
+  it("falls back to the sidecar when there is no network", async () => {
+    vi.stubEnv("VITE_ENGINE_URL", "");
+    localStorage.setItem("wb:engine-url", CLOUD);
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
+    const onLine = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+    try {
+      await expect(connectEngine(() => {}, { mode: "auto" })).resolves.toEqual({
+        baseUrl: "http://127.0.0.1:8642",
+      });
+    } finally {
+      if (onLine) Object.defineProperty(Navigator.prototype, "onLine", onLine);
+    }
+  });
+});

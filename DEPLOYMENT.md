@@ -116,6 +116,26 @@ membership in `workspace_members` before believing it. Folders, `/ws`, jobs and
 the archive all follow that answer: one account cannot list another's rasters,
 and a fetch writes into the workspace the browser was showing.
 
+## Desktop — two backends, and it says which
+
+The desktop shell ships the same Sandbox as the web app, and it can point at
+either engine:
+
+| Mode | Engine | What it means |
+| --- | --- | --- |
+| `cloud` | `DEPLOYED_ENGINE_URL` (`apps/web/src/features/workbench/engineApi.ts`) | the workspace's folders, its Storage archive, the tokens it saved, surveys that outlive the laptop |
+| `local` | the sidecar the shell spawns, or an engine on `127.0.0.1` | the Python installed here; nothing is uploaded and nothing survives losing the disk |
+
+`auto` is the default: the cloud engine when there is a network and a deployment
+to reach, the sidecar when there is not. The choice is remembered
+(`localStorage` → `wb:engine-mode`) and offered in the Sandbox's setup screen;
+the status bar names the one that answered.
+
+A web build learns its engine URL from `VITE_ENGINE_URL` at build time. A
+desktop install is built on the analyst's machine with no deployment variables,
+which is why the deployed URL is a constant in the client rather than an env
+var — without it a signed-in desktop has no way to reach its own workspace.
+
 ## Hostnames and DNS
 
 [`DNS.md`](DNS.md) records the records that matter and why the apex was not moved

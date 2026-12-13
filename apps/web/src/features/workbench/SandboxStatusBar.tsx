@@ -43,6 +43,8 @@ interface SandboxStatusBarProps {
   job: JobInfo | null;
   python: string | null;
   connected: boolean;
+  /** `cloud` when the workspace's deployed engine answered, `local` otherwise. */
+  backend?: "cloud" | "local" | null;
 }
 
 /** One readout cell: a hairline separates the answers without boxing them in. */
@@ -65,6 +67,7 @@ export default function SandboxStatusBar({
   job,
   python,
   connected,
+  backend = null,
 }: SandboxStatusBarProps) {
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | null>(null);
@@ -145,9 +148,17 @@ export default function SandboxStatusBar({
         {visibleLayers}/{totalLayers} layers
       </Cell>
 
-      <Cell title="Local Python engine">
+      <Cell
+        title={
+          backend === "cloud"
+            ? "The deployed engine: workspace folders, the Storage archive, surveys that outlive this machine"
+            : "The Python on this machine: nothing leaves the disk"
+        }
+      >
         <span className={cn("me-1 inline-block size-1.5 rounded-full align-middle", connected ? "bg-emerald-500" : "bg-red-500")} />
-        {connected ? `engine${python ? ` · ${python}` : ""}` : "engine offline"}
+        {connected
+          ? `engine${backend ? ` · ${backend}` : ""}${python ? ` · ${python}` : ""}`
+          : "engine offline"}
         {job ? ` · ${job.kind} ${job.status}` : ""}
       </Cell>
     </footer>

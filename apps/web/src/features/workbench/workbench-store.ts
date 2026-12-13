@@ -12,7 +12,15 @@
 
 import { create } from "zustand";
 import { engineAccessToken } from "@/lib/auth/engine-token.ts";
-import { EngineApi, connectEngine, HOSTED_ENGINE_TOKEN_KEY, HOSTED_ENGINE_URL_KEY } from "./engineApi";
+import {
+  EngineApi,
+  HOSTED_ENGINE_TOKEN_KEY,
+  HOSTED_ENGINE_URL_KEY,
+  connectEngine,
+  storeEngineMode,
+  storedEngineMode,
+  type EngineMode,
+} from "./engineApi";
 import { readMirroredSecret } from "@/lib/secrets/mirror";
 import { targetProblem } from "./aoiTarget";
 import { clampHalfDeg } from "./vectors";
@@ -88,6 +96,13 @@ interface WorkbenchState {
   aoiDefined: boolean;
   vectors: UploadedVector[];
 
+  /**
+   * Where the backend lives. Read from storage at start, so a desktop that was
+   * pointed at its cloud workspace stays pointed at it across restarts.
+   */
+  engineMode: EngineMode;
+  setEngineMode: (mode: EngineMode) => Promise<void>;
+
   connect: () => Promise<void>;
   connectHosted: (url: string, token: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -147,6 +162,7 @@ async function pushStoredSecrets(api: EngineApi): Promise<void> {
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   connection: "connecting",
+  engineMode: storedEngineMode(),
   api: null,
   health: null,
   hasApiKey: false,
@@ -331,9 +347,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     get().appendLog("New sandbox — blank canvas at the default AOI (Gweru). Set a place to begin.");
   },
 
+  setEngineMode: async (mode) => {
+    storeEngineMode(mode);
+    set({ engineMode: mode, connection: "connecting", api: null });
+    await get().connect();
+  },
+
   connect: async () => {
     const appendLog = get().appendLog;
-    const connection = await connectEngine((line) => appendLog(line));
+    const connection = await connectEngine((line) => appendLog(line), {
+      mode: get().engineMode,
+    });
     if (!connection) {
       set({ connection: "offline", api: null });
       return;

@@ -33,7 +33,7 @@ function apiWith(
 ): EngineApi {
   return {
     files: vi.fn(async (directory: string) =>
-      directory === "raw" ? fetched : await files(),
+      directory === "raw" ? fetched : await (files as () => Promise<FileArtifact[]>)(),
     ),
     layers,
     fileUrl: (name: string, directory = "out") =>

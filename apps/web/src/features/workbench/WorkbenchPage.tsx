@@ -185,12 +185,17 @@ function Offline({ refused = false }: { refused?: boolean }) {
 export default function WorkbenchPage() {
   const navigate = useNavigate();
   const connection = useWorkbenchStore((s) => s.connection);
+  const api = useWorkbenchStore((s) => s.api);
   const connect = useWorkbenchStore((s) => s.connect);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const health = useWorkbenchStore((s) => s.health);
   const job = useWorkbenchStore((s) => s.job);
   const applyTarget = useWorkbenchStore((s) => s.applyTarget);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
+  // Which engine answered: the deployment or this machine. The status bar says
+  // so, because the two behave differently with the same folders on screen.
+  const engineBackend: "cloud" | "local" | null = api ? (api.isRemote ? "cloud" : "local") : null;
+
   const exportSession = useWorkbenchStore((s) => s.exportSession);
   const importSession = useWorkbenchStore((s) => s.importSession);
   const resetSandbox = useWorkbenchStore((s) => s.resetSandbox);
@@ -968,6 +973,7 @@ export default function WorkbenchPage() {
         job={job}
         python={health?.python ?? null}
         connected={connection === "ready"}
+        backend={engineBackend}
       />
     </div>
   );

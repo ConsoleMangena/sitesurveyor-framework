@@ -88,6 +88,48 @@ export const HOSTED_ENGINE_URL_KEY = "wb:engine-url";
 export const HOSTED_ENGINE_TOKEN_KEY = "wb:engine-token";
 
 /**
+ * Which backend the Sandbox works against.
+ *
+ * `cloud` is the deployed engine: the workspace's folders, its archive in
+ * Storage, the tokens the workspace saved, and a survey that keeps running when
+ * the laptop closes. `local` is the Python on this machine: no account needed,
+ * nothing leaves the disk. `auto` prefers the cloud one when there is a
+ * deployment to talk to and a network to reach it, and otherwise falls back to
+ * the sidecar — which is what a desktop should do by itself.
+ */
+export type EngineMode = "auto" | "cloud" | "local";
+
+export const ENGINE_MODE_KEY = "wb:engine-mode";
+
+/**
+ * The engine this build talks to when nothing else is configured.
+ *
+ * The web bundle gets `VITE_ENGINE_URL` at build time. A desktop install is
+ * built on the analyst's machine with no deployment variables to read, so it
+ * carries the deployed engine here instead — otherwise a signed-in desktop has
+ * no way to reach its own workspace at all.
+ */
+export const DEPLOYED_ENGINE_URL = "https://engine-api-production-2f700d43.up.railway.app";
+
+export function storedEngineMode(): EngineMode {
+  try {
+    const value = localStorage.getItem(ENGINE_MODE_KEY);
+    if (value === "cloud" || value === "local" || value === "auto") return value;
+  } catch {
+    // Storage unavailable: the default is the right answer anyway.
+  }
+  return "auto";
+}
+
+export function storeEngineMode(mode: EngineMode): void {
+  try {
+    localStorage.setItem(ENGINE_MODE_KEY, mode);
+  } catch {
+    // Nothing to persist to; the in-memory choice still applies this session.
+  }
+}
+
+/**
  * Where a request's credential comes from when the caller did not supply one.
  *
  * The web app passes the signed-in user's Supabase access token, so the engine
@@ -106,7 +148,8 @@ export type EngineTokenSource = () => Promise<string | null>;
  */
 export function defaultHostedEngineUrl(): string | null {
   const raw = (import.meta.env.VITE_ENGINE_URL as string | undefined)?.trim();
-  return raw ? raw.replace(/\/$/, "") : null;
+  if (raw) return raw.replace(/\/$/, "");
+  return isTauri() ? DEPLOYED_ENGINE_URL : null;
 }
 
 function hostedFromStorage(): EngineConnection | null {
@@ -188,17 +231,51 @@ async function loopbackEngine(onLog: (line: string) => void): Promise<EngineConn
 }
 
 /**
- * Resolve the engine: shell-spawned sidecar first, then a stored or
- * deployment-default hosted URL, then an engine running on this machine.
+ * Resolve the engine.
+ *
+ * The order depends on `mode`, because the two backends are not the same
+ * product. A signed-in desktop wants the cloud one: its workspace's folders,
+ * its archive in Storage, the tokens that workspace saved. A desktop that is
+ * offline, or an analyst who chose this machine, wants the sidecar. So a
+ * desktop prefers the cloud engine and degrades to the sidecar, while a browser
+ * has nothing to degrade to and asks the deployment.
  */
-export async function connectEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
+export async function connectEngine(
+  onLog: (line: string) => void,
+  options: { mode?: EngineMode } = {},
+): Promise<EngineConnection | null> {
+  const mode = options.mode ?? storedEngineMode();
+  const online = typeof navigator === "undefined" || navigator.onLine !== false;
+
+  if (mode !== "local" && online) {
+    const hosted = hostedFromStorage();
+    if (hosted) {
+      onLog(`engine: ${hosted.baseUrl} — online workspace`);
+      return hosted;
+    }
+  }
+
   if (isTauri()) {
     const connection = await connectShellEngine(onLog);
-    if (connection) return connection;
+    if (connection) {
+      onLog("engine: this machine — local sidecar");
+      return connection;
+    }
   }
-  const hosted = hostedFromStorage();
-  if (hosted) return hosted;
-  return loopbackEngine(onLog);
+
+  const local = await loopbackEngine(onLog);
+  if (local) return local;
+
+  // Offline, or the sidecar did not start: the deployment is still the only
+  // engine a browser has, and often the one that recovers first on a desktop.
+  if (mode !== "local") {
+    const hosted = hostedFromStorage();
+    if (hosted) {
+      onLog(`engine: ${hosted.baseUrl} — online workspace`);
+      return hosted;
+    }
+  }
+  return null;
 }
 
 async function connectShellEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
@@ -313,6 +390,21 @@ export class EngineApi {
     this.baseUrl = (options.baseUrl ?? `http://127.0.0.1:${port ?? 0}`).replace(/\/$/, "");
     this.token = options.token || undefined;
     this.tokenSource = options.tokenSource;
+  }
+
+  /**
+   * Whether this connection leaves this machine.
+   *
+   * The two backends look identical on screen and behave nothing alike — one
+   * archives into the workspace, one writes to the disk in front of you — so
+   * the status bar names which one answered.
+   */
+  get isRemote(): boolean {
+    try {
+      return !isLoopbackHost(new URL(this.baseUrl).hostname);
+    } catch {
+      return true;
+    }
   }
 
   private async credential(): Promise<string | undefined> {

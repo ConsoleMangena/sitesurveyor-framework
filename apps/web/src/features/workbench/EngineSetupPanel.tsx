@@ -13,6 +13,8 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { Cloud, Laptop } from "lucide-react";
+import { useWorkbenchStore } from "./workbench-store";
 import { AlertTriangle, Check, Download, Loader2, RefreshCw, TerminalSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -89,6 +91,71 @@ function Row({
         <pre className="mt-1 overflow-x-auto rounded bg-muted/60 px-1.5 py-1 font-mono text-[10px]">{installCommand(report)}</pre>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * Which backend this desktop works against.
+ *
+ * These are two different products, not two ways of doing the same thing: the
+ * cloud one keeps the workspace's folders, its Storage archive and the tokens
+ * it saved, and a survey keeps running when the lid closes; this machine runs
+ * the Python that is already installed and never sends anything anywhere. The
+ * choice is worth a click rather than a guess, so it is a click.
+ */
+function BackendChoice() {
+  const mode = useWorkbenchStore((s) => s.engineMode);
+  const setEngineMode = useWorkbenchStore((s) => s.setEngineMode);
+  const options = [
+    {
+      value: "cloud" as const,
+      icon: Cloud,
+      title: "Cloud workspace",
+      detail: "The deployed engine: workspace folders, the Storage archive, a survey that outlives this laptop.",
+    },
+    {
+      value: "local" as const,
+      icon: Laptop,
+      title: "This machine",
+      detail: "The Python installed here. Nothing is uploaded, and nothing survives losing the disk.",
+    },
+  ];
+
+  return (
+    <div className="rounded border border-border bg-background p-2">
+      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        Where the Sandbox works
+      </p>
+      <div className="grid gap-1.5 sm:grid-cols-2">
+        {options.map((option) => {
+          const Icon = option.icon;
+          const active = mode === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => void setEngineMode(option.value)}
+              className={cn(
+                "rounded border p-2 text-start transition-colors",
+                active
+                  ? "border-primary bg-primary/5"
+                  : "border-border hover:bg-accent/50",
+              )}
+            >
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold">
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {option.title}
+                {active ? <Check className="h-3 w-3 text-primary" aria-hidden="true" /> : null}
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+                {option.detail}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -171,6 +238,7 @@ export default function EngineSetupPanel({ onReady, children }: EngineSetupProps
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-6">
       <div className="w-full max-w-2xl space-y-3">
+        <BackendChoice />
         <div className="flex items-center gap-2">
           <TerminalSquare className="h-5 w-5 text-primary" aria-hidden="true" />
           <h2 className="text-base font-semibold">Choose the Python that runs the engine</h2>
