@@ -285,7 +285,12 @@ Deno.test("notifications follow every recorded activity", async (t) => {
       await actAs(db, null);
       await db.query("insert into public.organizations (workspace_id, name) values ($1, 'Other client')", [id(2)]);
       const outside = (await inbox(db)).filter((row) => row.user_id === OUTSIDER);
-      assertEquals(outside.map((row) => row.metadata.type), ["member_joined", "client_added"]);
+      // The two events can share a timestamp, and the helper's tiebreak is the title,
+      // so compare as a set: what matters is which events, not the order they read in.
+      assertEquals(
+        outside.map((row) => row.metadata.type).sort(),
+        ["member_joined", "client_added"].sort(),
+      );
       assertEquals(outside.every((row) => row.workspace_id === id(2)), true);
     });
 

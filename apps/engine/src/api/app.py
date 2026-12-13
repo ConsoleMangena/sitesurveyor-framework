@@ -1311,7 +1311,12 @@ def create_app() -> FastAPI:
         path = _script_path(name)
         if not path.is_file():
             raise HTTPException(status_code=404, detail=f"unknown script: {name}")
-        return {"name": path.name, "code": path.read_text(encoding="utf-8", errors="replace", newline="")}
+        # `newline=""` keeps the file exactly as it is on disk (CRLF included),
+        # and only pathlib's 3.13 spelling takes it as a keyword -- the CI
+        # interpreter is older, so open the file instead of assuming.
+        with path.open("r", encoding="utf-8", errors="replace", newline="") as handle:
+            code = handle.read()
+        return {"name": path.name, "code": code}
 
     @app.put("/scripts/{name}")
     def write_script(name: str, payload: ScriptPayload) -> dict[str, Any]:

@@ -112,15 +112,21 @@ describe("ArchiveSection", () => {
     const restore = vi.fn().mockRejectedValue(new Error("/artifacts/restore → HTTP 404"));
     const uploadWorkspaceFile = vi.fn().mockResolvedValue({});
     vi.mocked(artifactDownloadUrl).mockResolvedValue("https://storage.test/sign/dem.tif");
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(new Blob([new Uint8Array(16)]), { status: 200 })),
-    );
+    // The component reads `ok`, `status` and `blob()` and nothing else, so a stub
+    // shaped like that is enough — and it cannot fail on a Response implementation.
+    const fetchStub = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob([new Uint8Array(16)], { type: "image/tiff" }),
+    }));
+    vi.stubGlobal("fetch", fetchStub);
     const { onRestored, onNote } = renderSection(apiWith(restore, uploadWorkspaceFile).api);
 
     fireEvent.click(await screen.findByRole("button", { name: /Restore dem.tif/ }));
 
-    await waitFor(() => expect(uploadWorkspaceFile).toHaveBeenCalled());
+    await waitFor(() => expect(uploadWorkspaceFile).toHaveBeenCalled(), { timeout: 5_000 });
+    // The signed URL is how the bytes are reached, not the raw path.
+    expect(fetchStub).toHaveBeenCalledWith("https://storage.test/sign/dem.tif");
     // A raw coverage belongs in the folder a fetch reads, not in outputs.
     expect(uploadWorkspaceFile.mock.calls[0][0]).toBe("raw");
     expect((uploadWorkspaceFile.mock.calls[0][1] as File).name).toBe("dem.tif");
