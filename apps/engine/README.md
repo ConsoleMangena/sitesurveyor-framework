@@ -27,7 +27,9 @@ anchoring: this analyses imagery, it does not store or prove files.
    fetch/survey/dossier/time-series jobs with a live SSE log, (the sandbox UI itself is
    category-free -- guided categories belong to the EO flow),
    candidate tables and artifact exports. It can also be deployed hosted: set
-   `ENGINE_API_TOKEN` and the browser workbench's connect screen pairs with it by URL + token.
+   `ENGINE_API_TOKEN` for the CLI and worker, and `SUPABASE_JWT_SECRET` so the
+   browser workbench authenticates each signed-in user with their own session
+   token instead of asking anyone to paste a shared secret.
    UI-only extras stay out of the worker image
    ([`requirements-workbench.txt`](requirements-workbench.txt)).
 

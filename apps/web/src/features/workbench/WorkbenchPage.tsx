@@ -129,12 +129,17 @@ function HostedEngineForm() {
 }
 
 /**
- * The engine is not reachable. On the desktop shell that is a setup question
- * ("which Python?"), so the shell's interpreter report takes the screen; in a
- * browser there is no Python to find, so the page asks for the engine's URL.
+ * The engine is not reachable, and what that means depends on the host.
+ *
+ * On the desktop shell it is a setup question ("which Python?"), so the shell's
+ * interpreter report takes the screen and the operator can point it at their own
+ * engine by hand. In a browser there is nothing to set up and no secret to type:
+ * the deployment already names the engine and the session already carries the
+ * credential, so all a visitor can do is wait for it or ask again.
  */
-function Offline() {
+function Offline({ refused = false }: { refused?: boolean }) {
   const connect = useWorkbenchStore((s) => s.connect);
+  const [retrying, setRetrying] = useState(false);
 
   if (isTauri()) {
     return (
@@ -146,24 +151,32 @@ function Offline() {
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center">
-      <Satellite className="h-10 w-10 text-muted-foreground" />
-      <div className="max-w-md space-y-2">
-        <h2 className="text-lg font-semibold">Connect the Sandbox to an engine</h2>
+      <Satellite className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+      <div className="flex max-w-md flex-col items-center gap-3">
+        <h2 className="text-lg font-semibold">
+          {refused ? "This session was not accepted" : "The engine is not answering"}
+        </h2>
         <p className="text-sm text-muted-foreground">
-          The Sandbox is a window onto the Earth Observation engine — the Python service in{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">apps/engine</code>. In the
-          browser it reaches one over HTTPS, so point this page at your workspace&apos;s instance.
+          {refused
+            ? "The engine answered, but it would not take this session. Signing in again usually settles it; if you run the deployment, the engine is missing its Supabase JWT secret."
+            : "The Sandbox runs on our Earth Observation engine, and this browser cannot reach it at the moment. There is nothing to set up on your side — it is usually brief."}
         </p>
-        <p className="text-sm text-muted-foreground">
-          The URL is the deployed engine (started with{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">ENGINE_API_TOKEN</code> set),
-          and the token is that same value:
-        </p>
-        <HostedEngineForm />
-        <p className="text-xs text-muted-foreground">
-          The full Python console runs only against a local engine; a hosted instance serves layers,
-          surveys and the time-series tool. The connection is remembered in this browser.
-        </p>
+        <button
+          type="button"
+          disabled={retrying}
+          onClick={() => {
+            setRetrying(true);
+            void connect().finally(() => setRetrying(false));
+          }}
+          className="flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+        >
+          {retrying ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+          )}
+          Try again
+        </button>
       </div>
     </div>
   );
@@ -478,163 +491,320 @@ export default function WorkbenchPage() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {fileManagerOpen ? <FileManager /> : null}
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-        <h1 className="text-sm font-semibold">Sandbox</h1>
-        <span className="truncate text-xs text-muted-foreground">
-          {health
-            ? `${health.aoi.slug} · UTM ${health.aoi.utm_zone} · ${health.aoi.cell_m.toFixed(0)} m · Python ${health.python}`
-            : connection === "connecting"
-              ? "connecting to engine…"
-              : "engine offline"}
-        </span>
-
-        <div className="ms-auto flex shrink-0 items-center gap-1.5">
-          {/* Canvas tools: each one changes what a click on the map does, so
-              they sit together and only one may be armed at a time. */}
-          <div role="group" aria-label="Canvas tools" className="flex items-center gap-1">
-            <ToolButton
-              icon={Crosshair}
-              label="Identify"
-              title="Click the map to read the layers' values at that pixel"
-              active={identifyMode}
-              onClick={() => {
-                const next = !identifyMode;
-                setIdentifyMode(next);
-                if (next) {
-                  setDrawMode(false);
-                  setMeasureMode(null);
-                }
-              }}
-            />
-            <ToolButton
-              icon={PenTool}
-              label="Draw AOI"
-              title="Draw a polygon AOI on the map"
-              active={drawMode}
-              onClick={() => {
-                setDrawMode((value) => !value);
-                setMeasureMode(null);
-              }}
-            />
-            <ToolButton
-              icon={Ruler}
-              label="Line"
-              title="Measure distance: click points along a line"
-              active={measureMode === "distance"}
-              onClick={() => armMeasure("distance")}
-            />
-            <ToolButton
-              icon={SquareDashed}
-              label="Area"
-              title="Measure area: click an outline, double-click to close it"
-              active={measureMode === "area"}
-              onClick={() => armMeasure("area")}
-            />
-          </div>
-
-          <Divider />
-
-          {/* Session: the document this sandbox is working on. */}
-          <div role="group" aria-label="Session" className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onNewSandbox}
-              title={armReset ? "Click again to confirm: clears place, layers and outputs" : "New Sandbox — start afresh (clears place, layers and outputs)"}
-              className={cn(
-                "flex items-center gap-1 rounded border px-2 py-1 text-[11px]",
-                armReset
-                  ? "border-red-500/60 bg-red-500/10 font-semibold text-red-600 dark:text-red-400"
-                  : "border-border hover:bg-accent",
-              )}
-            >
-              <FilePlus2 className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">{armReset ? "Confirm reset" : "New"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void saveSessionFile()}
-              title="Save session (.sandbox.json)"
-              aria-label="Save session"
-              className="rounded border border-border p-1.5 hover:bg-accent"
-            >
-              <Save className="h-3.5 w-3.5" />
-            </button>
-            <label
-              title="Load a saved session (.sandbox.json)"
-              aria-label="Load session"
-              className="cursor-pointer rounded border border-border p-1.5 hover:bg-accent"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <input
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={(event) => void loadSessionFile(event.target.files?.[0] ?? null)}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              title="Reload the engine's layers, sites and artifacts"
-              className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
-            >
-              <RefreshCw className="h-3 w-3" />
-              <span className="hidden xl:inline">Refresh</span>
-            </button>
-          </div>
-
-          <Divider />
-
-          {/* Views: which panes are on screen. */}
-          <div role="group" aria-label="Panels" className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={toggleLeft}
-              aria-pressed={leftOpen}
-              aria-label={leftOpen ? "Hide layer panel" : "Show layer panel"}
-              title={leftOpen ? "Hide layer panel" : "Show layer panel"}
-              className={cn(
-                "rounded border border-border p-1.5 hover:bg-accent",
-                !leftOpen && "text-muted-foreground",
-              )}
-            >
-              <PanelLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={openConsole}
-              className={cn(
-                "flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] font-medium",
-                tab === "console" && bottomHeight > 48
-                  ? "bg-primary/10 border-primary/40 text-primary"
-                  : "hover:bg-accent",
-              )}
-              title="Python console (Ctrl+`)"
-              aria-label="Python console"
-            >
-              <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-4 w-4" />
-              {job?.kind === "exec" && job.status === "running" ? (
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-label="console running" />
-              ) : tab !== "console" && job?.kind === "exec" && job.status === "error" ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label="console error" />
-              ) : null}
-            </button>
-            <button
-              type="button"
-              onClick={toggleRight}
-              aria-pressed={rightOpen}
-              aria-label={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
-              title={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
-              className={cn(
-                "rounded border border-border p-1.5 hover:bg-accent",
-                !rightOpen && "text-muted-foreground",
-              )}
-            >
-              <PanelRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+
+        <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+
+        <h1 className="text-sm font-semibold">Sandbox</h1>
+
+        <span className="truncate text-xs text-muted-foreground">
+
+          {health
+
+            ? `${health.aoi.slug} · UTM ${health.aoi.utm_zone} · ${health.aoi.cell_m.toFixed(0)} m · Python ${health.python}`
+
+            : connection === "connecting"
+
+              ? "connecting to engine…"
+
+              : "engine offline"}
+
+        </span>
+
+
+
+        <div className="ms-auto flex shrink-0 items-center gap-1.5">
+
+          {/* Canvas tools: each one changes what a click on the map does, so
+
+              they sit together and only one may be armed at a time. */}
+
+          <div role="group" aria-label="Canvas tools" className="flex items-center gap-1">
+
+            <ToolButton
+
+              icon={Crosshair}
+
+              label="Identify"
+
+              title="Click the map to read the layers' values at that pixel"
+
+              active={identifyMode}
+
+              onClick={() => {
+
+                const next = !identifyMode;
+
+                setIdentifyMode(next);
+
+                if (next) {
+
+                  setDrawMode(false);
+
+                  setMeasureMode(null);
+
+                }
+
+              }}
+
+            />
+
+            <ToolButton
+
+              icon={PenTool}
+
+              label="Draw AOI"
+
+              title="Draw a polygon AOI on the map"
+
+              active={drawMode}
+
+              onClick={() => {
+
+                setDrawMode((value) => !value);
+
+                setMeasureMode(null);
+
+              }}
+
+            />
+
+            <ToolButton
+
+              icon={Ruler}
+
+              label="Line"
+
+              title="Measure distance: click points along a line"
+
+              active={measureMode === "distance"}
+
+              onClick={() => armMeasure("distance")}
+
+            />
+
+            <ToolButton
+
+              icon={SquareDashed}
+
+              label="Area"
+
+              title="Measure area: click an outline, double-click to close it"
+
+              active={measureMode === "area"}
+
+              onClick={() => armMeasure("area")}
+
+            />
+
+          </div>
+
+
+
+          <Divider />
+
+
+
+          {/* Session: the document this sandbox is working on. */}
+
+          <div role="group" aria-label="Session" className="flex items-center gap-1">
+
+            <button
+
+              type="button"
+
+              onClick={onNewSandbox}
+
+              title={armReset ? "Click again to confirm: clears place, layers and outputs" : "New Sandbox — start afresh (clears place, layers and outputs)"}
+
+              className={cn(
+
+                "flex items-center gap-1 rounded border px-2 py-1 text-[11px]",
+
+                armReset
+
+                  ? "border-red-500/60 bg-red-500/10 font-semibold text-red-600 dark:text-red-400"
+
+                  : "border-border hover:bg-accent",
+
+              )}
+
+            >
+
+              <FilePlus2 className="h-3.5 w-3.5" />
+
+              <span className="hidden xl:inline">{armReset ? "Confirm reset" : "New"}</span>
+
+            </button>
+
+            <button
+
+              type="button"
+
+              onClick={() => void saveSessionFile()}
+
+              title="Save session (.sandbox.json)"
+
+              aria-label="Save session"
+
+              className="rounded border border-border p-1.5 hover:bg-accent"
+
+            >
+
+              <Save className="h-3.5 w-3.5" />
+
+            </button>
+
+            <label
+
+              title="Load a saved session (.sandbox.json)"
+
+              aria-label="Load session"
+
+              className="cursor-pointer rounded border border-border p-1.5 hover:bg-accent"
+
+            >
+
+              <FolderOpen className="h-3.5 w-3.5" />
+
+              <input
+
+                type="file"
+
+                accept=".json,application/json"
+
+                className="hidden"
+
+                onChange={(event) => void loadSessionFile(event.target.files?.[0] ?? null)}
+
+              />
+
+            </label>
+
+            <button
+
+              type="button"
+
+              onClick={() => void refresh()}
+
+              title="Reload the engine's layers, sites and artifacts"
+
+              className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
+
+            >
+
+              <RefreshCw className="h-3 w-3" />
+
+              <span className="hidden xl:inline">Refresh</span>
+
+            </button>
+
+          </div>
+
+
+
+          <Divider />
+
+
+
+          {/* Views: which panes are on screen. */}
+
+          <div role="group" aria-label="Panels" className="flex items-center gap-1">
+
+            <button
+
+              type="button"
+
+              onClick={toggleLeft}
+
+              aria-pressed={leftOpen}
+
+              aria-label={leftOpen ? "Hide layer panel" : "Show layer panel"}
+
+              title={leftOpen ? "Hide layer panel" : "Show layer panel"}
+
+              className={cn(
+
+                "rounded border border-border p-1.5 hover:bg-accent",
+
+                !leftOpen && "text-muted-foreground",
+
+              )}
+
+            >
+
+              <PanelLeft className="h-3.5 w-3.5" />
+
+            </button>
+
+            <button
+
+              type="button"
+
+              onClick={openConsole}
+
+              className={cn(
+
+                "flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] font-medium",
+
+                tab === "console" && bottomHeight > 48
+
+                  ? "bg-primary/10 border-primary/40 text-primary"
+
+                  : "hover:bg-accent",
+
+              )}
+
+              title="Python console (Ctrl+`)"
+
+              aria-label="Python console"
+
+            >
+
+              <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-4 w-4" />
+
+              {job?.kind === "exec" && job.status === "running" ? (
+
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-label="console running" />
+
+              ) : tab !== "console" && job?.kind === "exec" && job.status === "error" ? (
+
+                <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label="console error" />
+
+              ) : null}
+
+            </button>
+
+            <button
+
+              type="button"
+
+              onClick={toggleRight}
+
+              aria-pressed={rightOpen}
+
+              aria-label={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
+
+              title={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
+
+              className={cn(
+
+                "rounded border border-border p-1.5 hover:bg-accent",
+
+                !rightOpen && "text-muted-foreground",
+
+              )}
+
+            >
+
+              <PanelRight className="h-3.5 w-3.5" />
+
+            </button>
+
+          </div>
+
+
+
           {isTauri() ? (
             <button
               type="button"
@@ -657,8 +827,10 @@ export default function WorkbenchPage() {
             >
               <ArrowLeft className="h-3.5 w-3.5" />
             </button>
-          )}
-        </div>
+          )}
+
+        </div>
+
       </header>
 
       {connection === "connecting" && (
@@ -669,7 +841,9 @@ export default function WorkbenchPage() {
         </div>
       )}
 
-      {connection === "offline" && <Offline />}
+      {(connection === "offline" || connection === "refused") && (
+        <Offline refused={connection === "refused"} />
+      )}
 
       {connection === "ready" && (
         <div className="relative flex min-h-0 w-full min-w-0 flex-1 overflow-hidden">

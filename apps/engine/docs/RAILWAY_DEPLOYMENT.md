@@ -40,7 +40,9 @@ whatever port the domain target happens to be, and the health check fails.
 `engine-api`:
 
 ```text
-INSTALL_WORKBENCH_API=true  PORT=8080  ENGINE_API_TOKEN=<secret>
+INSTALL_WORKBENCH_API=true  PORT=8080
+ENGINE_API_TOKEN=<secret>                 # operator credential: CLI, worker, curl
+SUPABASE_JWT_SECRET=<project JWT secret>  # lets a signed-in user's token through
 ENGINE_API_ALLOW_EXEC=false
 ENGINE_CORS_ORIGINS=https://sitesurveyor.tech,https://www.sitesurveyor.tech,http://localhost:5174
 SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
@@ -56,8 +58,22 @@ EARTHDATA_TOKEN DE_AFRICA_TOKEN           # required before it can fetch for a s
 ```
 
 `ENGINE_API_ALLOW_EXEC` stays `false`: the hosted API serves layers, tiles and
-surveys, while the Python console only runs against a local engine. The token is
-per-browser — each user pastes it once on the Sandbox connect screen.
+surveys, while the Python console only runs against a local engine.
+
+Both credentials are in play, and they are not interchangeable:
+
+- **`ENGINE_API_TOKEN`** is the operator's. The CLI, the worker and `curl` use
+  it. It says only "you were told the password", so it never goes into a
+  browser bundle and never reaches `localStorage`.
+- **`SUPABASE_JWT_SECRET`** is what makes the web app work without anybody
+  pasting anything. It is the project's JWT secret (Supabase → Project
+  Settings → API → JWT Settings), and with it the engine verifies the access
+  token every signed-in session already carries — HS256, `aud: authenticated`,
+  expiry enforced, `iss` pinned to `SUPABASE_URL` when that is set. The browser
+  sends it per request, so an hour-long token never has to be renewed by hand.
+
+Set `SUPABASE_JWT_SECRET` and the Sandbox is simply open to anyone signed into
+the site. Rotate it in Supabase and every user token is invalidated with it.
 
 ## Deploying
 

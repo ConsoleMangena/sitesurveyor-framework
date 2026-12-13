@@ -4,12 +4,17 @@
  * Two transports:
  *  - Desktop (Tauri): the shell spawns `python -m src.api` on a free
  *    loopback port and reports it over `engine://ready`.
- *  - Hosted: the same FastAPI app deployed behind a URL, reached with an
- *    engine token (`ENGINE_API_TOKEN` on the server, stored locally). This
- *    is the browser sandbox -- no local Python required.
+ *  - Hosted: the same FastAPI app deployed behind a URL. This is the browser
+ *    sandbox -- no local Python required.
  *
- * In a plain browser with neither, everything reports `null` and the
- * workbench renders its connect screen instead of pretending.
+ * Credentials, in the order the class applies them:
+ *  - an explicit token, which on the desktop is the operator's shared secret;
+ *  - otherwise the shell's own session (`tokenSource`), which is a Supabase
+ *    access token the engine verifies itself. That is what a browser uses, so
+ *    no visitor is ever asked to hold the operator's secret.
+ *
+ * In a plain browser with neither, everything reports `null` and the workbench
+ * says the engine is unavailable instead of pretending.
  */
 
 import { invokeShell, isTauri, loadEvent } from "@/lib/desktop/tauri";
@@ -81,6 +86,16 @@ export const HOSTED_ENGINE_URL_KEY = "wb:engine-url";
 export const HOSTED_ENGINE_TOKEN_KEY = "wb:engine-token";
 
 /**
+ * Where a request's credential comes from when the caller did not supply one.
+ *
+ * The web app passes the signed-in user's Supabase access token, so the engine
+ * sees who is asking rather than sharing one password. It is a function because
+ * the token expires: supabase-js refreshes it, and reading it per request is
+ * what keeps a long survey from failing mid-run.
+ */
+export type EngineTokenSource = () => Promise<string | null>;
+
+/**
  * The engine URL the deployment ships with, if the build sets one.
  *
  * A browser has no sidecar to discover, so a web deployment points its users
@@ -97,7 +112,13 @@ function hostedFromStorage(): EngineConnection | null {
   let storedToken = "";
   try {
     storedUrl = localStorage.getItem(HOSTED_ENGINE_URL_KEY)?.trim() ?? "";
-    storedToken = localStorage.getItem(HOSTED_ENGINE_TOKEN_KEY)?.trim() ?? "";
+    // A browser signs in; it does not hold the operator's shared secret. Any
+    // token an earlier build left here is dropped rather than sent again.
+    if (isTauri()) {
+      storedToken = localStorage.getItem(HOSTED_ENGINE_TOKEN_KEY)?.trim() ?? "";
+    } else {
+      localStorage.removeItem(HOSTED_ENGINE_TOKEN_KEY);
+    }
   } catch {
     // Storage unavailable (private mode): the build's default still applies.
   }
@@ -275,18 +296,51 @@ export interface GeodeticResponse {
 export class EngineApi {
   private readonly baseUrl: string;
   private readonly token?: string;
+  private readonly tokenSource?: EngineTokenSource;
+  /** The credential last sent, for the URL builders that cannot be async. */
+  private lastToken?: string;
 
   constructor(
     port?: number,
-    options: { baseUrl?: string; token?: string } = {},
+    options: {
+      baseUrl?: string;
+      token?: string;
+      tokenSource?: EngineTokenSource;
+    } = {},
   ) {
     this.baseUrl = (options.baseUrl ?? `http://127.0.0.1:${port ?? 0}`).replace(/\/$/, "");
     this.token = options.token || undefined;
+    this.tokenSource = options.tokenSource;
+  }
+
+  private async credential(): Promise<string | undefined> {
+    // An explicit token wins: on the desktop somebody typed it deliberately.
+    if (this.token) return this.token;
+    if (!this.tokenSource) return undefined;
+    try {
+      const fresh = await this.tokenSource();
+      if (fresh) this.lastToken = fresh;
+      return fresh ?? this.lastToken;
+    } catch {
+      // Storage unreadable: the last token we saw is still the best guess, and
+      // a 401 says so honestly instead of the request never leaving.
+      return this.lastToken;
+    }
+  }
+
+  /**
+   * The credential for URLs something else fetches (`<img>`, EventSource,
+   * `<a download>`) -- those cannot set a header, so it travels in the query.
+   * Synchronous by necessity, hence the remembered value.
+   */
+  private urlToken(): string | undefined {
+    return this.token ?? this.lastToken;
   }
 
   private async _fetch(url: string, init?: RequestInit): Promise<Response> {
     const headers = new Headers(init?.headers);
-    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    const token = await this.credential();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
     return fetch(url, { ...init, headers });
   }
 
@@ -474,7 +528,8 @@ export class EngineApi {
    */
   workspaceDownloadUrl(path: string): string {
     const query = new URLSearchParams({ path });
-    if (this.token) query.set("token", this.token);
+    const token = this.urlToken();
+    if (token) query.set("token", token);
     return `${this.baseUrl}/ws/download?${query.toString()}`;
   }
 
@@ -579,17 +634,19 @@ export class EngineApi {
   }
 
   /**
-   * Append the engine token to a URL something else fetches for us.
+   * Append the credential to a URL something else fetches for us.
    *
    * Tiles and downloads are loaded by `<img>`/`fetch`, which cannot set an
-   * Authorization header, so a hosted engine (token configured) would answer
-   * 401 and the sandbox would show a blank raster. The engine accepts the
-   * token as `?token=` for exactly this reason; on the desktop sidecar no
-   * token exists and the URL is unchanged.
+   * Authorization header, so a hosted engine would answer 401 and the sandbox
+   * would show a blank raster. The engine accepts `?token=` for exactly this
+   * reason. In a browser that value is a session token that expires within the
+   * hour, not a permanent secret; on the desktop sidecar there is no token and
+   * the URL is unchanged.
    */
   private withToken(url: string): string {
-    if (!this.token) return url;
-    return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(this.token)}`;
+    const token = this.urlToken();
+    if (!token) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
   }
 
   tileUrl(layerId: string, cmap: string, clip: string, options: TileOptions = {}): string {
@@ -627,7 +684,8 @@ export class EngineApi {
       onDone: (error: string | null) => void;
     },
   ): void {
-    const tokenQuery = this.token ? `?token=${encodeURIComponent(this.token)}` : "";
+    const token = this.urlToken();
+    const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : "";
     const source = new EventSource(`${this.baseUrl}/jobs/${jobId}/events${tokenQuery}`);
     source.onmessage = (message) => {
       try {

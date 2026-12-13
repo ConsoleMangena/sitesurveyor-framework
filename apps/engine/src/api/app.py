@@ -36,6 +36,7 @@ import src.console_env as console_env
 import src.geodetic as geodetic
 import src.secrets_store as secrets_store
 from main import CATEGORY_REQUIRED_FILES, check_data_present
+from src.api import auth as engine_auth
 from src.api import inventory, tiles, workspace
 from src.api.jobs import JobBusy, JobManager
 from src.api.kernel import ConsoleKernel
@@ -58,25 +59,59 @@ WEIGHT_ATTRS = {
 }
 
 
-def _require_engine_token(request: Request) -> None:
-    """Optional bearer auth for hosted deployments.
+def _hosted_engine() -> bool:
+    """Whether this process is reachable from the internet.
 
-    Unset (the desktop default) the sidecar is loopback-only and open, as
-    before. Set `ENGINE_API_TOKEN` when the same app is deployed behind a
-    URL: every route except /health then needs the token, by header or by
-    `?token=` (EventSource cannot set headers). Localhost binding is still
-    the deployment's job -- a token is not a network perimeter.
+    Two things make it hosted: the operator's shared token, or the Supabase
+    secret that lets a signed-in user's token be verified. Either one means the
+    open-by-default desktop posture no longer applies.
     """
-    token = os.getenv("ENGINE_API_TOKEN", "").strip()
-    if not token or request.url.path.rstrip("/") in ("/health", ""):
-        return
+    return bool(os.getenv("ENGINE_API_TOKEN", "").strip()) or engine_auth.configured()
+
+
+def _credential(request: Request) -> str:
+    """The bearer the caller presented, however it could present it.
+
+    `?token=` exists for EventSource, which cannot set a header. What travels
+    there is a short-lived user token or the operator's secret -- never
+    something whose loss lasts longer than an hour.
+    """
     provided = request.query_params.get("token") or ""
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         provided = auth[7:].strip()
-    provided = provided or request.headers.get("x-engine-token", "")
-    if not secrets.compare_digest(provided, token):
-        raise HTTPException(status_code=401, detail="engine token required")
+    return provided or request.headers.get("x-engine-token", "")
+
+
+def _require_engine_token(request: Request) -> None:
+    """Optional bearer auth for hosted deployments.
+
+    Unset (the desktop default) the sidecar is loopback-only and open, as
+    before. Hosted, two credentials open it: the operator's shared token, or a
+    signed-in user's Supabase access token -- the web app sends the second, so
+    no visitor is ever asked to paste the first. Every route but /health needs
+    one of them; `/health` stays open so a load balancer and the workbench can
+    tell liveness from permission. Localhost binding is still the deployment's
+    job -- a token is not a network perimeter.
+    """
+    if request.url.path.rstrip("/") in ("/health", ""):
+        return
+    operator = os.getenv("ENGINE_API_TOKEN", "").strip()
+    if not operator and not engine_auth.configured():
+        return
+
+    provided = _credential(request)
+    if provided and operator and secrets.compare_digest(provided, operator):
+        return
+    claims = engine_auth.verify(provided) if provided else None
+    if claims:
+        # Recorded so a future audit log has somebody to name.
+        request.state.user_id = claims.get("sub")
+        request.state.user_email = claims.get("email")
+        return
+    raise HTTPException(
+        status_code=401, detail="engine token or signed-in user required"
+    )
 
 
 # ---------------------------------------------------------------- models
@@ -211,7 +246,7 @@ def _exec_allowed() -> bool:
     """
     if os.getenv("ENGINE_API_ALLOW_EXEC", "").strip().lower() in ("1", "true", "yes"):
         return True
-    return not os.getenv("ENGINE_API_TOKEN", "").strip()
+    return not _hosted_engine()
 
 
 _CONSOLE_RUNNER = """import sys
@@ -429,7 +464,7 @@ def create_app() -> FastAPI:
             "sources": dict(cfg.ACTIVE_SOURCES),
             "composite": dict(cfg.ACTIVE_COMPOSITE),
             "coverage": check_coverage(cfg.TARGET_LAT, cfg.TARGET_LON, cfg.HALF_DEG),
-            "auth_required": bool(os.getenv("ENGINE_API_TOKEN", "").strip()),
+            "auth_required": _hosted_engine(),
             "exec_allowed": _exec_allowed(),
         }
 

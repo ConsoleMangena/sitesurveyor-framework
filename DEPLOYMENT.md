@@ -11,7 +11,7 @@ Two providers, chosen for what each is good at. Nothing overlaps.
 ```
 browser ──► sitesurveyor.tech            Render   (React SPA, /index.html fallback)
    │
-   └─────► engine-api-production-….railway.app   Railway (FastAPI, token-guarded, CORS allowlist)
+   └─────► engine-api-production-….railway.app   Railway (FastAPI, credential-guarded, CORS allowlist)
 
 survey_runs (Supabase) ◄── engine-worker ── Railway (python worker.py, one instance)
 ```
@@ -45,6 +45,20 @@ Anything secret belongs in the engine's variables, never here.
 
 ## Engine — Railway
 
+The engine is closed to the internet, so it has to know who is calling. Two
+credentials open it, and they are not interchangeable:
+
+| Caller | Presents | Comes from |
+| --- | --- | --- |
+| Web app (a signed-in user) | their Supabase access token | the session, read per request by `src/lib/auth/engine-token.ts` |
+| CLI, worker, `curl` | `ENGINE_API_TOKEN` | the Railway variable |
+
+`SUPABASE_JWT_SECRET` is what makes the first row work: the engine verifies the
+token itself (`apps/engine/src/api/auth.py`, HS256, `aud: authenticated`, `iss`
+pinned to `SUPABASE_URL`). Nobody is asked to paste anything, and no secret
+travels in the bundle. `/health` stays open so a health check can tell liveness
+from permission.
+
 Full runbook: [`apps/engine/docs/RAILWAY_DEPLOYMENT.md`](apps/engine/docs/RAILWAY_DEPLOYMENT.md).
 In short:
 
@@ -66,11 +80,17 @@ this plan.
 
 **After a frontend deploy:** nothing, if the Render variables are set. Check
 `curl -s https://sitesurveyor.tech/assets/*.js | grep -c engine-api-production`
-is non-zero — a bundle without it shows the Sandbox's connect screen even though
-the engine is up.
+is non-zero — a bundle without it leaves the Sandbox with no engine to talk to.
 
 **After an engine deploy:** the worker should log `polling for survey jobs`; the
-API should answer `/health` 200 and `/layers` 401 without a token.
+API should answer `/health` 200 and `/layers` 401 without a credential, and 200
+with the operator token:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://engine-api-production-….railway.app/layers
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -H "Authorization: Bearer $ENGINE_API_TOKEN" https://engine-api-production-….railway.app/layers
+```
 
 **Once, in Supabase:** Auth → URL Configuration must list
 `https://sitesurveyor.tech` and `https://sitesurveyor.tech/auth/callback`, or

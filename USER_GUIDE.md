@@ -107,8 +107,9 @@ restores on reopen; **New** in the header resets to a blank canvas, and the save
 export/import it as a `.sandbox.json` file. Work there is experimental on your machine;
 **Promote to a project run** (Artifacts tab) queues the place you set up as a full guided
 Earth Observation run on a job — with the session snapshot attached — so the project holds
-the reproducible record. Without the desktop app, the sandbox connect screen can also pair
-with a hosted engine instance (console execution there is off unless the operator enables it).
+the reproducible record. In the browser the same Sandbox connects to the hosted engine on its
+own — your signed-in session is the credential, so there is nothing to paste — with console
+execution off there unless the operator enables it.
 
 **Field validation.** After fieldwork, record what you found: in the web run view, ground-truth
 points (`lng,lat,category[,label]`, one per line) produce a confusion matrix against the detected

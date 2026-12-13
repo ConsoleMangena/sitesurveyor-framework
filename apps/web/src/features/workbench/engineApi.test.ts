@@ -117,12 +117,80 @@ describe("the engine a web deployment points at", () => {
   it("prefers the URL the operator typed over the build's default", async () => {
     vi.stubEnv("VITE_ENGINE_URL", "https://eo.example.com");
     localStorage.setItem("wb:engine-url", "https://their-own-engine.example.com");
-    localStorage.setItem("wb:engine-token", " s3cret ");
 
     await expect(connectEngine(() => {})).resolves.toEqual({
       baseUrl: "https://their-own-engine.example.com",
-      token: "s3cret",
+      token: undefined,
     });
+  });
+
+  it("drops a token an earlier build left in the browser", async () => {
+    // A browser signs in; it must not keep the operator's shared secret, and it
+    // must not keep sending one an older build stored there.
+    vi.stubEnv("VITE_ENGINE_URL", "https://eo.example.com");
+    localStorage.setItem("wb:engine-token", "operator-secret");
+
+    await expect(connectEngine(() => {})).resolves.toEqual({
+      baseUrl: "https://eo.example.com",
+      token: undefined,
+    });
+    expect(localStorage.getItem("wb:engine-token")).toBeNull();
+  });
+
+  it("sends the session token, not a typed secret, as the bearer", async () => {
+    const seen: Array<Record<string, string>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        seen.push(Object.fromEntries(new Headers(init?.headers).entries()));
+        return Promise.resolve(jsonResponse(200, { status: "ok" }));
+      }),
+    );
+
+    const api = new EngineApi(undefined, {
+      baseUrl: "https://eo.example.com",
+      tokenSource: () => Promise.resolve("session-token"),
+    });
+    await api.health();
+
+    expect(seen[0]?.authorization).toBe("Bearer session-token");
+    vi.unstubAllGlobals();
+  });
+
+  it("lets an explicit token win over the session", async () => {
+    // The desktop operator typed theirs on purpose.
+    const seen: Array<Record<string, string>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        seen.push(Object.fromEntries(new Headers(init?.headers).entries()));
+        return Promise.resolve(jsonResponse(200, { status: "ok" }));
+      }),
+    );
+
+    const api = new EngineApi(undefined, {
+      baseUrl: "https://eo.example.com",
+      token: "typed-secret",
+      tokenSource: () => Promise.resolve("session-token"),
+    });
+    await api.health();
+
+    expect(seen[0]?.authorization).toBe("Bearer typed-secret");
+    vi.unstubAllGlobals();
+  });
+
+  it("reuses the last credential for URLs an <img> fetches", async () => {
+    // Tiles cannot set a header, so the query string has to carry the token --
+    // and it is only known after the first request resolved one.
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(jsonResponse(200, { status: "ok" }))));
+    const api = new EngineApi(undefined, {
+      baseUrl: "https://eo.example.com",
+      tokenSource: () => Promise.resolve("session-token"),
+    });
+    await api.health();
+
+    expect(api.tileUrl("raw__dem.tif", "gray", "clip")).toContain("token=session-token");
+    vi.unstubAllGlobals();
   });
 
   it("reports no engine when the build ships no default and nothing is stored", async () => {

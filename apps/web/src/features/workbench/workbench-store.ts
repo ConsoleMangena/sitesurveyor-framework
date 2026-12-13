@@ -11,6 +11,7 @@
  */
 
 import { create } from "zustand";
+import { engineAccessToken } from "@/lib/auth/engine-token.ts";
 import { EngineApi, connectEngine, HOSTED_ENGINE_TOKEN_KEY, HOSTED_ENGINE_URL_KEY } from "./engineApi";
 import { readMirroredSecret } from "@/lib/secrets/mirror";
 import { targetProblem } from "./aoiTarget";
@@ -30,7 +31,18 @@ import type {
 
 const DEFAULT_AOI = { lat: -19.50487, lon: 29.84598, half_deg: 0.12 };
 
-export type Connection = "connecting" | "ready" | "offline";
+/**
+ * `refused` is the engine answering "who are you?" rather than not answering at
+ * all. The two need different words on screen: one is a deployment that will
+ * come back, the other is a credential that never will until it is fixed.
+ */
+export type Connection = "connecting" | "ready" | "offline" | "refused";
+
+/** Whether an engine failure was a refusal rather than a dead host. */
+function refused(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("HTTP 401") || message.includes("HTTP 403");
+}
 
 interface WorkbenchState {
   connection: Connection;
@@ -307,13 +319,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({ connection: "offline", api: null });
       return;
     }
-    const api = new EngineApi(connection.port, { baseUrl: connection.baseUrl, token: connection.token });
+    // Both credentials travel: an explicit token (desktop) wins, otherwise the
+    // engine verifies this session's Supabase token.
+    const api = new EngineApi(connection.port, {
+      baseUrl: connection.baseUrl,
+      token: connection.token,
+      tokenSource: engineAccessToken,
+    });
     set({ connection: "ready", api });
     await pushStoredSecrets(api);
     try {
       await get().refresh();
-    } catch {
-      set({ connection: "offline", api: null });
+    } catch (error) {
+      set({ connection: refused(error) ? "refused" : "offline", api: null });
     }
   },
 
@@ -328,13 +346,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       // Storage unavailable -- the in-memory connection below still works.
     }
     set({ connection: "connecting" });
-    const api = new EngineApi(undefined, { baseUrl: base, token: token.trim() || undefined });
+    const api = new EngineApi(undefined, {
+      baseUrl: base,
+      token: token.trim() || undefined,
+      tokenSource: engineAccessToken,
+    });
     set({ connection: "ready", api });
     await pushStoredSecrets(api);
     try {
       await get().refresh();
     } catch (error) {
-      set({ connection: "offline", api: null });
+      set({ connection: refused(error) ? "refused" : "offline", api: null });
       get().appendLog(
         `hosted engine unreachable at ${base}: ${error instanceof Error ? error.message : String(error)}`,
       );
