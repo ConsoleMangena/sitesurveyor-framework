@@ -7,6 +7,7 @@
  * workspace is pushed to every open client within ~50 ms.
  */
 import { getCurrentUser } from "../auth/session.ts";
+import type { ChatMessageKind } from "../chat/composer.ts";
 import { supabase } from "../supabase/client.ts";
 import type { Tables, TablesInsert } from "../supabase/types.ts";
 
@@ -56,11 +57,26 @@ export async function listChatMessages(
   return { messages, hasMore };
 }
 
+/** What the composer decided a draft means. */
+export interface SendChatMessageInput {
+  content: string;
+  /** Members the message called in with @handle. */
+  mentions?: string[];
+  /** The /command the author used. */
+  kind?: ChatMessageKind;
+  /** The message being answered, if any. */
+  replyToId?: string | null;
+}
+
 /** Post a message as the signed-in user. */
-export async function sendChatMessage(workspaceId: string, content: string): Promise<ChatMessageRow> {
+export async function sendChatMessage(
+  workspaceId: string,
+  input: SendChatMessageInput | string,
+): Promise<ChatMessageRow> {
   const user = await getCurrentUser();
   if (!user) throw new Error("You must be signed in to chat.");
-  const text = content.trim();
+  const draft = typeof input === "string" ? { content: input } : input;
+  const text = draft.content.trim();
   if (!text) throw new Error("Message cannot be empty.");
   if (text.length > 2000) throw new Error("Message is too long (max 2000 characters).");
 
@@ -68,6 +84,9 @@ export async function sendChatMessage(workspaceId: string, content: string): Pro
     workspace_id: workspaceId,
     user_id: user.id,
     content: text,
+    mentions: draft.mentions ?? [],
+    kind: draft.kind ?? "text",
+    reply_to_id: draft.replyToId ?? null,
   };
   const { data, error } = await supabase
     .from("chat_messages")
@@ -96,13 +115,19 @@ export async function deleteChatMessage(messageId: string): Promise<void> {
 export async function editChatMessage(
   messageId: string,
   content: string,
+  extras: { mentions?: string[]; kind?: ChatMessageKind } = {},
 ): Promise<ChatMessageRow> {
   const text = content.trim();
   if (!text) throw new Error("Message cannot be empty.");
   if (text.length > 2000) throw new Error("Message is too long (max 2000 characters).");
   const { data, error } = await supabase
     .from("chat_messages")
-    .update({ content: text, edited_at: new Date().toISOString() })
+    .update({
+      content: text,
+      edited_at: new Date().toISOString(),
+      ...(extras.mentions ? { mentions: extras.mentions } : {}),
+      ...(extras.kind ? { kind: extras.kind } : {}),
+    })
     .eq("id", messageId)
     .select("*")
     .single();

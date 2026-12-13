@@ -23,16 +23,30 @@ export const AiMessageText = memo(function AiMessageText({ text }: { text: strin
           del: ({ children }) => (
             <del className="text-muted-foreground line-through">{children}</del>
           ),
-          a: ({ children, href }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="font-medium text-primary underline underline-offset-2"
-            >
-              {children}
-            </a>
-          ),
+          a: ({ children, href }) => {
+            // A mention is written as a link so the text keeps one rendering
+            // path: @handle becomes a chip instead of something to navigate to.
+            if (href?.startsWith("mention:")) {
+              return (
+                <span
+                  className="rounded-full bg-current/15 px-1.5 py-0.5 font-medium"
+                  title="Mentioned teammate"
+                >
+                  {children}
+                </span>
+              );
+            }
+            return (
+              <a
+                href={href}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="font-medium text-primary underline underline-offset-2"
+              >
+                {children}
+              </a>
+            );
+          },
           h1: ({ children }) => (
             <h3 className="mb-1.5 mt-4 text-base font-semibold text-foreground first:mt-0">
               {children}

@@ -861,6 +861,9 @@ export type Database = {
           created_at: string
           edited_at: string | null
           id: string
+          kind: string
+          mentions: string[]
+          reply_to_id: string | null
           user_id: string | null
           workspace_id: string
         }
@@ -870,6 +873,9 @@ export type Database = {
           created_at?: string
           edited_at?: string | null
           id?: string
+          kind?: string
+          mentions?: string[]
+          reply_to_id?: string | null
           user_id?: string | null
           workspace_id: string
         }
@@ -878,6 +884,9 @@ export type Database = {
           created_at?: string
           edited_at?: string | null
           id?: string
+          kind?: string
+          mentions?: string[]
+          reply_to_id?: string | null
           user_id?: string | null
           workspace_id?: string
         }

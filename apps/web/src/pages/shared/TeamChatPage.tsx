@@ -35,6 +35,21 @@ import {
 import { notifyChatMessage } from "../../lib/repositories/notificationEvents.ts";
 import { markChatNotificationsRead } from "../../lib/repositories/notifications.ts";
 import { getCurrentUser } from "../../lib/auth/session.ts";
+import {
+  applyMention,
+  buildMentionDirectory,
+  filterMentionCandidates,
+  filterSlashCommands,
+  findMentionQuery,
+  findSlashQuery,
+  mentionedUserIds,
+  parseSlashCommand,
+  renderableMessage,
+  SLASH_COMMANDS,
+  type ChatMessageKind,
+  type MentionCandidate,
+  type SlashCommandSpec,
+} from "../../lib/chat/composer.ts";
 import { AiMessageText } from "./AiMessageText.tsx";
 import { format, isToday, isYesterday, isSameDay } from "date-fns";
 import { initialsOf } from "@/lib/initials";
@@ -88,6 +103,10 @@ interface MessageBubbleProps {
   canDelete: boolean;
   canEdit: boolean;
   isHighlighted: boolean;
+  /** True when the signed-in member is named in this message. */
+  mentionsMe: boolean;
+  /** The people @handles resolve to, so mentions render as chips. */
+  directory: readonly MentionCandidate[];
   onReply: (msg: ChatMessage) => void;
   onDelete: (msg: ChatMessage) => void;
   onStartEdit: (msg: ChatMessage) => void;
@@ -101,6 +120,8 @@ function MessageBubble({
   canDelete,
   canEdit,
   isHighlighted,
+  mentionsMe,
+  directory,
   onReply,
   onDelete,
   onStartEdit,
@@ -108,6 +129,14 @@ function MessageBubble({
   repliedTo,
 }: MessageBubbleProps) {
   const edited = Boolean(msg.edited_at);
+  const body = renderableMessage(
+    {
+      content: msg.content,
+      kind: (msg.kind ?? "text") as ChatMessageKind,
+      senderName: msg.senderName,
+    },
+    directory,
+  );
   return (
     <div
       className={cn(
@@ -140,10 +169,12 @@ function MessageBubble({
           isMe
             ? "rounded-[16px_16px_0_16px] bg-primary text-primary-foreground"
             : "rounded-[16px_16px_16px_0] bg-muted text-card-foreground",
+          mentionsMe && !isMe && "ring-1 ring-primary/40",
         )}
+        title={mentionsMe ? "You were mentioned here" : undefined}
       >
         <div className={cn(isMe ? "text-primary-foreground [&_a]:text-primary-foreground" : "")}>
-          <AiMessageText text={msg.content} />
+          <AiMessageText text={body} />
         </div>
         {edited && (
           <div
@@ -224,6 +255,122 @@ function ReplyBanner({ replyTo, onCancel }: ReplyBannerProps) {
   );
 }
 
+interface ComposerPaletteProps {
+  mentions: MentionCandidate[];
+  commands: SlashCommandSpec[];
+  activeIndex: number;
+  onPickMention: (candidate: MentionCandidate) => void;
+  onPickCommand: (command: SlashCommandSpec) => void;
+}
+
+/**
+ * The list above the composer: people when the draft holds an @token, commands
+ * when it holds a /token. Mouse selection uses onMouseDown+preventDefault so the
+ * textarea keeps focus and the caret we placed after the token survives.
+ */
+function ComposerPalette({
+  mentions,
+  commands,
+  activeIndex,
+  onPickMention,
+  onPickCommand,
+}: ComposerPaletteProps) {
+  if (mentions.length === 0 && commands.length === 0) return null;
+
+  const optionClass = (index: number) =>
+    cn(
+      "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors",
+      index === activeIndex ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted",
+    );
+
+  return (
+    <div
+      role="listbox"
+      aria-label={mentions.length > 0 ? "Mention a teammate" : "Chat commands"}
+      className="absolute bottom-full left-0 z-20 mb-2 w-full overflow-hidden rounded-md border border-border bg-popover shadow-lg"
+    >
+      {mentions.length > 0 && (
+        <div className="border-b border-border/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Mention a teammate
+        </div>
+      )}
+      {mentions.map((candidate, index) => (
+        <button
+          key={candidate.userId}
+          type="button"
+          role="option"
+          aria-selected={index === activeIndex}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onPickMention(candidate);
+          }}
+          className={optionClass(index)}
+        >
+          <span className="font-medium text-foreground">@{candidate.handle}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            {candidate.label}
+            {candidate.email ? ` · ${candidate.email}` : ""}
+          </span>
+        </button>
+      ))}
+
+      {commands.length > 0 && (
+        <div className="border-b border-border/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Commands
+        </div>
+      )}
+      {commands.map((command, index) => (
+        <button
+          key={command.name}
+          type="button"
+          role="option"
+          aria-selected={index === activeIndex}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onPickCommand(command);
+          }}
+          className={optionClass(index)}
+        >
+          <span className="font-mono text-xs font-medium text-foreground">/{command.name}</span>
+          <span className="truncate text-xs text-muted-foreground">{command.description}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CommandHelp({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="rounded-none border border-border bg-muted/40 p-3 text-xs">
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-semibold text-foreground">Chat commands</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close command help"
+          className="flex h-5 w-5 items-center justify-center rounded-none text-muted-foreground/70 hover:bg-muted hover:text-foreground"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+      <ul className="space-y-1">
+        {SLASH_COMMANDS.map((command) => (
+          <li key={command.name} className="flex flex-wrap items-baseline gap-2">
+            <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+              {command.usage}
+            </code>
+            <span className="text-muted-foreground">{command.description}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-muted-foreground">
+        Type <span className="font-mono text-foreground">@</span> to mention a teammate. Shift+Enter
+        adds a line.
+      </p>
+    </div>
+  );
+}
+
 interface TypingIndicatorProps {
   names: string[];
 }
@@ -278,6 +425,10 @@ export default function TeamChatPage({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [pickerDismissed, setPickerDismissed] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
+  const [showCommandHelp, setShowCommandHelp] = useState(false);
   const [typingUsers, setTypingUsers] = useState<
     Record<string, { name: string; at: number }>
   >({});
@@ -516,17 +667,72 @@ export default function TeamChatPage({
     el.style.height = `${Math.min(el.scrollHeight, cap)}px`;
   }, [inputValue]);
 
+  const acceptMention = (candidate: MentionCandidate) => {
+    if (!mentionQuery) return;
+    const result = applyMention(inputValue, mentionQuery.end, mentionQuery.start, candidate.handle);
+    setInputValue(result.text);
+    setCaret(result.caret);
+    setPickerDismissed(false);
+    setActiveSuggestion(0);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(result.caret, result.caret);
+    });
+  };
+
+  const acceptCommand = (command: SlashCommandSpec) => {
+    const text = `/${command.name} `;
+    setInputValue(text);
+    setCaret(text.length);
+    // The palette has done its job; typing the argument should not reopen it.
+    setPickerDismissed(true);
+    setActiveSuggestion(0);
+    requestAnimationFrame(() => {
+      const el = composerRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(text.length, text.length);
+    });
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const text = inputValue.trim();
     if (!text || isSending || !user) return;
 
+    // A draft that starts with / is a command, not a message: it either becomes
+    // the message it means, opens the help card, or is explained as a mistake.
+    const parsed = parseSlashCommand(text);
+    if (parsed?.type === "error") {
+      setError(parsed.message);
+      return;
+    }
+    if (parsed?.type === "help") {
+      setShowCommandHelp(true);
+      setInputValue("");
+      setCaret(0);
+      return;
+    }
+    const content = parsed?.type === "message" ? parsed.content : text;
+    const kind: ChatMessageKind = parsed?.type === "message" ? parsed.kind : "text";
+    const mentions = mentionedUserIds(content, mentionDirectory);
+
     setIsSending(true);
     setError(null);
 
     try {
-      const row = await sendChatMessage(workspaceId, text);
+      const row = await sendChatMessage(workspaceId, {
+        content,
+        mentions,
+        kind,
+        replyToId: replyTo?.id ?? null,
+      });
       setInputValue("");
+      setCaret(0);
+      setPickerDismissed(false);
+      setActiveSuggestion(0);
       // Append immediately instead of waiting for the realtime echo
       // (which dedupes by id when it arrives).
       const senderName =
@@ -539,11 +745,14 @@ export default function TeamChatPage({
       nearBottomRef.current = true;
       requestAnimationFrame(() => scrollToBottom("smooth"));
       setReplyTo(null);
-      // Fire-and-forget: surface the message in teammates' notification bells.
+      // Fire-and-forget: surface the message in teammates' notification bells,
+      // except the people named in it — the database already told them
+      // precisely, and nobody needs both notifications.
       void notifyChatMessage({
         workspaceId,
         senderName,
-        preview: text,
+        preview: content,
+        exceptUserIds: mentions,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send message.");
@@ -553,6 +762,33 @@ export default function TeamChatPage({
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestionCount > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveSuggestion((index) => (index + 1) % suggestionCount);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveSuggestion((index) => (index - 1 + suggestionCount) % suggestionCount);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        if (mentionMatches.length > 0) {
+          acceptMention(mentionMatches[Math.min(activeSuggestion, mentionMatches.length - 1)]!);
+        } else {
+          acceptCommand(commandMatches[Math.min(activeSuggestion, commandMatches.length - 1)]!);
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setPickerDismissed(true);
+        return;
+      }
+    }
+
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void handleSendMessage();
@@ -563,6 +799,8 @@ export default function TeamChatPage({
 
   const handleInputChange = (value: string) => {
     setInputValue(value.slice(0, MAX_MESSAGE_LENGTH));
+    setPickerDismissed(false);
+    setActiveSuggestion(0);
     if (!user) return;
     if (value.trim() === "") {
       const name =
@@ -637,13 +875,30 @@ export default function TeamChatPage({
     if (!editingId) return;
     const text = editDraft.trim();
     if (!text) return;
+    const parsed = parseSlashCommand(text);
+    if (parsed?.type === "error") {
+      setError(parsed.message);
+      return;
+    }
+    if (parsed?.type === "help") return;
+    const content = parsed?.type === "message" ? parsed.content : text;
+    const kind: ChatMessageKind = parsed?.type === "message" ? parsed.kind : "text";
     setIsSavingEdit(true);
     try {
-      const updated = await editChatMessage(editingId, text);
+      const updated = await editChatMessage(editingId, content, {
+        kind,
+        mentions: mentionedUserIds(content, mentionDirectory),
+      });
       setMessages((prev) =>
         prev.map((m) =>
           m.id === updated.id
-            ? { ...m, content: updated.content, edited_at: updated.edited_at }
+            ? {
+                ...m,
+                content: updated.content,
+                edited_at: updated.edited_at,
+                kind: updated.kind,
+                mentions: updated.mentions,
+              }
             : m,
         ),
       );
@@ -690,6 +945,33 @@ export default function TeamChatPage({
   // window. We resolve the snapshot locally; if it's not found, the reply
   // banner still works and the click is a no-op until the user scrolls back.
   const replySnapshot = replyTo;
+
+  // Who an @handle names, minus the signed-in member: you cannot tag yourself.
+  // Cheap enough to rebuild per render, and memoizing it here fights the React
+  // Compiler's own memoization of this component.
+  const mentionDirectory = buildMentionDirectory(members, { excludeUserId: user?.id ?? null });
+
+  const messagesById = useMemo(
+    () => new Map(messages.map((message) => [message.id, message])),
+    [messages],
+  );
+
+  // The palette opens on the token under the caret and closes on Escape or a
+  // pick, mirroring how mentions behave in the tools people already use.
+  const mentionQuery = pickerDismissed ? null : findMentionQuery(inputValue, caret);
+  const mentionMatches = mentionQuery
+    ? filterMentionCandidates(mentionDirectory, mentionQuery.query)
+    : [];
+  const slashQuery = pickerDismissed ? null : findSlashQuery(inputValue, caret);
+  // A name typed in full needs no suggestion: `/help` already means /help, and
+  // leaving it in the list would make Enter pick it instead of running it.
+  const commandMatches = slashQuery
+    ? filterSlashCommands(slashQuery.query).filter(
+        (command) => command.name !== slashQuery.query.toLowerCase(),
+      )
+    : [];
+  const suggestionCount = mentionMatches.length + commandMatches.length;
+
   const typingNames = Object.values(typingUsers)
     .map((t) => t.name)
     .filter((n, i, a) => a.indexOf(n) === i);
@@ -948,11 +1230,13 @@ export default function TeamChatPage({
                             canDelete={canDelete}
                             canEdit={canEdit}
                             isHighlighted={highlightedId === msg.id}
+                            mentionsMe={Boolean(user && msg.mentions?.includes(user.id))}
+                            directory={mentionDirectory}
                             onReply={handleReply}
                             onDelete={handleDelete}
                             onStartEdit={handleStartEdit}
                             onJumpTo={handleJumpTo}
-                            repliedTo={msg.id === replySnapshot?.id ? replySnapshot : null}
+                            repliedTo={msg.reply_to_id ? messagesById.get(msg.reply_to_id) ?? null : null}
                           />
                         )}
                       </div>
@@ -994,7 +1278,16 @@ export default function TeamChatPage({
         {replySnapshot && (
           <ReplyBanner replyTo={replySnapshot} onCancel={() => setReplyTo(null)} />
         )}
-        <div className="flex items-end gap-2 rounded-none border border-input bg-card p-2 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
+        {showCommandHelp && <CommandHelp onClose={() => setShowCommandHelp(false)} />}
+        <div className="relative">
+          <ComposerPalette
+            mentions={mentionMatches}
+            commands={commandMatches}
+            activeIndex={activeSuggestion}
+            onPickMention={acceptMention}
+            onPickCommand={acceptCommand}
+          />
+          <div className="flex items-end gap-2 rounded-none border border-input bg-card p-2 transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
           <Textarea
             ref={composerRef}
             rows={1}
@@ -1002,10 +1295,16 @@ export default function TeamChatPage({
               replySnapshot ? `Reply to ${replySnapshot.senderName}…` : "Type your messages…"
             }
             value={inputValue}
-            onChange={(e) => handleInputChange(e.target.value)}
+            onChange={(e) => {
+              handleInputChange(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
             onKeyDown={handleInputKeyDown}
             disabled={isSending}
             aria-label="Chat message"
+            aria-autocomplete="list"
+            aria-expanded={suggestionCount > 0}
             className="min-h-9 w-full flex-1 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-1 py-1.5 text-sm leading-5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
           />
           <Button
@@ -1021,11 +1320,12 @@ export default function TeamChatPage({
               <Send className="h-4 w-4" />
             )}
           </Button>
+          </div>
         </div>
       </form>
       <div className="-mt-2 flex items-center justify-between px-1 text-[10px] text-muted-foreground/60 [@media(max-height:560px)]:hidden">
         <span className="hidden sm:inline">
-          Enter to send · Shift+Enter for a new line
+          Enter to send · Shift+Enter for a new line · @ to mention · / for commands
           {replySnapshot ? " · Esc to cancel reply" : ""}
         </span>
         {inputValue.length > MAX_MESSAGE_LENGTH - 200 && (

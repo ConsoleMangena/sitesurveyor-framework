@@ -158,6 +158,8 @@ export async function notifyChatMessage(params: {
   workspaceId: string;
   senderName: string;
   preview: string;
+  /** People the database already notified about this message (mentions). */
+  exceptUserIds?: string[];
 }): Promise<void> {
   const last = lastChatNotifyAt.get(params.workspaceId) ?? 0;
   if (Date.now() - last < CHAT_NOTIFY_WINDOW_MS) return;
@@ -173,11 +175,15 @@ export async function notifyChatMessage(params: {
 
   if (error || !members || members.length === 0) return;
 
+  const alreadyTold = new Set(params.exceptUserIds ?? []);
   const recipientIds = [
     ...new Set(
       members
         .map((m) => m.user_id)
-        .filter((id): id is string => Boolean(id) && id !== user?.id),
+        .filter(
+          (id): id is string =>
+            Boolean(id) && id !== user?.id && !alreadyTold.has(id as string),
+        ),
     ),
   ];
   if (recipientIds.length === 0) return;
