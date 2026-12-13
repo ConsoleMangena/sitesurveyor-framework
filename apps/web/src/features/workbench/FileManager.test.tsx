@@ -131,18 +131,22 @@ describe("FileManager", () => {
     await waitFor(() => expect(workspace).toHaveBeenLastCalledWith(""));
   });
 
-  it("sorts by a column, keeping folders on top", async () => {
+  it("sorts through the toolbar control, keeping folders on top", async () => {
     const workspace = vi.fn().mockResolvedValue(OUTPUTS);
     useWorkbenchStore.setState({ api: apiWith({ workspace }), fileManagerPath: "outputs" });
     render(<FileManager />);
 
     await waitFor(() => expect(screen.getByText("ndvi.tif")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: /Size/ }));
+    const names = () =>
+      screen.getAllByText(/^(survey|ndvi\.tif|stats\.csv)$/).map((node) => node.textContent);
 
-    const names = screen
-      .getAllByText(/^(survey|ndvi\.tif|stats\.csv)$/)
-      .map((node) => node.textContent);
-    expect(names).toEqual(["survey", "stats.csv", "ndvi.tif"]);
+    // Name first, then a click cycles to size, then to modified time.
+    expect(names()).toEqual(["survey", "ndvi.tif", "stats.csv"]);
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Name" }));
+    await waitFor(() => expect(names()).toEqual(["survey", "stats.csv", "ndvi.tif"]));
+    expect(screen.getByRole("button", { name: "Sort by Size" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Size" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sort by Modified" })).toBeTruthy());
   });
 
   it("creates a folder in the folder that is open", async () => {
@@ -249,7 +253,7 @@ describe("FileManager", () => {
 
     await waitFor(() => expect(screen.getByText("ndvi.tif")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Move ndvi.tif" }));
-    expect(screen.getByText(/into the folder below/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel the transfer" })).toBeTruthy();
 
     // Walk to another folder, then land the file there.
     fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
@@ -278,7 +282,7 @@ describe("FileManager", () => {
     // Cancelling leaves nothing behind.
     fireEvent.click(screen.getByRole("button", { name: "Copy stats.csv" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel the transfer" }));
-    expect(screen.queryByText(/into the folder below/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel the transfer" })).toBeNull();
     expect(copyWorkspaceEntry).toHaveBeenCalledTimes(1);
   });
 

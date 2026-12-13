@@ -37,7 +37,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
   formatBytes,
-  formatWhen,
   sortEntries,
   workspaceConsoleReference,
   type WorkspaceSortKey,
@@ -67,6 +66,12 @@ function SortMark({ active, direction }: { active: boolean; direction: "asc" | "
     <ChevronDown className="h-3 w-3" aria-hidden />
   );
 }
+
+const SORT_LABELS: Record<WorkspaceSortKey, string> = {
+  name: "Name",
+  size: "Size",
+  mtime: "Modified",
+};
 
 export default function FileManager() {
   const api = useWorkbenchStore((s) => s.api);
@@ -149,14 +154,6 @@ export default function FileManager() {
     [listing, sortKey, sortDirection],
   );
 
-  const sortBy = (key: WorkspaceSortKey) => {
-    if (key === sortKey) {
-      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortKey(key);
-    setSortDirection("asc");
-  };
 
   const createEntry = async () => {
     if (!api || !creating) return;
@@ -349,7 +346,7 @@ export default function FileManager() {
         role="dialog"
         aria-modal="true"
         aria-label="Workspace files"
-        className="flex h-[min(86dvh,760px)] w-[min(1180px,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
+        className="flex h-[min(88dvh,820px)] w-[min(1240px,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
       >
         <header className="flex items-center gap-2 border-b border-border px-3 py-2">
           <FolderOpen className="h-4 w-4 text-muted-foreground" />
@@ -368,210 +365,168 @@ export default function FileManager() {
           </button>
         </header>
 
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
-          <button
-            type="button"
-            aria-label="Go up one folder"
-            title="Up one folder"
-            disabled={!listing?.parent && path === ""}
-            onClick={() => void go(listing?.parent ?? "")}
-            className="rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </button>
-          <nav aria-label="Folder path" className="flex min-w-0 flex-wrap items-center gap-0.5 text-[11px]">
-            {(listing?.parts ?? [{ name: "Workspace", path: "" }]).map((part, index, all) => (
-              <span key={part.path || "root"} className="flex items-center gap-0.5">
-                {index > 0 ? <span className="text-muted-foreground/60">/</span> : null}
-                <button
-                  type="button"
-                  onClick={() => void go(part.path)}
-                  aria-current={index === all.length - 1 ? "page" : undefined}
-                  className={cn(
-                    "rounded px-1 py-0.5 hover:bg-accent",
-                    index === all.length - 1 ? "font-medium text-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  {part.name}
-                </button>
-              </span>
-            ))}
-          </nav>
-          <div className="ms-auto flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Refresh this folder"
-              title="Reload this folder"
-              onClick={() => void load(path)}
-              className="rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCw className="h-3.5 w-3.5" />}
-            </button>
-            <button
-              type="button"
-              aria-label="New folder"
-              title="New folder here"
-              onClick={() => {
-                setRenaming(null);
-                setCreating("folder");
-                setNewName("");
-              }}
-              className="flex items-center gap-1 rounded border border-border px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              New folder
-            </button>
-            <button
-              type="button"
-              aria-label="New file"
-              title="New text file here"
-              onClick={() => {
-                setRenaming(null);
-                setCreating("file");
-                setNewName("");
-              }}
-              className="flex items-center gap-1 rounded border border-border px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <FilePlus2 className="h-3.5 w-3.5" />
-              New file
-            </button>
-            <label
-              title="Upload files into this folder"
-              className="flex cursor-pointer items-center gap-1 rounded border border-border px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              {uploading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Upload className="h-3.5 w-3.5" />
-              )}
-              Upload
-              <input
-                type="file"
-                multiple
-                aria-label="Upload files into this folder"
-                className="hidden"
-                onChange={(event) => void upload(event.target.files)}
-              />
-            </label>
-          </div>
-        </div>
-
         {error ? (
-          <p role="alert" className="border-b border-border bg-red-500/5 px-3 py-1.5 text-[11px] text-red-600 dark:text-red-400">
+          <p
+            role="alert"
+            className="border-b border-border bg-red-500/5 px-3 py-1.5 text-[11px] text-red-600 dark:text-red-400"
+          >
             {error}
           </p>
         ) : null}
 
-        {transfer ? (
-          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-primary/5 px-3 py-1.5 text-[11px]">
-            <FolderInput className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>
-              {transfer.action === "move" ? "Move" : "Copy"} <span className="font-mono">{transfer.entry.name}</span> into
-              the folder below
-            </span>
-            <div className="ms-auto flex items-center gap-1">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(260px,300px)_minmax(0,1fr)]">
+          {/* The browser: the shape a notebook sidebar has — icons on top, the
+              path under them, folders first, and one column of names. */}
+          <aside className="flex min-h-0 flex-col border-e border-border">
+            <div className="flex items-center gap-0.5 border-b border-border px-2 py-1">
               <button
                 type="button"
-                aria-label={`Confirm ${transfer.action} here`}
-                onClick={() => void commitTransfer()}
-                disabled={busy === transfer.entry.path}
-                className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+                aria-label="Go up one folder"
+                title="Up one folder"
+                disabled={!listing?.parent && path === ""}
+                onClick={() => void go(listing?.parent ?? "")}
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
               >
-                {busy === transfer.entry.path ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                <ArrowUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Refresh this folder"
+                title="Reload this folder"
+                onClick={() => void load(path)}
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                {loading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  `${transfer.action === "move" ? "Move" : "Copy"} here: /${path || "workspace"}`
+                  <RotateCw className="h-3.5 w-3.5" />
                 )}
               </button>
+              <span className="mx-1 h-4 w-px bg-border" aria-hidden />
               <button
                 type="button"
-                aria-label="Cancel the transfer"
-                onClick={() => setTransfer(null)}
-                className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+                aria-label="New folder"
+                title="New folder here"
+                onClick={() => {
+                  setRenaming(null);
+                  setCreating("folder");
+                  setNewName("");
+                }}
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               >
-                Cancel
+                <FolderPlus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="New file"
+                title="New text file here"
+                onClick={() => {
+                  setRenaming(null);
+                  setCreating("file");
+                  setNewName("");
+                }}
+                className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" />
+              </button>
+              <label
+                title="Upload files into this folder"
+                className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                {uploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                <span className="sr-only">Upload files into this folder</span>
+                <input
+                  type="file"
+                  multiple
+                  aria-label="Upload files into this folder"
+                  className="hidden"
+                  onChange={(event) => void upload(event.target.files)}
+                />
+              </label>
+              <button
+                type="button"
+                aria-label={`Sort by ${SORT_LABELS[sortKey]}`}
+                title={`Sorted by ${SORT_LABELS[sortKey].toLowerCase()}, ${sortDirection === "asc" ? "ascending" : "descending"} — click to change`}
+                onClick={() => {
+                  const order: WorkspaceSortKey[] = ["name", "size", "mtime"];
+                  const next = order[(order.indexOf(sortKey) + 1) % order.length];
+                  if (next === sortKey) return;
+                  setSortKey(next);
+                  setSortDirection("asc");
+                }}
+                className="ms-auto flex items-center gap-0.5 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                {SORT_LABELS[sortKey]}
+                <SortMark active direction={sortDirection} />
               </button>
             </div>
-          </div>
-        ) : null}
 
-        <div className="grid grid-cols-[minmax(0,1fr)_88px_132px_136px] items-center gap-2 border-b border-border bg-muted/40 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          <button
-            type="button"
-            onClick={() => sortBy("name")}
-            className="flex items-center gap-1 hover:text-foreground"
-          >
-            Name
-            <SortMark active={sortKey === "name"} direction={sortDirection} />
-          </button>
-          <button
-            type="button"
-            onClick={() => sortBy("size")}
-            className="flex items-center justify-end gap-1 hover:text-foreground"
-          >
-            Size
-            <SortMark active={sortKey === "size"} direction={sortDirection} />
-          </button>
-          <button
-            type="button"
-            onClick={() => sortBy("mtime")}
-            className="flex items-center gap-1 hover:text-foreground"
-          >
-            Modified
-            <SortMark active={sortKey === "mtime"} direction={sortDirection} />
-          </button>
-          <span className="text-right">Actions</span>
-        </div>
+            <nav
+              aria-label="Folder path"
+              className="flex min-w-0 flex-wrap items-center gap-0.5 border-b border-border px-2 py-1 text-[11px]"
+            >
+              {(listing?.parts ?? [{ name: "Workspace", path: "" }]).map((part, index, all) => (
+                <span key={part.path || "root"} className="flex items-center gap-0.5">
+                  {index > 0 ? <span className="text-muted-foreground/60">/</span> : null}
+                  <button
+                    type="button"
+                    onClick={() => void go(part.path)}
+                    aria-current={index === all.length - 1 ? "page" : undefined}
+                    className={cn(
+                      "max-w-[10rem] truncate rounded px-1 py-0.5 hover:bg-accent",
+                      index === all.length - 1
+                        ? "font-medium text-foreground"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {part.name}
+                  </button>
+                </span>
+              ))}
+            </nav>
 
-        {editor ? (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-              <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{editor.path}</span>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                {editor.text.length} characters
-                {editor.text !== editor.original ? " · unsaved" : ""}
-              </span>
-            </div>
-            <textarea
-              aria-label={`Contents of ${editor.path}`}
-              value={editor.text}
-              onChange={(event) =>
-                setEditor((current) => (current ? { ...current, text: event.target.value } : current))
-              }
-              spellCheck={false}
-              className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-[11px] leading-relaxed outline-none"
-            />
-            <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
-              <button
-                type="button"
-                aria-label="Save the file"
-                onClick={() => void saveEditor()}
-                disabled={busy === "save" || editor.text === editor.original}
-                className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
-              >
-                {busy === "save" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
-                Save
-              </button>
-              <button
-                type="button"
-                aria-label="Close the editor without saving"
-                onClick={() => setEditor(null)}
-                className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
-              >
-                Close
-              </button>
-              <span className="ms-auto text-[10px] text-muted-foreground">
-                Saved over the file the engine holds; the console reads it from the same path.
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_320px]">
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {creating ? (
-              <div className="grid grid-cols-[minmax(0,1fr)_88px_132px_136px] items-center gap-2 border-b border-border/60 bg-accent/20 px-3 py-1.5">
-                <div className="flex min-w-0 items-center gap-1.5">
+            {transfer ? (
+              <div className="border-b border-border bg-primary/5 px-2 py-1.5 text-[10px]">
+                <p className="flex items-center gap-1">
+                  <FolderInput className="h-3 w-3 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 truncate">
+                    {transfer.action === "move" ? "Move" : "Copy"}{" "}
+                    <span className="font-mono">{transfer.entry.name}</span> here?
+                  </span>
+                </p>
+                <div className="mt-1 flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={`Confirm ${transfer.action} here`}
+                    onClick={() => void commitTransfer()}
+                    disabled={busy === transfer.entry.path}
+                    className="rounded border border-border bg-background px-1.5 py-0.5 hover:bg-accent disabled:opacity-40"
+                  >
+                    {busy === transfer.entry.path ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      `${transfer.action === "move" ? "Move" : "Copy"} to /${path || "workspace"}`
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cancel the transfer"
+                    onClick={() => setTransfer(null)}
+                    className="rounded border border-border px-1.5 py-0.5 hover:bg-accent"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {creating ? (
+                <div className="flex items-center gap-1 border-b border-border/60 bg-accent/20 px-2 py-1">
                   {creating === "folder" ? (
                     <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                   ) : (
@@ -581,24 +536,20 @@ export default function FileManager() {
                     autoFocus
                     aria-label={creating === "folder" ? "New folder name" : "New file name"}
                     value={newName}
-                    placeholder={creating === "folder" ? "folder name" : "file name, e.g. notes.md"}
+                    placeholder={creating === "folder" ? "new folder" : "new-file.md"}
                     onChange={(event) => setNewName(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") void createEntry();
                       if (event.key === "Escape") setCreating(null);
                     }}
-                    className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
+                    className="w-full rounded border border-border bg-background px-1 py-0.5 font-mono text-[11px]"
                   />
-                </div>
-                <span />
-                <span />
-                <div className="flex items-center justify-end gap-1">
                   <button
                     type="button"
                     aria-label="Create folder"
                     onClick={() => void createEntry()}
                     disabled={busy === "create" || !newName.trim()}
-                    className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+                    className="rounded border border-border px-1 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
                   >
                     {busy === "create" ? <Loader2 className="h-3 w-3 animate-spin" /> : "Create"}
                   </button>
@@ -606,34 +557,32 @@ export default function FileManager() {
                     type="button"
                     aria-label="Cancel new entry"
                     onClick={() => setCreating(null)}
-                    className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+                    className="rounded border border-border px-1 py-0.5 text-[10px] hover:bg-accent"
                   >
-                    Cancel
+                    ✕
                   </button>
                 </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            {!api ? (
-              <p className="px-3 py-8 text-center text-[11px] text-muted-foreground">
-                The engine is not connected, so there is no workspace to browse yet.
-              </p>
-            ) : empty ? (
-              <p className="px-3 py-8 text-center text-[11px] text-muted-foreground">
-                This folder is empty. Upload a file, or write one from the console.
-              </p>
-            ) : (
-              <ul>
-                {entries.map((entry) => (
-                  <li
-                    key={entry.path}
-                    onClick={() => setSelected(entry)}
-                    className={cn(
-                      "grid cursor-pointer grid-cols-[minmax(0,1fr)_88px_132px_136px] items-center gap-2 border-b border-border/40 px-3 py-1 text-[11px] hover:bg-accent/40",
-                      selected?.path === entry.path && "bg-accent/60",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center gap-1.5">
+              {!api ? (
+                <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
+                  The engine is not connected, so there is no workspace to browse yet.
+                </p>
+              ) : empty ? (
+                <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
+                  This folder is empty. Upload a file, or write one from the console.
+                </p>
+              ) : (
+                <ul aria-label="Folder contents">
+                  {entries.map((entry) => (
+                    <li
+                      key={entry.path}
+                      onClick={() => setSelected(entry)}
+                      className={cn(
+                        "group flex cursor-pointer items-center gap-1.5 px-2 py-1 text-[11px] hover:bg-accent/40",
+                        selected?.path === entry.path && "bg-accent/70",
+                      )}
+                    >
                       <KindIcon entry={entry} />
                       {renaming?.path === entry.path ? (
                         <input
@@ -641,18 +590,26 @@ export default function FileManager() {
                           autoFocus
                           aria-label={`New name for ${entry.name}`}
                           value={renaming.name}
-                          onChange={(event) => setRenaming({ path: entry.path, name: event.target.value })}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) =>
+                            setRenaming({ path: entry.path, name: event.target.value })
+                          }
                           onKeyDown={(event) => {
                             if (event.key === "Enter") void commitRename();
                             if (event.key === "Escape") setRenaming(null);
                           }}
-                          className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
+                          className="w-full rounded border border-border bg-background px-1 py-0.5 font-mono text-[11px]"
                         />
                       ) : entry.type === "dir" ? (
                         <button
                           type="button"
-                          onClick={() => void go(entry.path)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelected(entry);
+                            void go(entry.path);
+                          }}
                           className="min-w-0 flex-1 truncate text-left font-mono hover:underline"
+                          title={entry.path}
                         >
                           {entry.name}
                         </button>
@@ -661,111 +618,177 @@ export default function FileManager() {
                           {entry.name}
                         </span>
                       )}
-                    </div>
-                    <span className="text-right font-mono text-[10px] tabular-nums text-muted-foreground">
-                      {entry.type === "dir" ? "—" : formatBytes(entry.size_bytes)}
-                    </span>
-                    <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                      {formatWhen(entry.mtime)}
-                    </span>
-                    <div className="flex items-center justify-end gap-0.5">
                       {entry.type === "file" ? (
-                        <a
-                          href={api?.workspaceDownloadUrl(entry.path) ?? entry.path}
-                          download={entry.name}
-                          aria-label={`Download ${entry.name}`}
-                          title={`Download ${entry.name}`}
-                          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </a>
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                          {formatBytes(entry.size_bytes)}
+                        </span>
                       ) : null}
-                      {entry.type === "file" ? (
+                      <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100">
+                        {entry.type === "file" ? (
+                          <a
+                            href={api?.workspaceDownloadUrl(entry.path) ?? entry.path}
+                            download={entry.name}
+                            aria-label={`Download ${entry.name}`}
+                            title={`Download ${entry.name}`}
+                            onClick={(event) => event.stopPropagation()}
+                            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                          >
+                            <Download className="h-3 w-3" />
+                          </a>
+                        ) : null}
+                        {entry.type === "file" ? (
+                          <button
+                            type="button"
+                            aria-label={`Copy the console path of ${entry.name}`}
+                            title={`Copy ${workspaceConsoleReference(entry.path) ?? entry.path}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void copyPath(entry);
+                            }}
+                            className={cn(
+                              "rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground",
+                              copied === entry.path && "text-green-600 dark:text-green-400",
+                            )}
+                          >
+                            <Copy className="h-3 w-3" />
+                          </button>
+                        ) : null}
+                        {entry.type === "file" ? (
+                          <button
+                            type="button"
+                            aria-label={`Rename ${entry.name}`}
+                            title={`Rename ${entry.name}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setRenaming({ path: entry.path, name: entry.name });
+                            }}
+                            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        ) : null}
                         <button
                           type="button"
-                          aria-label={`Copy the console path of ${entry.name}`}
-                          title={`Copy ${workspaceConsoleReference(entry.path) ?? entry.path}`}
+                          aria-label={`Move ${entry.name}`}
+                          title={`Move ${entry.name} to another folder`}
                           onClick={(event) => {
-                          event.stopPropagation();
-                          void copyPath(entry);
-                        }}
+                            event.stopPropagation();
+                            setArmed(null);
+                            setTransfer({ entry, action: "move" });
+                          }}
+                          className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          <FolderInput className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Copy ${entry.name}`}
+                          title={`Copy ${entry.name} to another folder`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setArmed(null);
+                            setTransfer({ entry, action: "copy" });
+                          }}
+                          className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          <Folders className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={
+                            armed === entry.path
+                              ? `Confirm delete of ${entry.name}`
+                              : `Delete ${entry.name}`
+                          }
+                          title={armed === entry.path ? "Click again to delete" : `Delete ${entry.name}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void remove(entry);
+                          }}
                           className={cn(
-                            "rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground",
-                            copied === entry.path && "text-green-600 dark:text-green-400",
+                            "rounded p-0.5 hover:bg-accent",
+                            armed === entry.path
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-muted-foreground hover:text-foreground",
                           )}
                         >
-                          {copied === entry.path ? <Copy className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5 opacity-70" />}
+                          {busy === entry.path ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
                         </button>
-                      ) : null}
-                      {entry.type === "file" ? (
-                        <button
-                          type="button"
-                          aria-label={`Rename ${entry.name}`}
-                          title={`Rename ${entry.name}`}
-                          onClick={(event) => {
-                          event.stopPropagation();
-                          setRenaming({ path: entry.path, name: entry.name });
-                        }}
-                          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        aria-label={`Move ${entry.name}`}
-                        title={`Move ${entry.name} to another folder`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setArmed(null);
-                          setTransfer({ entry, action: "move" });
-                        }}
-                        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        <FolderInput className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Copy ${entry.name}`}
-                        title={`Copy ${entry.name} to another folder`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setArmed(null);
-                          setTransfer({ entry, action: "copy" });
-                        }}
-                        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        <Folders className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={
-                          armed === entry.path ? `Confirm delete of ${entry.name}` : `Delete ${entry.name}`
-                        }
-                        title={armed === entry.path ? "Click again to delete" : `Delete ${entry.name}`}
-                        onClick={(event) => {
-                        event.stopPropagation();
-                        void remove(entry);
-                      }}
-                        className={cn(
-                          "rounded p-1 hover:bg-accent",
-                          armed === entry.path
-                            ? "text-red-600 dark:text-red-400"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {busy === entry.path ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <p className="border-t border-border px-2 py-1 font-mono text-[10px] text-muted-foreground">
+              {listing?.entries.length ?? 0}{" "}
+              {listing?.entries.length === 1 ? "entry" : "entries"}
+              <span className="ms-2 text-muted-foreground/70">
+                {transfer
+                  ? "pick the folder to land in"
+                  : "hover a row for its actions"}
+              </span>
+            </p>
+          </aside>
+
+          {/* The work area: the editor when a file is open for writing, the
+              preview otherwise. */}
+          {editor ? (
+            <div className="flex min-h-0 flex-col">
+              <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+                <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{editor.path}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {editor.text.length} characters
+                  {editor.text !== editor.original ? " · unsaved" : ""}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close the editor without saving"
+                  title="Close without saving"
+                  onClick={() => setEditor(null)}
+                  className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <textarea
+                aria-label={`Contents of ${editor.path}`}
+                value={editor.text}
+                onChange={(event) =>
+                  setEditor((current) =>
+                    current ? { ...current, text: event.target.value } : current,
+                  )
+                }
+                spellCheck={false}
+                className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-[11px] leading-relaxed outline-none"
+              />
+              <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
+                <button
+                  type="button"
+                  aria-label="Save the file"
+                  onClick={() => void saveEditor()}
+                  disabled={busy === "save" || editor.text === editor.original}
+                  className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+                >
+                  {busy === "save" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Save className="h-3 w-3" />
+                  )}
+                  Save
+                </button>
+                <span className="ms-auto text-[10px] text-muted-foreground">
+                  Save writes over the file the engine holds; the console reads the same path.
+                </span>
+              </div>
+            </div>
+          ) : (
             <FilePreview
               entry={selected}
               api={api}
@@ -773,20 +796,8 @@ export default function FileManager() {
               onAddVector={(entry) => void addVectorLayer(entry)}
               onShowLayer={(entry) => void showLayer(entry)}
             />
-          </div>
-        )}
-
-        <footer className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
-          <span className="font-mono">
-            {listing?.entries.length ?? 0} {listing?.entries.length === 1 ? "entry" : "entries"}
-          </span>
-          <span className="font-mono">/ {path || "workspace"}</span>
-          <span className="ms-auto">
-            {transfer
-              ? "Choose the folder to land in, then confirm."
-              : "Folders open with a click; a file previews on the right. Deleting asks twice."}
-          </span>
-        </footer>
+          )}
+        </div>
       </div>
     </div>
   );

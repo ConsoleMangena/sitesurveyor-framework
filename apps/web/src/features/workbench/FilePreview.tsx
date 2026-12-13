@@ -62,7 +62,7 @@ export default function FilePreview({ entry, api, onEdit, onAddVector, onShowLay
 
   if (!entry) {
     return (
-      <aside className="flex min-h-0 flex-col items-center justify-center gap-2 border-s border-border p-6 text-center">
+      <aside className="flex min-h-0 flex-col items-center justify-center gap-2 p-6 text-center">
         <FileText className="h-6 w-6 text-muted-foreground/60" aria-hidden />
         <p className="text-[11px] leading-snug text-muted-foreground">
           Select a file to see what it is. Folders open with a click, files preview here.
@@ -78,7 +78,7 @@ export default function FilePreview({ entry, api, onEdit, onAddVector, onShowLay
   const shown = !loading && text && !table ? previewText(text) : null;
 
   return (
-    <aside className="flex min-h-0 flex-col border-s border-border">
+    <aside className="flex min-h-0 flex-col">
       <header className="flex items-center gap-1.5 border-b border-border px-3 py-2">
         <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <h3 className="min-w-0 flex-1 truncate font-mono text-[11px]" title={entry.path}>
