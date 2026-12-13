@@ -80,17 +80,33 @@ export interface EngineConnection {
 export const HOSTED_ENGINE_URL_KEY = "wb:engine-url";
 export const HOSTED_ENGINE_TOKEN_KEY = "wb:engine-token";
 
+/**
+ * The engine URL the deployment ships with, if the build sets one.
+ *
+ * A browser has no sidecar to discover, so a web deployment points its users
+ * at a hosted engine with `VITE_ENGINE_URL`. The token is never baked into a
+ * bundle: it is an operator-typed value kept in this browser.
+ */
+export function defaultHostedEngineUrl(): string | null {
+  const raw = (import.meta.env.VITE_ENGINE_URL as string | undefined)?.trim();
+  return raw ? raw.replace(/\/$/, "") : null;
+}
+
 function hostedFromStorage(): EngineConnection | null {
+  let storedUrl = "";
+  let storedToken = "";
   try {
-    const baseUrl = localStorage.getItem(HOSTED_ENGINE_URL_KEY)?.trim();
-    if (!baseUrl) return null;
-    return {
-      baseUrl: baseUrl.replace(/\/$/, ""),
-      token: localStorage.getItem(HOSTED_ENGINE_TOKEN_KEY)?.trim() || undefined,
-    };
+    storedUrl = localStorage.getItem(HOSTED_ENGINE_URL_KEY)?.trim() ?? "";
+    storedToken = localStorage.getItem(HOSTED_ENGINE_TOKEN_KEY)?.trim() ?? "";
   } catch {
-    return null;
+    // Storage unavailable (private mode): the build's default still applies.
   }
+  const baseUrl = storedUrl || defaultHostedEngineUrl();
+  if (!baseUrl) return null;
+  return {
+    baseUrl: baseUrl.replace(/\/$/, ""),
+    token: storedToken || undefined,
+  };
 }
 
 /** Resolve the engine: shell-spawned sidecar first, then a stored hosted URL. */

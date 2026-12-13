@@ -41,7 +41,8 @@ import {
 } from "../../../lib/surveys/sources.ts";
 import { areaText, type SurveyFootprint } from "../../../lib/surveys/footprint.ts";
 import { useSurveyFootprint } from "../../../lib/hooks/useSurveyFootprint.ts";
-import { invokeShell, isTauri } from "@/lib/desktop/tauri";
+import { useNavigate } from "react-router-dom";
+import { canOpenSandbox, openSandbox as openSandboxRoute } from "@/features/workbench/openSandbox";
 import {
   jobSpecFrom,
   jobSpecProblems,
@@ -148,6 +149,7 @@ export default function EarthObservationSetupForm({
   queueing,
   onNavigate,
 }: EarthObservationSetupFormProps) {
+  const navigate = useNavigate();
   const [surveyName, setSurveyName] = useState("");
   const [location, setLocation] = useState("");
   const [category, setCategory] = useState<SurveyCategory>("water");
@@ -168,19 +170,11 @@ export default function EarthObservationSetupForm({
   const [shapefileBusy, setShapefileBusy] = useState(false);
 
   /**
-   * Opens the Sandbox in its own window instead of queueing a guided
-   * survey. A separate window is deliberate: the sandbox is a full-screen
-   * workspace (map, layers, console), and the guided form you filled in
-   * stays intact behind it -- starting afresh there must not lose the
-   * survey you were composing here. The shell keeps one named workbench
-   * window, so repeat clicks re-focus it instead of spawning tabs, and the
-   * place typed above travels with the open as a one-shot localStorage
-   * handoff.
-   *
-   * Desktop shell only: the sandbox drives the local Python engine the shell
-   * spawns, so a browser build has nothing behind the button. Nothing that
-   * calls this is rendered there -- both the notice button and the type
-   * picker's action are gated on `isTauri()`.
+   * Opens the Sandbox instead of queueing a guided survey, with the place
+   * typed above carried across. On the desktop the shell opens its own
+   * window (one named window, so repeat clicks re-focus it) over the engine
+   * it spawns; in the browser the same page opens as a route against the
+   * hosted engine, and the route carries the place in its query string.
    */
   const openSandbox = async () => {
     const handoff = {
@@ -190,10 +184,8 @@ export default function EarthObservationSetupForm({
       client: surveyName.trim() || undefined,
     };
     try {
-      localStorage.setItem("wb:handoff-aoi", JSON.stringify(handoff));
-    } catch { /* the shell window still opens; the sandbox just starts at its default AOI */ }
-    try {
-      await invokeShell("workbench_open");
+      const route = await openSandboxRoute(handoff);
+      if (route) navigate(route);
     } catch (err) {
       toast.error("Could not open the Sandbox", {
         description: err instanceof Error ? err.message : "The engine could not be started.",
@@ -372,7 +364,7 @@ export default function EarthObservationSetupForm({
               Guided surveys run in the cloud and are filed under the project they belong to —
               its files and results stay together.
             </p>
-            {isTauri() ? (
+            {canOpenSandbox() ? (
               <div className="mt-4 flex flex-col items-center gap-2">
                 <Button
                   type="button"
@@ -436,7 +428,7 @@ export default function EarthObservationSetupForm({
                   value={category}
                   onChange={(id) => setCategory(id)}
                   disabled={saving}
-                  onOpenSandbox={isTauri() ? () => void openSandbox() : undefined}
+                  onOpenSandbox={canOpenSandbox() ? () => void openSandbox() : undefined}
                 />
               </div>
           </SetupPanel>

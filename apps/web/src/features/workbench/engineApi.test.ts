@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EngineApi, describeEngineError } from "./engineApi";
+import { EngineApi, connectEngine, describeEngineError } from "./engineApi";
 
 const target = { lat: -19.5, lon: 29.85, half_deg: 0, client: "", address: "" };
 
@@ -94,5 +94,41 @@ describe("EngineApi failures", () => {
 
     const error = await api.setTarget(target).catch((failure: Error) => failure);
     expect((error as Error).message).toBe("/target → HTTP 502 — Bad Gateway");
+  });
+});
+
+describe("the engine a web deployment points at", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+  });
+
+  it("connects to the build's default when this browser has no stored URL", async () => {
+    vi.stubEnv("VITE_ENGINE_URL", "https://eo.example.com/");
+    localStorage.clear();
+
+    // A trailing slash never reaches the engine: every path is joined onto it.
+    await expect(connectEngine(() => {})).resolves.toEqual({
+      baseUrl: "https://eo.example.com",
+      token: undefined,
+    });
+  });
+
+  it("prefers the URL the operator typed over the build's default", async () => {
+    vi.stubEnv("VITE_ENGINE_URL", "https://eo.example.com");
+    localStorage.setItem("wb:engine-url", "https://their-own-engine.example.com");
+    localStorage.setItem("wb:engine-token", " s3cret ");
+
+    await expect(connectEngine(() => {})).resolves.toEqual({
+      baseUrl: "https://their-own-engine.example.com",
+      token: "s3cret",
+    });
+  });
+
+  it("reports no engine when the build ships no default and nothing is stored", async () => {
+    vi.stubEnv("VITE_ENGINE_URL", "");
+    localStorage.clear();
+
+    await expect(connectEngine(() => {})).resolves.toBeNull();
   });
 });

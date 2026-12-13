@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import WorkspaceShell from "./WorkspaceShell";
 import type { UiUser } from "@/features/workspace/types";
@@ -35,18 +36,21 @@ const user: UiUser = {
 };
 
 function renderShell(isProjectFullscreen: boolean) {
+  // The header's Sandbox button is a route now, so the shell needs a router.
   return render(
-    <WorkspaceShell
-      user={user}
-      activeView="satellite"
-      navGroups={[]}
-      accountLabel="Business account"
-      isProjectFullscreen={isProjectFullscreen}
-      onChangeView={vi.fn()}
-      onLogout={vi.fn()}
-    >
-      <button>Workbench control</button>
-    </WorkspaceShell>,
+    <MemoryRouter initialEntries={["/workspace"]}>
+      <WorkspaceShell
+        user={user}
+        activeView="satellite"
+        navGroups={[]}
+        accountLabel="Business account"
+        isProjectFullscreen={isProjectFullscreen}
+        onChangeView={vi.fn()}
+        onLogout={vi.fn()}
+      >
+        <button>Workbench control</button>
+      </WorkspaceShell>
+    </MemoryRouter>,
   );
 }
 

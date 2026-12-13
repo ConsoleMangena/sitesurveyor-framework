@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import EarthObservationSetupForm from "./EarthObservationSetupForm.tsx";
 import { initialForm } from "./model.ts";
@@ -10,8 +11,9 @@ const createJob = vi.fn();
 const isTauri = vi.fn(() => false);
 const invokeShell = vi.fn();
 
-// The Sandbox belongs to the desktop shell: it drives the local Python engine
-// the shell spawns, so the browser build must never offer a way into it.
+// The Sandbox opens in either host: the shell gives it a window over the local
+// engine, the browser gives it the `/workbench` route over a hosted one. Only
+// the transport differs, so both are exercised here.
 vi.mock("@/lib/desktop/tauri", () => ({
   isTauri: () => isTauri(),
   invokeShell: (...args: unknown[]) => invokeShell(...args),
@@ -28,9 +30,22 @@ vi.mock("../../../lib/repositories/jobs.ts", () => ({
 
 const MEASURED_KM2 = 668.4;
 
+/** Where the router ended up, so a browser open can be observed. */
+function LocationProbe() {
+  const location = useLocation();
+  return <p data-testid="location">{`${location.pathname}${location.search}`}</p>;
+}
+
 function renderForm(props: Partial<React.ComponentProps<typeof EarthObservationSetupForm>> = {}) {
   return render(
-    <EarthObservationSetupForm
+    <MemoryRouter initialEntries={["/workspace/earth-observation"]}>
+      <Routes>
+        <Route
+          path="*"
+          element={
+            <>
+              <LocationProbe />
+              <EarthObservationSetupForm
       workspaceId="11111111-1111-1111-1111-111111111111"
       values={initialForm()}
       onChange={vi.fn()}
@@ -39,10 +54,15 @@ function renderForm(props: Partial<React.ComponentProps<typeof EarthObservationS
       projectName="Project One"
       busy={false}
       queueing={false}
-      footprint={null}
-      footprintLoading={false}
-      {...props}
-    />,
+                footprint={null}
+                footprintLoading={false}
+                {...props}
+              />
+            </>
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
   );
 }
 
@@ -113,22 +133,32 @@ describe("Earth Observation survey creation", () => {
     expect(onCreateSurvey).toHaveBeenCalledWith(expect.objectContaining({ id: "survey-1", project_id: "project-1" }));
   });
 
-  it("offers no way into the Sandbox from the browser build", () => {
+  it("offers the Sandbox from a project on the web too", () => {
     renderForm({ projectContextId: null, projectName: undefined });
-    expect(screen.queryByRole("button", { name: /Open Sandbox/ })).toBeNull();
-    expect(screen.queryByText(/analyse this machine locally/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /Open Sandbox/ })).toBeInTheDocument();
+    expect(screen.getByText(/the Sandbox needs no project/i)).toBeInTheDocument();
   });
 
-  it("keeps the Sandbox out of the survey-type picker on the web", () => {
+  it("adds the Sandbox to the survey-type picker on the web", () => {
     renderForm();
     expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: /Open Sandbox/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Open Sandbox/ })).toBeInTheDocument();
   });
 
-  it("offers the Sandbox beside the survey types on the desktop shell", () => {
-    isTauri.mockReturnValue(true);
+  it("takes the browser to the Sandbox route, carrying the typed place", async () => {
+    localStorage.clear();
     renderForm();
-    expect(screen.getByRole("button", { name: /Open Sandbox/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Open Sandbox/ }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toContain("/workbench?lat=-19.50487"),
+    );
+    const search = screen.getByTestId("location").textContent ?? "";
+    expect(search).toContain("lon=29.84598");
+    expect(search).toContain("halfDeg=0.12");
+    // The engine window and the browser route read the same handoff.
+    expect(invokeShell).not.toHaveBeenCalled();
   });
 
   it("opens the Sandbox from the desktop shell, carrying the typed place", async () => {

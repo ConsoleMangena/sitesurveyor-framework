@@ -1,15 +1,17 @@
 /**
- * The Sandbox page: a QGIS-style window over the local Python engine.
+ * The Sandbox page: a QGIS-style window over an Earth Observation engine.
  *
- * Loaded at `/workbench` by the desktop shell's sandbox window (see
- * `apps/desktop/src-tauri/src/engine.rs`). The shell spawns the engine sidecar;
- * this page connects to it and lays out the layer tree, map canvas, run panel
- * and the log/sites/artifacts tabs.
+ * One page, two hosts. The desktop shell loads it at `/workbench` in its own
+ * window and spawns the engine sidecar (see
+ * `apps/desktop/src-tauri/src/engine.rs`); a browser loads the same route
+ * in-app and connects to a hosted engine over HTTPS. Either way the page lays
+ * out the layer tree, map canvas, run panel and the log/sites/artifacts tabs.
  */
 
-import { Crosshair, FilePlus2, FolderOpen, Loader2, PanelLeft, PanelRight, PenTool, RefreshCw, Ruler, Satellite, Save, SquareDashed, X } from "lucide-react";
+import { ArrowLeft, Crosshair, FilePlus2, FolderOpen, Loader2, PanelLeft, PanelRight, PenTool, RefreshCw, Ruler, Satellite, Save, SquareDashed, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { isTauri, loadWindow } from "@/lib/desktop/tauri";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
@@ -32,6 +34,7 @@ import {
   saveSidebarWidth,
   type SidebarSide,
 } from "./sandboxSidebar";
+import { HOSTED_ENGINE_URL_KEY, defaultHostedEngineUrl } from "./engineApi";
 import { useWorkbenchStore } from "./workbench-store";
 import { clampHalfDeg } from "./vectors";
 
@@ -80,7 +83,13 @@ function ToolButton({
 function HostedEngineForm() {
   const connectHosted = useWorkbenchStore((s) => s.connectHosted);
   const connection = useWorkbenchStore((s) => s.connection);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(() => {
+    try {
+      return localStorage.getItem(HOSTED_ENGINE_URL_KEY) ?? defaultHostedEngineUrl() ?? "";
+    } catch {
+      return defaultHostedEngineUrl() ?? "";
+    }
+  });
   const [token, setToken] = useState("");
 
   return (
@@ -122,7 +131,7 @@ function HostedEngineForm() {
 /**
  * The engine is not reachable. On the desktop shell that is a setup question
  * ("which Python?"), so the shell's interpreter report takes the screen; in a
- * browser there is no Python to find and the hosted engine is the only road.
+ * browser there is no Python to find, so the page asks for the engine's URL.
  */
 function Offline() {
   const connect = useWorkbenchStore((s) => s.connect);
@@ -139,20 +148,21 @@ function Offline() {
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center">
       <Satellite className="h-10 w-10 text-muted-foreground" />
       <div className="max-w-md space-y-2">
-        <h2 className="text-lg font-semibold">The engine is not reachable</h2>
+        <h2 className="text-lg font-semibold">Connect the Sandbox to an engine</h2>
         <p className="text-sm text-muted-foreground">
-          The sandbox drives the Earth Observation engine that lives in{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">apps/engine</code> on the
-          machine it runs on. It needs the desktop shell (Tauri) to find and start that Python.
+          The Sandbox is a window onto the Earth Observation engine — the Python service in{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">apps/engine</code>. In the
+          browser it reaches one over HTTPS, so point this page at your workspace&apos;s instance.
         </p>
         <p className="text-sm text-muted-foreground">
-          Or connect to a hosted engine instance (the same app, deployed with{" "}
-          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">ENGINE_API_TOKEN</code> set):
+          The URL is the deployed engine (started with{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">ENGINE_API_TOKEN</code> set),
+          and the token is that same value:
         </p>
         <HostedEngineForm />
         <p className="text-xs text-muted-foreground">
           The full Python console runs only against a local engine; a hosted instance serves layers,
-          surveys and the time-series tool.
+          surveys and the time-series tool. The connection is remembered in this browser.
         </p>
       </div>
     </div>
@@ -160,6 +170,7 @@ function Offline() {
 }
 
 export default function WorkbenchPage() {
+  const navigate = useNavigate();
   const connection = useWorkbenchStore((s) => s.connection);
   const connect = useWorkbenchStore((s) => s.connect);
   const refresh = useWorkbenchStore((s) => s.refresh);
@@ -624,16 +635,28 @@ export default function WorkbenchPage() {
             </button>
           </div>
 
-          {isTauri() && (
-            <button
-              type="button"
-              onClick={() => void closeWindow()}
-              aria-label="Close sandbox"
-              title="Close the Sandbox window"
-              className="rounded p-1.5 hover:bg-accent"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+          {isTauri() ? (
+            <button
+              type="button"
+              onClick={() => void closeWindow()}
+              aria-label="Close sandbox"
+              title="Close the Sandbox window"
+              className="rounded p-1.5 hover:bg-accent"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            /* The browser has no window to close: the sandbox is a route, so
+               the same corner offers the way back to the workspace. */
+            <button
+              type="button"
+              onClick={() => navigate("/workspace")}
+              aria-label="Back to the workspace"
+              title="Back to the workspace"
+              className="rounded p-1.5 hover:bg-accent"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </button>
           )}
         </div>
       </header>
