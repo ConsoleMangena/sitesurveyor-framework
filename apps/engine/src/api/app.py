@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 import src.config as cfg
+import src.console_env as console_env
 import src.geodetic as geodetic
 from main import CATEGORY_REQUIRED_FILES, check_data_present
 from src.api import inventory, tiles, workspace
@@ -369,6 +370,10 @@ def create_app() -> FastAPI:
     # ------------------------------------------------------------ state
 
     def _aoi() -> dict[str, Any]:
+        # The console binds this same object as `aoi`, so the workbench can show
+        # the numbers a snippet will see -- area included -- without recomputing
+        # them a second way.
+        shape = console_env.from_context(cfg.SiteContext.current())
         return {
             "lat": cfg.TARGET_LAT,
             "lon": cfg.TARGET_LON,
@@ -379,6 +384,9 @@ def create_app() -> FastAPI:
             "epsg": cfg.EPSG,
             "cell_m": cfg.CELL,
             "polygon": [list(p) for p in cfg.POLYGON] if getattr(cfg, "POLYGON", None) else None,
+            "drawn": shape.is_ring,
+            "vertices": len(shape.vertices),
+            "area_km2": round(shape.area_km2, 1),
         }
 
     @app.get("/health")

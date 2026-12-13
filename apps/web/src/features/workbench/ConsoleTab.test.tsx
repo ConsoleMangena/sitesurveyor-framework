@@ -92,6 +92,9 @@ describe("ConsoleTab", () => {
           epsg: 32735,
           cell_m: 30,
           polygon: [[29.75, -19.6], [29.95, -19.6], [29.95, -19.4], [29.75, -19.4], [29.75, -19.6]],
+          drawn: true,
+          vertices: 4,
+          area_km2: 464.1,
         },
         client: "Acme",
         has_api_key: false,
@@ -100,9 +103,14 @@ describe("ConsoleTab", () => {
     });
 
     render(<ConsoleTab />);
-    // The chip names the variable, and counts the drawn corners once.
-    const chip = screen.getByTitle(/aoi · geometry · site are in scope/);
-    expect(chip.textContent).toBe("aoi · 4 pt");
+    // The AOI is written out, not hidden in a tooltip: what `aoi` is, how big,
+    // and where -- plus the names in scope.
+    expect(screen.getByText(/ring · 4 corners/)).toBeTruthy();
+    expect(screen.getByText(/km²/)).toBeTruthy();
+    expect(screen.getByText(/centre -19\.50000, 29\.85000/)).toBeTruthy();
+    expect(screen.getByText("in scope: aoi · geometry · site")).toBeTruthy();
+    // Its ring is the engine's, so there is nothing left to apply.
+    expect(screen.queryByRole("button", { name: /map ring not applied/ })).toBeNull();
 
     typeCode("print(aoi.bounds)");
     fireEvent.click(screen.getByRole("button", { name: /Run/ }));
@@ -127,7 +135,34 @@ describe("ConsoleTab", () => {
 
     await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
     expect(exec.mock.calls[0][3]).toBeNull();
-    expect(screen.getByTitle(/engine default area/).textContent).toBe("aoi");
+    // The strip still says a name is in scope, with no numbers to quote yet.
+    expect(screen.getByText("engine default area")).toBeTruthy();
+  });
+
+  it("flags a drawn ring the engine has not applied, and applies it on click", async () => {
+    const applyTarget = vi.fn().mockResolvedValue(undefined);
+    const ring: Array<[number, number]> = [[29.75, -19.6], [29.95, -19.6], [29.95, -19.4], [29.75, -19.4]];
+    useWorkbenchStore.setState({ api: mockApi(), applyTarget, aoiPolygon: ring, health: null });
+
+    render(<ConsoleTab />);
+    expect(screen.getByText("engine default area")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /map ring not applied/ }));
+
+    await vi.waitFor(() => expect(applyTarget).toHaveBeenCalledTimes(1));
+    expect(applyTarget.mock.calls[0][0]).toMatchObject({ lat: -19.5, lon: 29.85, polygon: ring });
+  });
+
+  it("inserts aoi into the editor when the AOI strip is clicked", () => {
+    render(<ConsoleTab />);
+    const editor = screen.getByRole("textbox", {
+      name: "Python code to run in the engine",
+    }) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "print()" } });
+    editor.setSelectionRange(6, 6);
+
+    fireEvent.click(screen.getByRole("button", { name: /aoi/ }));
+
+    expect(editor.value).toBe("print(aoi)");
   });
 
   it("runs the code through the job flow when Run is clicked", async () => {

@@ -14,6 +14,12 @@ export interface EngineAoi {
   epsg: number;
   cell_m: number;
   polygon?: Array<[number, number]> | null;
+  /** True when the ring was drawn, false for the square AOI (console `aoi.drawn`). */
+  drawn?: boolean;
+  /** Corners of the ring, as the console's `aoi` counts them. */
+  vertices?: number;
+  /** Planar area the console's `aoi.area_km2` reports. */
+  area_km2?: number;
 }
 
 export interface ProviderCoverage {

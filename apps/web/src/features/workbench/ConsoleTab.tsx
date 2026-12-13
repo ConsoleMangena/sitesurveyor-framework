@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { backspaceIndent, completePythonToken, highlightPython, indentForNextLine } from "./pythonHighlight";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
+import { ringAoi } from "./vectors";
 import type { ConsoleSite, ScriptFile } from "./engineApi";
 import type { FileArtifact } from "./types";
 
@@ -214,6 +215,8 @@ export default function ConsoleTab() {
   const job = useWorkbenchStore((s) => s.job);
   const log = useWorkbenchStore((s) => s.log);
   const health = useWorkbenchStore((s) => s.health);
+  const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
+  const applyTarget = useWorkbenchStore((s) => s.applyTarget);
   const startJob = useWorkbenchStore((s) => s.startJob);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
 
@@ -245,16 +248,29 @@ export default function ConsoleTab() {
     return closed ? ring.length - 1 : ring.length;
   }, [health]);
 
-  /** What the `aoi` chip promises: the numbers the snippet will see. */
-  const aoiTitle = useMemo(() => {
+  /**
+   * The AOI the next run processes, written out in the strip above the editor.
+   *
+   * A tooltip is not enough for the one name an analyst is expected to type, so
+   * the numbers the snippet will see are always visible -- and a click on the
+   * strip drops `aoi` in at the caret.
+   */
+  const aoiSummary = useMemo(() => {
     const aoi = health?.aoi;
-    if (!aoi) return "aoi: the engine default area, until the workbench reports one";
-    const shape = aoiCorners ? `drawn ring, ${aoiCorners} corners` : `square, ±${aoi.half_deg}°`;
-    return (
-      `aoi · geometry · site are in scope — ${shape} at ${aoi.lat.toFixed(5)}, ${aoi.lon.toFixed(5)}. ` +
-      "Try print(aoi), aoi.bounds, aoi.area_km2 or aoi.geojson."
-    );
+    if (!aoi) return "engine default area";
+    const drawn = aoi.drawn ?? aoiCorners > 0;
+    const corners = aoi.vertices ?? aoiCorners;
+    const shape = drawn ? `ring${corners ? ` · ${corners} corners` : ""}` : `square · ±${aoi.half_deg}°`;
+    const area = typeof aoi.area_km2 === "number"
+      ? ` · ${aoi.area_km2.toLocaleString(undefined, { maximumFractionDigits: 1 })} km²`
+      : "";
+    return `${shape}${area} · centre ${aoi.lat.toFixed(5)}, ${aoi.lon.toFixed(5)}`;
   }, [health, aoiCorners]);
+
+  const aoiTitle = useMemo(
+    () => `aoi — ${aoiSummary}. Click to insert aoi. In scope: aoi, geometry and site.`,
+    [aoiSummary],
+  );
 
   const [code, setCode] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState(300);
@@ -264,6 +280,52 @@ export default function ConsoleTab() {
   const [scriptFiles, setScriptFiles] = useState<ScriptFile[] | null>(null);
   const [scriptName, setScriptName] = useState("");
   const [saveOpen, setSaveOpen] = useState(false);
+  /**
+   * A ring on the map the engine has not been pointed at yet.
+   *
+   * The strip quotes the engine's AOI, because that is what a run processes and
+   * where its outputs land. When the map holds a different ring, say so here --
+   * silently running the old one is how a result ends up over the wrong place.
+   */
+  const pendingRing = useMemo<Array<[number, number]> | null>(() => {
+    if (!aoiPolygon?.length) return null;
+    const applied = health?.aoi?.polygon ?? null;
+    const same = applied?.length === aoiPolygon.length
+      && applied.every(([lon, lat], index) => lon === aoiPolygon[index][0] && lat === aoiPolygon[index][1]);
+    return same ? null : aoiPolygon;
+  }, [aoiPolygon, health]);
+
+  /** Point the engine at the drawn ring, so this console runs over it. */
+  const applyDrawnRing = useCallback(async () => {
+    if (!pendingRing) return;
+    const fitted = ringAoi(pendingRing);
+    try {
+      await applyTarget({
+        lat: fitted.lat,
+        lon: fitted.lon,
+        half_deg: fitted.halfDeg,
+        client: health?.client ?? "",
+        address: "",
+        polygon: pendingRing,
+      });
+    } catch (error) {
+      appendLog(`!! could not apply the drawn AOI: ${message(error)}`);
+    }
+  }, [pendingRing, applyTarget, health, appendLog]);
+
+  /** Drop `aoi` into the editor: the reason the strip is clickable at all. */
+  const insertAoi = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const from = editor.selectionStart ?? code.length;
+    const to = editor.selectionEnd ?? from;
+    setCode(`${code.slice(0, from)}aoi${code.slice(to)}`);
+    requestAnimationFrame(() => {
+      editor.focus();
+      editor.setSelectionRange(from + 3, from + 3);
+    });
+  }, [code]);
+
   const [history, setHistory] = useState<string[]>(() => loadHistory());
   // Visibility state: focus mode (full-screen editor), font size, soft wrap
   // and the editor/output split -- all remembered across sessions.
@@ -901,17 +963,37 @@ export default function ConsoleTab() {
           : "h-full",
       )}
     >
+      {/* The AOI this console runs against. Visible, because `aoi` is the name a
+          snippet is expected to reach for; a click puts it in the editor. */}
+      <div className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-border bg-muted/30 px-3 py-1 text-[10px] text-muted-foreground">
+        <button
+          type="button"
+          onClick={insertAoi}
+          title={aoiTitle}
+          className="flex min-w-0 items-center gap-x-2 rounded text-left hover:text-foreground"
+        >
+          <span className="rounded bg-primary/10 px-1 py-px font-mono text-[9px] font-semibold text-primary">
+            aoi
+          </span>
+          <span className="min-w-0 truncate text-foreground/80">{aoiSummary}</span>
+        </button>
+        {pendingRing ? (
+          <button
+            type="button"
+            onClick={() => void applyDrawnRing()}
+            title="The map has a ring the engine is not pointed at yet. Apply it so this run processes that area."
+            className="rounded border border-amber-500/40 px-1 py-px text-[9px] text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+          >
+            map ring not applied — apply
+          </button>
+        ) : null}
+        <span className="ms-auto hidden shrink-0 md:inline">in scope: aoi · geometry · site</span>
+      </div>
       <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1">
         <h2 className="flex items-center" aria-label="Python console" title="Python console">
           <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-5 w-5" />
           <span className="sr-only">Python console</span>
         </h2>
-        <span
-          className="shrink-0 rounded bg-primary/10 px-1 py-px font-mono text-[9px] font-semibold text-primary"
-          title={aoiTitle}
-        >
-          aoi{aoiCorners ? ` · ${aoiCorners} pt` : ""}
-        </span>
         <span className="hidden min-w-0 flex-1 truncate text-[10px] text-muted-foreground md:block">
           engine env · <code className="font-mono">import src.config as cfg</code> · Ctrl+Enter runs the selection
         </span>
