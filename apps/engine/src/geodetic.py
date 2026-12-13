@@ -23,6 +23,17 @@ Credential-gated (soft-skip without ``EARTHDATA_TOKEN``):
                      the AOI's SWOT granule coverage from CMR is still recorded.
   * ``grace-fo``   — GRACE-FO terrestrial water storage; regional context only, so
                      its reading is never judged against site detections.
+  * ``goco06s``    — satellite free-air gravity from a GOCO06s-class model grid
+                     (``GEODETIC_GRAVITY_GRID``, or a provisioned
+                     ``data/external/geodetic_goco06s_freeair.tif``); a regional
+                     trend the minerals engine may use, never a survey.
+
+Every reading declares itself geodetic: ``kind``, and for elevations ``datum``, the
+``geoid_m`` that was removed and where that value came from. ICESat-2 measures height
+above the WGS84 ellipsoid while every orthometric product — Copernicus DEM included —
+measures height above the EGM2008 geoid. Over Zimbabwe that difference is of order
++25 m, five times the cross-check tolerance, so it is removed before anything is
+compared; otherwise the verdict describes the datum, not the elevation.
 """
 
 from __future__ import annotations
@@ -34,6 +45,8 @@ from pathlib import Path
 from typing import Any
 
 import requests
+
+from src.utils.geoid import resolve_undulation
 
 logger = logging.getLogger("sitesurveyor.geodetic")
 
@@ -56,6 +69,13 @@ GEODETIC_OVERLAYS: dict[str, dict[str, str]] = {
         "resolution": "~300 km (regional context only)",
         "revisit": "monthly",
         "cross_checks": "water",
+    },
+    "goco06s": {
+        "label": "GOCO06s satellite free-air gravity (regional trend)",
+        "provider": "ESA · GFZ · TU Graz",
+        "resolution": "~60 km half-wavelength — regional trend only",
+        "revisit": "static (multi-year mean field)",
+        "cross_checks": "minerals",
     },
     "icesat2": {
         "label": "ICESat-2 laser altimetry",
@@ -86,6 +106,21 @@ _COG_MIRROR = os.getenv(
     "SITESURVEYOR_COG_MIRROR", "https://copernicus-dem-30m.s3.amazonaws.com"
 )
 _ELEV_TOLERANCE_M = float(os.getenv("GEODETIC_ELEV_TOLERANCE_M", "5"))
+
+#: The geoid undulation spans roughly -106..+85 m worldwide. A larger apparent
+#: "undulation" is not a datum offset but a disagreement in the data, and removing it
+#: would hide exactly the failure the elevation cross-check exists to find.
+_ELEV_PLAUSIBLE_GEOID_M = 120.0
+
+#: The satellite gravity layer, written where the layer tree and the gravity engine
+#: look for it. The name says where the field came from: an analyst reads a file name
+#: in the layer list long before they read a citation.
+GOCO06S_LAYER = "geodetic_goco06s_freeair.tif"
+GRAVITY_MODEL_ENV = "GEODETIC_GRAVITY_GRID"
+GOCO06S_CITATION = (
+    "GOCO06s satellite free-air gravity (Kvas et al. 2021; ESA · GFZ · TU Graz) — "
+    "geodetic satellite model at ~60 km half-wavelength, not a gravity survey"
+)
 _MAX_COG_TILES = 16
 
 
@@ -121,25 +156,57 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 # --------------------------------------------------------------------------- #
 
 def elevation_reading(
-    lat: float, lon: float, value_m: float, dem_m: float, tolerance_m: float
+    lat: float,
+    lon: float,
+    value_m: float,
+    dem_m: float,
+    tolerance_m: float,
+    geoid_m: float | None = None,
+    geoid_source: str = "none",
 ) -> dict[str, Any]:
     """One ICESat-2 ATL06 point against the run's DEM at the same spot.
 
-    ``consistent_with_imagery`` is the cross-check verdict: the laser-measured
-    surface agrees with the elevation the imagery pipeline used when the two are
-    within the tolerance.
+    ``value_m`` must already be orthometric: ATL06 reports height above the WGS84
+    ellipsoid, so the caller removes the geoid undulation first and passes what it
+    removed. ``consistent_with_imagery`` is the cross-check verdict — but only when
+    the two heights are in one datum. With no undulation, or with one outside the
+    geoid's own range, the verdict is None: an unjudged reading is not a disagreement,
+    and guessing a datum is how a good DEM gets reported as a broken one.
     """
     delta = value_m - dem_m
+    judged = geoid_m is not None and abs(geoid_m) <= _ELEV_PLAUSIBLE_GEOID_M
+    if geoid_m is None:
+        note = (
+            "ICESat-2 ATL06 height left in its ellipsoidal datum — no geoid grid and "
+            f"no offset to estimate; not judged against the run DEM ({dem_m:.1f} m)"
+        )
+    elif not judged:
+        note = (
+            f"ICESat-2 ATL06 and the run DEM differ by {geoid_m:.1f} m, outside the "
+            "geoid's range: that is a data disagreement, not a datum; not judged"
+        )
+    else:
+        note = (
+            f"ICESat-2 ATL06 ellipsoidal height, geoid N {geoid_m:.1f} m removed "
+            f"({geoid_source}) vs run DEM ({dem_m:.1f} m, EGM2008); "
+            f"tolerance ±{tolerance_m:g} m"
+        )
     return {
+        "kind": "geodetic",
         "source": "icesat2",
         "metric": "land_surface_elevation_m",
         "lat": round(lat, 6),
         "lon": round(lon, 6),
         "value": round(value_m, 2),
         "unit": "m",
+        "datum": "EGM2008 orthometric" if judged else (
+            "ellipsoidal vs orthometric — not compared" if geoid_m is None else "datum mismatch"
+        ),
+        "geoid_m": round(geoid_m, 2) if geoid_m is not None else None,
+        "geoid_source": geoid_source,
         "delta_m": round(delta, 2),
-        "consistent_with_imagery": abs(delta) <= tolerance_m,
-        "note": f"ICESat-2 ATL06 vs run DEM ({dem_m:.1f} m); tolerance ±{tolerance_m:g} m",
+        "consistent_with_imagery": (abs(delta) <= tolerance_m) if judged else None,
+        "note": note,
     }
 
 
@@ -455,14 +522,24 @@ def _sample_raster(path: Path, lat: float, lon: float) -> float | None:
 # --------------------------------------------------------------------------- #
 
 def _icesat2_readings(bbox: tuple[float, float, float, float]) -> list[dict[str, Any]]:
+    """ICESat-2 land-surface points, converted to the DEM's datum before comparison."""
     points = fetch_icesat2_points(bbox)
-    readings: list[dict[str, Any]] = []
+    samples: list[tuple[float, float, float, float]] = []
     for point in points:
         dem_m = sample_dem(point["lat"], point["lon"])
         if dem_m is None:
             continue
+        samples.append((point["lat"], point["lon"], point["h"], dem_m))
+    if not samples:
+        return []
+    undulation, geoid_source = resolve_undulation(samples)
+    readings: list[dict[str, Any]] = []
+    for lat, lon, ellipsoidal_m, dem_m in samples:
+        orthometric_m = ellipsoidal_m if undulation is None else ellipsoidal_m - undulation
         readings.append(
-            elevation_reading(point["lat"], point["lon"], point["h"], dem_m, _ELEV_TOLERANCE_M)
+            elevation_reading(
+                lat, lon, orthometric_m, dem_m, _ELEV_TOLERANCE_M, undulation, geoid_source
+            )
         )
     return readings
 
@@ -521,6 +598,182 @@ def _grace_reading(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
     )
 
 
+def free_air_trend(
+    samples: list[tuple[float, float, float]],
+) -> dict[str, float] | None:
+    """Mean free-air anomaly and the tilt of a plane fitted through the samples.
+
+    A satellite-only gravity model resolves ~60–80 km. Over a 2–55 km AOI it carries
+    a level and a tilt, not a density contact, so the only honest summary is the mean
+    anomaly and the gradient of the fitted plane — never a 30 m raster pretending to
+    be a survey. ``gradient_azimuth_deg`` is the direction of increase, clockwise from
+    north.
+    """
+    if len(samples) < 3:
+        return None
+    n = float(len(samples))
+    lat0 = sum(lat for lat, _lon, _value in samples) / n
+    lon0 = sum(lon for _lat, lon, _value in samples) / n
+    km_per_deg_lat = 110.574
+    km_per_deg_lon = 111.320 * math.cos(math.radians(lat0))
+    xs = [(lon - lon0) * km_per_deg_lon for _lat, lon, _value in samples]
+    ys = [(lat - lat0) * km_per_deg_lat for lat, _lon, _value in samples]
+    zs = [value for _lat, _lon, value in samples]
+    solution = _solve3(
+        [
+            [n, sum(xs), sum(ys)],
+            [sum(xs), sum(x * x for x in xs), sum(x * y for x, y in zip(xs, ys))],
+            [sum(ys), sum(x * y for x, y in zip(xs, ys)), sum(y * y for y in ys)],
+        ],
+        [sum(zs), sum(x * z for x, z in zip(xs, zs)), sum(y * z for y, z in zip(ys, zs))],
+    )
+    if solution is None:
+        return None
+    level, east_west, north_south = solution
+    return {
+        "mean_mgal": level,
+        "gradient_mgal_per_km": math.hypot(east_west, north_south),
+        "gradient_azimuth_deg": (math.degrees(math.atan2(east_west, north_south)) + 360.0) % 360.0,
+        "samples": n,
+    }
+
+
+def _solve3(matrix: list[list[float]], rhs: list[float]) -> tuple[float, float, float] | None:
+    """Gauss-Jordan solve of a 3x3 system, or None when the samples are degenerate."""
+    rows = [row[:] + [value] for row, value in zip(matrix, rhs)]
+    for col in range(3):
+        pivot = max(range(col, 3), key=lambda index: abs(rows[index][col]))
+        if abs(rows[pivot][col]) < 1e-9:
+            return None
+        rows[col], rows[pivot] = rows[pivot], rows[col]
+        for index in range(3):
+            if index == col:
+                continue
+            factor = rows[index][col] / rows[col][col]
+            for k in range(col, 4):
+                rows[index][k] -= factor * rows[col][k]
+    return (
+        rows[0][3] / rows[0][0],
+        rows[1][3] / rows[1][1],
+        rows[2][3] / rows[2][2],
+    )
+
+
+def gravity_model_path() -> Path | None:
+    """A satellite free-air gravity raster this workspace can read, if any."""
+    from src import config as cfg
+
+    candidates: list[Path] = []
+    override = os.getenv(GRAVITY_MODEL_ENV, "").strip()
+    if override:
+        candidates.append(Path(override).expanduser())
+    candidates.extend(
+        [Path(cfg.EXTERNAL) / GOCO06S_LAYER, Path(cfg.EXTERNAL) / "goco06s_freeair.tif"]
+    )
+    for path in candidates:
+        try:
+            if path.is_file() and path.stat().st_size > 0:
+                return path
+        except OSError:  # pragma: no cover - an unreadable path is simply not a model
+            continue
+    return None
+
+
+def free_air_samples(
+    grid: Path, bbox: tuple[float, float, float, float], n: int = 5
+) -> list[tuple[float, float, float]]:
+    """Sample the model grid on an n x n lattice inside the AOI."""
+    west, south, east, north = bbox
+    samples: list[tuple[float, float, float]] = []
+    for i in range(n):
+        for j in range(n):
+            lat = south + (north - south) * (i + 0.5) / n
+            lon = west + (east - west) * (j + 0.5) / n
+            value = _sample_raster(grid, lat, lon)
+            if value is not None:
+                samples.append((lat, lon, value))
+    return samples
+
+
+def publish_gravity_layer(source: Path) -> Path:
+    """Put the model grid where the layer tree and the gravity engine look for it.
+
+    Tagged ``SITESURVEYOR_KIND=modelled`` with its citation and a geodetic origin, so
+    ``src/utils/gravity.py`` reports it as a satellite model and withholds it from
+    scoring: a 60 km trend must never be mistaken for a measured Bouguer survey.
+    """
+    import shutil
+
+    import rasterio
+
+    from src import config as cfg
+    from src.utils.gravity import KIND_MODELLED, TAG_CITATION, TAG_KIND, TAG_SOURCE, SOURCE_GEODETIC
+
+    external = Path(cfg.EXTERNAL)
+    destination = external / GOCO06S_LAYER
+    if destination.resolve() != source.resolve():
+        external.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+    try:
+        with rasterio.open(destination, "r+") as dataset:
+            dataset.update_tags(
+                **{
+                    TAG_KIND: KIND_MODELLED,
+                    TAG_CITATION: GOCO06S_CITATION,
+                    TAG_SOURCE: SOURCE_GEODETIC,
+                }
+            )
+    except Exception as exc:  # noqa: BLE001 - an untagged grid is still usable, just unlabelled
+        logger.info("could not tag %s: %s", destination, exc)
+    destination.with_suffix(".src").write_text(
+        f"geodetic goco06s {destination.name}", encoding="utf-8"
+    )
+    return destination
+
+
+def _goco06s_readings(bbox: tuple[float, float, float, float]) -> list[dict[str, Any]]:
+    """The satellite gravity model over the AOI: a level, a tilt, and its provenance."""
+    grid = gravity_model_path()
+    if grid is None:
+        raise GeodeticUnavailable(
+            f"no satellite gravity model grid — set {GRAVITY_MODEL_ENV} to a "
+            "GOCO06s/WGM2012 free-air COG, or provision "
+            f"data/external/{GOCO06S_LAYER}"
+        )
+    samples = free_air_samples(grid, bbox)
+    trend = free_air_trend(samples)
+    if trend is None:
+        raise GeodeticUnavailable(
+            f"{grid.name} gave {len(samples)} usable sample(s) inside the AOI — too few "
+            "to fit a trend"
+        )
+    published = publish_gravity_layer(grid)
+    west, south, east, north = bbox
+    return [
+        {
+            "kind": "geodetic",
+            "source": "goco06s",
+            "metric": "free_air_anomaly_mgal",
+            "lat": round((south + north) / 2, 6),
+            "lon": round((west + east) / 2, 6),
+            "value": round(trend["mean_mgal"], 2),
+            "unit": "mGal",
+            "datum": "GOCO06s satellite free-air, WGS84 ellipsoid (no terrain correction)",
+            "gradient_mgal_per_km": round(trend["gradient_mgal_per_km"], 4),
+            "gradient_azimuth_deg": round(trend["gradient_azimuth_deg"], 1),
+            "samples": int(trend["samples"]),
+            "layer": published.name,
+            "consistent_with_imagery": None,
+            "note": (
+                "Geodetic satellite model, ~60 km half-wavelength: a regional level and "
+                f"tilt over {int(trend['samples'])} samples, not a gravity survey. "
+                f"Published as {published.name} and reported by the gravity engine as a "
+                "modelled field, excluded from scoring."
+            ),
+        }
+    ]
+
+
 def attach(result: dict, data_sources: object) -> None:
     """Fetch the requested overlays and write ``result["geodetic"]``.
 
@@ -551,6 +804,8 @@ def attach(result: dict, data_sources: object) -> None:
                     readings.extend(_swot_readings(bbox, water_candidates, judged=water_ran))
                 elif overlay == "grace-fo":
                     readings.append(_grace_reading(bbox))
+                elif overlay == "goco06s":
+                    readings.extend(_goco06s_readings(bbox))
                 elif overlay == "cop-dem-12":
                     reading = _copdem_reading(bbox)
                     if reading:
@@ -579,6 +834,10 @@ def attach(result: dict, data_sources: object) -> None:
                         "note": f"unavailable: {type(exc).__name__}: {exc}",
                     }
                 )
+        # One label for every reading, so no consumer has to guess that these came
+        # from a geodetic satellite rather than from imagery.
+        for reading in readings:
+            reading.setdefault("kind", "geodetic")
         result["geodetic"] = readings
         logger.info(
             "geodetic overlays %s produced %d reading(s)", ",".join(overlays), len(readings)

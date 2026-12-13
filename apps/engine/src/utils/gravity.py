@@ -43,6 +43,10 @@ GRAVITY_CANDIDATE_FILENAMES = (
     "bouguer_africa.tif",
     "wgm2012_bouguer.tif",
     "gravity.tif",
+    # Satellite free-air models last: a measured Bouguer compilation must always win
+    # the lookup, or a 60 km geodetic trend would stand in for a survey.
+    "geodetic_goco06s_freeair.tif",
+    "goco06s_freeair.tif",
 )
 
 GRAVITY_ZONE_NAMES: dict[int, str] = {
@@ -84,6 +88,10 @@ MAX_FIT_SAMPLES = 20_000
 # a prospectivity score by silence.
 TAG_KIND = "SITESURVEYOR_KIND"
 TAG_CITATION = "SITESURVEYOR_CITATION"
+#: Where the field came from when it was not a survey: "geodetic" marks a satellite
+#: model (GOCO06s), which the report names as such rather than as an unattributed model.
+TAG_SOURCE = "SITESURVEYOR_SOURCE"
+SOURCE_GEODETIC = "geodetic"
 KIND_MEASURED = "measured"
 KIND_MODELLED = "modelled"
 KIND_UNVERIFIED = "unverified"
@@ -94,6 +102,7 @@ class GravityData(TypedDict):
     source_file: str | None
     source_kind: str
     source_citation: str
+    source_origin: str
     scoreable: bool
     raw_bouguer: np.ndarray | None
     norm_bouguer: np.ndarray | None
@@ -118,6 +127,17 @@ def read_source_tags(path: Path) -> tuple[str, str]:
     return kind, (tags.get(TAG_CITATION) or "").strip()
 
 
+def read_source_origin(path: Path) -> str:
+    """The origin a gravity raster declares (``geodetic`` for a satellite model)."""
+    import rasterio
+
+    try:
+        with rasterio.open(path) as ds:
+            return (ds.tags().get(TAG_SOURCE) or "").strip().lower()
+    except Exception:  # noqa: BLE001 - provenance is a bonus, never a load failure
+        return ""
+
+
 def source_label(data: GravityData) -> str:
     """One factual line naming the gravity field and whether it scored.
 
@@ -130,7 +150,8 @@ def source_label(data: GravityData) -> str:
     if data["scoreable"]:
         return f"{citation} — measured survey, scored"
     if data["source_kind"] == KIND_MODELLED:
-        return f"{citation} — modelled field, not a measurement; excluded from scoring"
+        origin = " (geodetic satellite model)" if data.get("source_origin") == SOURCE_GEODETIC else ""
+        return f"{citation}{origin} — modelled field, not a measurement; excluded from scoring"
     return f"{citation} — source unverified; excluded from scoring"
 
 
@@ -329,6 +350,7 @@ def _inactive(
         source_file=source_file,
         source_kind=source_kind,
         source_citation=source_citation,
+        source_origin="",
         scoreable=False,
         raw_bouguer=None,
         norm_bouguer=None,
@@ -356,6 +378,7 @@ def load_gravity_layers() -> GravityData:
 
     try:
         kind, citation = read_source_tags(raster_path)
+        origin = read_source_origin(raster_path)
         raw_b = warp(raster_path, 1)
         if not np.any(np.isfinite(raw_b)):
             return _inactive(raster_path.name, kind, citation)
@@ -372,6 +395,7 @@ def load_gravity_layers() -> GravityData:
             source_file=raster_path.name,
             source_kind=kind,
             source_citation=citation,
+            source_origin=origin,
             scoreable=kind == KIND_MEASURED,
             raw_bouguer=raw_b,
             norm_bouguer=norm_b,

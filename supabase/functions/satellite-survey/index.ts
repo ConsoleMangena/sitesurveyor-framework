@@ -74,7 +74,7 @@ const RECURRENCES = ["none", "weekly", "monthly"] as const;
 // Geodetic overlay sources the form can attach (SWOT, GRACE-FO, ICESat-2, Copernicus
 // DEM 12 m). They are free public data, like the survey itself — but the id list is
 // validated here so a hand-edited request cannot smuggle an unknown source into a run.
-const GEODETIC_OVERLAY_IDS = ["swot", "grace-fo", "icesat2", "cop-dem-12"] as const;
+const GEODETIC_OVERLAY_IDS = ["swot", "grace-fo", "goco06s", "icesat2", "cop-dem-12"] as const;
 
 function isUuid(value: unknown): value is string {
   return typeof value === "string" &&

@@ -45,6 +45,16 @@ export const GEODETIC_OVERLAYS: GeodeticOverlay[] = [
     crossChecks: "water",
   },
   {
+    id: "goco06s",
+    label: "GOCO06s satellite free-air gravity (regional trend)",
+    provider: "ESA · GFZ · TU Graz",
+    measures:
+      "Free-air gravity anomaly from the GOCE/GRACE combined model — a regional level and tilt over the AOI, not a density contact",
+    resolution: "~60 km half-wavelength (regional trend only)",
+    revisit: "static (multi-year mean field)",
+    crossChecks: "minerals",
+  },
+  {
     id: "icesat2",
     label: "ICESat-2 laser altimetry",
     provider: "NASA",
@@ -99,6 +109,14 @@ export interface GeodeticReading {
   metric: string;
   value: number | null;
   unit: string | null;
+  /** Always "geodetic" for these: measured by a satellite, not derived from imagery. */
+  kind: "geodetic";
+  /** The datum the value is in, e.g. "EGM2008 orthometric" or a free-air model. */
+  datum: string | null;
+  /** Geoid undulation removed from an elevation reading, in metres. */
+  geoidM: number | null;
+  /** Where that undulation came from: a geoid grid, or the AOI median. */
+  geoidSource: string | null;
   /** True when the reading agrees with what the imagery-derived detection showed. */
   consistentWithImagery: boolean | null;
   note: string | null;
@@ -121,6 +139,10 @@ export function geodeticReadings(result: { geodetic?: unknown } | null | undefin
       metric,
       value,
       unit: typeof row.unit === "string" ? row.unit : null,
+      kind: "geodetic",
+      datum: typeof row.datum === "string" ? row.datum : null,
+      geoidM: typeof row.geoid_m === "number" && Number.isFinite(row.geoid_m) ? row.geoid_m : null,
+      geoidSource: typeof row.geoid_source === "string" ? row.geoid_source : null,
       consistentWithImagery:
         typeof row.consistent_with_imagery === "boolean" ? row.consistent_with_imagery : null,
       note: typeof row.note === "string" ? row.note : null,

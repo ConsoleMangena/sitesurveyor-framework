@@ -143,7 +143,33 @@ datums, units, totals, dates and record IDs; AI output is not a substitute for a
 independent QA. Prompts and tool context go to the configured AI provider — check your client contract
 before submitting restricted information.
 
-## 4. Security habits
+## 4. Geodetic data
+
+Some survey sources are **geodetic**: satellites that measure the shape, gravity and water height of
+the Earth instead of taking pictures. They appear in the app under "Geodetic data", are listed in the
+survey report as satellite measurements, and every reading says which datum it is in. Nothing in that
+section is imagery, and nothing there is a site measurement either: a gravity model at ~60 km and a
+GRACE-FO mascon at ~300 km describe a region, not a contact.
+
+Heights need one datum to be comparable. ICESat-2 measures above the WGS84 ellipsoid while
+Copernicus DEM measures above the EGM2008 geoid — about 25 m apart over Zimbabwe — so the engine
+removes the geoid undulation before comparing and records what it removed and where it came from.
+With no geoid grid provisioned it estimates the offset from the AOI itself and labels the reading
+`aoi-median`; a difference too large to be a geoid is called a data disagreement instead of being
+quietly absorbed.
+
+Provision the geodetic inputs once, in `apps/engine/data/external/` (or point the variables at your
+own files):
+
+* `geoid_undulation.tif` — geoid undulation N in metres (EGM2008/GOCO06s export from ICGEM), or
+  `GEODETIC_GEOID_GRID=/path/to/geoid.tif`.
+* `geodetic_goco06s_freeair.tif` — a free-air gravity grid (GOCO06s/WGM2012), or
+  `GEODETIC_GRAVITY_GRID=/path/to/freeair.tif`.
+
+A satellite gravity layer is written and tagged as a **modelled** field, so the gravity engine maps
+it and reports it but never lets it score a prospectivity result.
+
+## 5. Security habits
 
 Use private storage for client evidence and share only through approved access control. Keep recovery
 phrases offline and verify every signature request. Use a strong PIN for the built-in wallet and prefer
@@ -152,13 +178,13 @@ from production. Restrict workspace membership and admin access. Review prompts 
 Keep originals, hashes, versions, signatures and network labels together. Maintain backups and a
 retention policy outside the anchor. Read the [security model](SECURITY.md) before production use.
 
-## 5. Offline and mobile
+## 6. Offline and mobile
 
 The app is responsive with PWA caching, offline status and cached-session handling. Live queries, AI
 calls, uploads, payment confirmation and anchoring still need the network. An offline-cached screen is
 never proof that a remote write or payment completed — reconnect and verify.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 **Wallet sign-in does not complete** — confirm the wallet is unlocked, the browser flow is supported,
 and a mobile hand-off returned to the same session. If the account is partially configured, finish the
@@ -181,7 +207,7 @@ evidence-handling procedure.
 **AI chat is unavailable** — the deployment needs the `ai-chat` Edge Function or a configured gateway;
 the browser holds no NVIDIA key. Admins should check server-side secrets without exposing them.
 
-## 7. Terms
+## 8. Terms
 
 | Term | Meaning |
 | --- | --- |

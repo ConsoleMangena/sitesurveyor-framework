@@ -561,7 +561,7 @@ function DataBrowser({
       <CoverageGroup title="Pinned by the engine" rows={rows.filter((row) => !row.chosen)} />
       {overlays.length > 0 ? (
         <WorkbenchSection
-          title="Geodetic overlays requested"
+          title="Geodetic data requested"
           count={overlays.length}
           summary={overlays.map((overlay) => overlay.label).join(", ")}
           padding="px-3.5 py-3"
@@ -582,8 +582,10 @@ function DataBrowser({
             ))}
           </ul>
           <p className="mt-1.5 text-[11px] sm:text-[10px] leading-snug text-muted-foreground">
-            Free public geodetic data. Cross-check agreement appears in the
-            survey report when the engine publishes readings for these sources.
+            <strong className="font-semibold text-foreground">Geodetic data</strong> — measured
+            by satellite, not derived from imagery: shape, gravity and water height rather than
+            pictures. Free public sources; cross-check agreement appears in the survey report
+            when the engine publishes readings for these sources.
           </p>
         </WorkbenchSection>
       ) : null}

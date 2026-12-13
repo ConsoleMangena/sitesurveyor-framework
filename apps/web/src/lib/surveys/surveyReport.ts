@@ -268,7 +268,7 @@ export function generateSurveyReportHtml(
     : "";
 
   const geodeticSection = model.geodeticOverlays.length
-    ? `<h2>Geodetic overlays</h2>
+    ? `<h2>Geodetic data — satellite-measured</h2>
   <table>
     <thead><tr><th>Source</th><th>Provider</th><th>Resolution</th><th>Revisit</th><th>Measures</th></tr></thead>
     <tbody>${model.geodeticOverlays
@@ -277,7 +277,7 @@ export function generateSurveyReportHtml(
       )
       .join("")}</tbody>
   </table>
-  <p class="muted" style="margin-top:1.5mm">Geodetic satellites measure shape, gravity and water height rather than take pictures. These overlays use free public data and add no credit charge. Cross-checks: ${esc(model.geodeticOverlays.map((o) => o.crossChecks).join(", "))}.</p>
+  <p class="muted" style="margin-top:1.5mm"><strong>This section is geodetic data.</strong> Geodetic satellites measure shape, gravity and water height rather than take pictures, so nothing here is an image: it is a measurement of the Earth to compare the imagery-derived detections against. Heights are EGM2008 orthometric — the geoid undulation is removed from ellipsoidal altimetry before comparison. These overlays use free public data and add no credit charge. Cross-checks: ${esc(model.geodeticOverlays.map((o) => o.crossChecks).join(", "))}.</p>
   ${
     model.geodeticAgreement
       ? `<p style="margin-top:1.5mm"><strong>Cross-check agreement with imagery-derived detections: ${(model.geodeticAgreement.pct * 100).toFixed(0)}%</strong> — ${model.geodeticAgreement.consistent} of ${model.geodeticAgreement.total} published geodetic readings agreed with what the optical/SAR layers detected.</p>`
@@ -286,10 +286,10 @@ export function generateSurveyReportHtml(
   ${
     model.geodeticReadings.length
       ? `<table style="margin-top:1.5mm">
-    <thead><tr><th>Source</th><th>Metric</th><th style="text-align:right">Value</th><th>Consistent</th><th>Note</th></tr></thead>
+    <thead><tr><th>Source (geodetic)</th><th>Metric</th><th style="text-align:right">Value</th><th>Datum</th><th>Consistent</th><th>Note</th></tr></thead>
     <tbody>${model.geodeticReadings
       .map(
-        (r) => `<tr><td>${esc(r.source)}</td><td>${esc(r.metric)}</td><td class="num">${r.value === null ? "—" : `${r.value}${r.unit ? ` ${esc(r.unit)}` : ""}`}</td><td>${r.consistentWithImagery === null ? "—" : r.consistentWithImagery ? '<span class="pill yes">yes</span>' : '<span class="pill">no</span>'}</td><td class="muted">${esc(r.note ?? "")}</td></tr>`,
+        (r) => `<tr><td>${esc(r.source)}</td><td>${esc(r.metric)}</td><td class="num">${r.value === null ? "—" : `${r.value}${r.unit ? ` ${esc(r.unit)}` : ""}`}</td><td class="muted">${esc(r.datum ?? "—")}${r.geoidM === null ? "" : ` (N ${r.geoidM.toFixed(1)} m removed)`}</td><td>${r.consistentWithImagery === null ? "—" : r.consistentWithImagery ? '<span class="pill yes">yes</span>' : '<span class="pill">no</span>'}</td><td class="muted">${esc(r.note ?? "")}</td></tr>`,
       )
       .join("")}</tbody>
   </table>`

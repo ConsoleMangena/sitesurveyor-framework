@@ -200,17 +200,53 @@ describe("geodetic overlays in the report", () => {
     expect(model.geodeticReadings).toHaveLength(2);
     expect(model.geodeticAgreement).toEqual({ pct: 0.5, consistent: 1, total: 2 });
     const html = generateSurveyReportHtml(model);
-    expect(html).toContain("Geodetic overlays");
+    expect(html).toContain("Geodetic data — satellite-measured");
     expect(html).toContain("SWOT surface water height &amp; extent");
     expect(html).toContain("Cross-check agreement");
     expect(html).toContain("50%");
+  });
+
+  it("states that the section is geodetic data and names each reading's datum", () => {
+    const withGravity = detail({
+      dataSources: { geodetic: "goco06s,icesat2" },
+      result: {
+        ...(detail().run.result as object),
+        geodetic: [
+          {
+            kind: "geodetic",
+            source: "goco06s",
+            metric: "free_air_anomaly_mgal",
+            value: -38.2,
+            unit: "mGal",
+            datum: "GOCO06s satellite free-air, WGS84 ellipsoid (no terrain correction)",
+            consistent_with_imagery: null,
+          },
+          {
+            kind: "geodetic",
+            source: "icesat2",
+            metric: "land_surface_elevation_m",
+            value: 1211.4,
+            unit: "m",
+            datum: "EGM2008 orthometric",
+            geoid_m: 25.1,
+            geoid_source: "geoid-grid",
+            consistent_with_imagery: true,
+          },
+        ],
+      } as never,
+    });
+    const html = generateSurveyReportHtml(buildSurveyReportModel(withGravity));
+    expect(html).toContain("This section is geodetic data");
+    expect(html).toContain("Geodetic data — satellite-measured");
+    expect(html).toContain("GOCO06s");
+    expect(html).toContain("N 25.1 m removed");
   });
 
   it("omits the section when no overlays were requested and scores null without verdicts", () => {
     const plain = buildSurveyReportModel(detail());
     expect(plain.geodeticOverlays).toEqual([]);
     expect(plain.geodeticAgreement).toBeNull();
-    expect(generateSurveyReportHtml(plain)).not.toContain("Geodetic overlays");
+    expect(generateSurveyReportHtml(plain)).not.toContain("satellite-measured");
 
     const noVerdicts = detail({
       dataSources: { geodetic: "icesat2" },
@@ -220,7 +256,7 @@ describe("geodetic overlays in the report", () => {
     expect(model.geodeticOverlays.map((o) => o.id)).toEqual(["icesat2"]);
     expect(model.geodeticAgreement).toBeNull();
     const html = generateSurveyReportHtml(model);
-    expect(html).toContain("Geodetic overlays");
+    expect(html).toContain("Geodetic data — satellite-measured");
     expect(html).not.toContain("Cross-check agreement");
   });
 });

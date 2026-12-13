@@ -110,12 +110,13 @@ def gravity_fingerprint() -> dict:
     measured survey has to invalidate a cached run. Hashing the pixels alone would miss
     a re-tag, and hashing the tag alone would miss a replacement grid.
     """
-    from src.utils.gravity import find_gravity_raster, read_source_tags
+    from src.utils.gravity import find_gravity_raster, read_source_origin, read_source_tags
 
     path = find_gravity_raster()
     if path is None:
         return {"status": "absent"}
     kind, citation = read_source_tags(path)
+    origin = read_source_origin(path)
     with path.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     return {
@@ -124,6 +125,7 @@ def gravity_fingerprint() -> dict:
         "sha256": digest,
         "kind": kind,
         "citation": citation,
+        "origin": origin or None,
     }
 
 

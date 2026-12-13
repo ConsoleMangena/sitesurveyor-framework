@@ -285,6 +285,9 @@ Deno.test("geodetic overlay ids are validated inside dataSources.geodetic", () =
   assertEquals(ok.input?.dataSources.geodetic, "swot, grace-fo");
   const bad = validate({ ...BODY, dataSources: { geodetic: "swot,hubble" } });
   assertEquals(bad.problems, ["Unknown geodetic overlay: hubble."]);
+  // Geodetic satellite gravity is an overlay too, not a separate data source.
+  const gravity = validate({ ...BODY, dataSources: { geodetic: "goco06s" } });
+  assertEquals(gravity.problems, []);
   const wrongType = validate({ ...BODY, dataSources: { geodetic: ["swot"] } });
   assertEquals(wrongType.problems, ["The geodetic overlay list must be a comma-separated string."]);
 });
