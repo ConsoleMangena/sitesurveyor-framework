@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 
 import { ConfigDrawer } from "@/components/config-drawer";
 import { AppSidebar } from "@/components/layout/app-sidebar";
@@ -8,7 +8,7 @@ import { Search } from "@/components/layout/search";
 import { SkipToMain } from "@/components/layout/skip-to-main";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { ProfileDropdown } from "@/components/profile-dropdown";
-import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { WorkspaceNotifications } from "@/components/workspace/WorkspaceNotifications";
 import { WorkspaceCredits } from "@/components/workspace/WorkspaceCredits";
 import WorkbenchLauncher from "@/features/workbench/WorkbenchLauncher";
@@ -35,29 +35,6 @@ interface WorkspaceShellProps {
   children: React.ReactNode;
 }
 
-/**
- * Folds the dashboard sidebar while the Earth Observation engine is open, and
- * hands the reader their previous fold state back on the way out. The fold is
- * only entered once per visit, so a reader who deliberately re-expands the
- * sidebar mid-session is not fought over it.
- */
-function FoldSidebarWhileActive({ active }: { active: boolean }) {
-  const { open, setOpen } = useSidebar();
-  const restoreToRef = useRef<boolean | null>(null);
-
-  useEffect(() => {
-    if (active) {
-      if (restoreToRef.current === null) restoreToRef.current = open;
-      if (open) setOpen(false);
-    } else if (restoreToRef.current !== null) {
-      setOpen(restoreToRef.current);
-      restoreToRef.current = null;
-    }
-  }, [active, open, setOpen]);
-
-  return null;
-}
-
 export default function WorkspaceShell({
   user,
   activeView,
@@ -73,7 +50,14 @@ export default function WorkspaceShell({
   // the workspace sidebar, header and frame.
   const shouldHideGlobalChrome = activeView === "satellite" && isProjectFullscreen;
 
-  // Read once on mount: the sidebar primitive owns the cookie afterwards.
+  // The guided Earth Observation form is a form, not a browse-and-jump page:
+  // the sidebar is folded and immovable while it is open. Locking beats the
+  // old fold-on-mount effect, which let the sidebar paint expanded for a frame
+  // and then snapped shut -- and snapped again whenever anything re-opened it.
+  const sidebarLocked = activeView === "satellite";
+
+  // Read once on mount: the sidebar primitive owns the cookie afterwards. A
+  // locked sidebar ignores the cookie so the first paint is already folded.
   const defaultSidebarOpen = useMemo(
     () => getCookie("sidebar_state") !== "false",
     [],
@@ -93,7 +77,8 @@ export default function WorkspaceShell({
     >
       <LayoutProvider>
         <SidebarProvider
-          defaultOpen={defaultSidebarOpen}
+          defaultOpen={sidebarLocked ? false : defaultSidebarOpen}
+          locked={sidebarLocked}
           className={cn(
             "bg-background",
             // Fullscreen project mode: the shell owns the viewport so the
@@ -101,7 +86,6 @@ export default function WorkspaceShell({
             shouldHideGlobalChrome && "h-dvh min-h-0 overflow-hidden",
           )}
         >
-          <FoldSidebarWhileActive active={activeView === "satellite"} />
           <SkipToMain />
           {shouldHideGlobalChrome ? null : (
             <AppSidebar

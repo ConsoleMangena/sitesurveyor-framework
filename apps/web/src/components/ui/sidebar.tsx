@@ -43,6 +43,8 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
   toggleSidebar: () => void
+  /** The owner keeps it folded: no toggle, no shortcut, no cookie write. */
+  locked: boolean
 }
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null)
@@ -60,6 +62,7 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  locked = false,
   className,
   style,
   children,
@@ -68,6 +71,13 @@ function SidebarProvider({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /**
+   * Folded and immovable. The page below owns this: while the guided Earth
+   * Observation form is open, the sidebar is part of the frame and must not
+   * move -- not by its trigger, not by its rail, not by Cmd/Ctrl+B, and not
+   * for a frame while the cookie is read.
+   */
+  locked?: boolean
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
@@ -75,9 +85,15 @@ function SidebarProvider({
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
   const [_open, _setOpen] = React.useState(defaultOpen)
-  const open = openProp ?? _open
+  // A locked sidebar reads as closed on the very first render, so there is
+  // nothing to correct after paint -- that correction was the flash.
+  const open = locked ? false : openProp ?? _open
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
+      // While locked the stored preference is left untouched, so leaving the
+      // locked page hands the reader their own state back.
+      if (locked) return
+
       const openState = typeof value === "function" ? value(open) : value
       if (setOpenProp) {
         setOpenProp(openState)
@@ -88,13 +104,14 @@ function SidebarProvider({
       // This sets the cookie to keep the sidebar state.
       document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
     },
-    [setOpenProp, open]
+    [setOpenProp, open, locked]
   )
 
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {
+    if (locked) return
     return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open)
-  }, [isMobile, setOpen, setOpenMobile])
+  }, [isMobile, setOpen, setOpenMobile, locked])
 
   // Adds a keyboard shortcut to toggle the sidebar.
   React.useEffect(() => {
@@ -123,10 +140,12 @@ function SidebarProvider({
       setOpen,
       isMobile,
       openMobile,
-      setOpenMobile,
+      // The phone sheet is the sidebar there: it is just as locked.
+      setOpenMobile: locked ? () => {} : setOpenMobile,
       toggleSidebar,
+      locked,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, locked]
   )
 
   return (
@@ -261,7 +280,11 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, locked } = useSidebar()
+
+  // Nothing to toggle while the page owns the fold: a dead button reads as a
+  // broken one, so it is not offered at all.
+  if (locked) return null
 
   return (
     <Button
@@ -283,7 +306,7 @@ function SidebarTrigger({
 }
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, locked } = useSidebar()
 
   return (
     <button
@@ -292,7 +315,8 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       aria-label="Toggle Sidebar"
       tabIndex={-1}
       onClick={toggleSidebar}
-      title="Toggle Sidebar"
+      disabled={locked}
+      title={locked ? undefined : "Toggle Sidebar"}
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
