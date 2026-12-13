@@ -107,33 +107,30 @@
 }
 
 /* ── Brand moment ──────────────────────────────────────────── */
-/* The brand is the page's one centred gesture: a larger mark and wordmark
-   centred above the working column, the way the trust screen should carry
-   its maker's name. */
+/* The brand is the page's one centred gesture, and the logo is the whole of
+   it: the lockup artwork draws the mark and the name together, so it is set
+   alone at a size the drawn name is actually legible, with the tagline
+   holding the line underneath. */
 .auth-brand {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
 }
 
-.auth-brand-mark {
+.auth-brand-lockup {
+  display: block;
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: clamp(10.5rem, 34vw, 12.5rem);
+  height: auto;
+  user-select: none;
 }
 
-.auth-brand-text {
-  min-width: 0;
-  text-align: center;
-}
-
-.auth-wordmark {
+.auth-brand .auth-tagline {
   margin: 0;
-  font-size: 1.375rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .auth-tagline {

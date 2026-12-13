@@ -53,19 +53,23 @@ export default function AuthShell({
         <div className={cn("auth-col", wide && "auth-col--wide", className)}>
           {showBrand ? (
             <div className="auth-brand">
+              {/* The official lockup draws the mark *and* the name, so it is
+                  set alone: an <h1> beside it would say SiteSurveyor twice.
+                  The name stays in the tree — for screen readers and for the
+                  document outline — but not on the glass. */}
               <img
                 src="/logo.svg"
                 alt=""
-                className="auth-brand-mark"
-                width={44}
-                height={44}
+                aria-hidden="true"
+                className="auth-brand-lockup"
+                width={200}
+                height={138}
+                decoding="async"
               />
-              <div className="auth-brand-text">
-                <h1 className="auth-wordmark">SiteSurveyor</h1>
-                {description ? (
-                  <p className="auth-tagline">{description}</p>
-                ) : null}
-              </div>
+              <h1 className="sr-only">SiteSurveyor</h1>
+              {description ? (
+                <p className="auth-tagline">{description}</p>
+              ) : null}
             </div>
           ) : null}
 
