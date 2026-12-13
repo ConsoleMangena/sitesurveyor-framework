@@ -248,3 +248,112 @@ def save_upload(path: str, filename: str, source) -> dict[str, Any]:
         "entry": _entry(target, f"{root_name}/{rel}"),
         "size_bytes": written,
     }
+
+def _relative(target: Path) -> str:
+    """The workspace path of a resolved file, whichever folder it landed in."""
+    for name, root in roots().items():
+        base = root.resolve()
+        if target == base:
+            return name
+        if base in target.parents:
+            return f"{name}/{target.relative_to(base).as_posix()}"
+    raise WorkspaceError(400, "that entry is outside the workspace")
+
+
+def _destination(path: str, to: str) -> tuple[Path, Path]:
+    """The source, and where it lands, for a move or a copy.
+
+    The destination is always a folder that already exists inside the workspace:
+    a rename is `/ws/rename`, and a move that also created folders would let a
+    typo build a tree.
+    """
+    source = resolve(path)
+    if not source.exists():
+        raise WorkspaceError(404, f"no such entry: {path}")
+    if source == roots().get(_segments(path)[0]):
+        raise WorkspaceError(400, f"refusing to move the workspace folder '{_segments(path)[0]}'")
+    folder = resolve(to)
+    if not folder.exists():
+        raise WorkspaceError(404, f"no such folder: {to}")
+    if not folder.is_dir():
+        raise WorkspaceError(400, f"{to} is a file, not a folder")
+    if source.is_dir() and (folder == source or source in folder.parents):
+        raise WorkspaceError(400, "a folder cannot be moved or copied into itself")
+    if folder == source.parent:
+        raise WorkspaceError(400, f"{path} is already in that folder")
+    target = folder / source.name
+    if target.exists():
+        raise WorkspaceError(409, f"{source.name} already exists in {to or 'the workspace root'}")
+    return source, target
+
+
+def move(path: str, to: str) -> dict[str, Any]:
+    """Move a file or a whole folder into another workspace folder."""
+    source, target = _destination(path, to)
+    shutil.move(str(source), str(target))
+    landing = _relative(target)
+    return {"status": "moved", "path": landing, "entry": _entry(target, landing)}
+
+
+def copy(path: str, to: str) -> dict[str, Any]:
+    """Copy a file, or a folder with its tree, into another workspace folder."""
+    source, target = _destination(path, to)
+    if source.is_dir():
+        shutil.copytree(source, target)
+    else:
+        shutil.copy2(source, target)
+    landing = _relative(target)
+    return {"status": "copied", "path": landing, "entry": _entry(target, landing)}
+
+
+# Editing stops at half a megabyte: past that a browser textarea is the wrong
+# tool and the file should be downloaded, not posted through the API.
+TEXT_LIMIT_BYTES = 512 * 1024
+
+
+def read_text(path: str) -> dict[str, Any]:
+    """A file's text, for the editor and the preview pane."""
+    target = resolve(path)
+    if not target.exists():
+        raise WorkspaceError(404, f"no such file: {path}")
+    if not target.is_file():
+        raise WorkspaceError(400, f"{path} is a folder")
+    size = target.stat().st_size
+    if size > TEXT_LIMIT_BYTES:
+        raise WorkspaceError(
+            400,
+            f"{path} is {size / 1024 / 1024:.1f} MB — too large to edit here, download it instead",
+        )
+    try:
+        text = target.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise WorkspaceError(400, f"{path} is not a UTF-8 text file") from error
+    return {"path": path, "text": text, "size_bytes": size}
+
+
+def create_text(path: str, text: str) -> dict[str, Any]:
+    """Make a new text file — a console script, a note, a small table."""
+    target = resolve(path)
+    if target.exists():
+        raise WorkspaceError(409, f"{path} already exists")
+    if not target.parent.is_dir():
+        # A workspace folder is created on demand, the way the script store does
+        # it; any other missing folder is a typo, not an invitation.
+        if target.parent == roots().get(_segments(path)[0]).resolve():
+            target.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            raise WorkspaceError(404, f"no such folder: {_relative(target.parent)}")
+    target.write_text(text, encoding="utf-8", newline="")
+    landing = _relative(target)
+    return {"status": "created", "path": landing, "entry": _entry(target, landing)}
+
+
+def save_text(path: str, text: str) -> dict[str, Any]:
+    """Replace an existing text file's contents; it never creates one."""
+    target = resolve(path)
+    if not target.exists():
+        raise WorkspaceError(404, f"no such file: {path}")
+    if not target.is_file():
+        raise WorkspaceError(400, f"{path} is a folder")
+    target.write_text(text, encoding="utf-8", newline="")
+    return {"status": "saved", "path": path, "entry": _entry(target, path)}

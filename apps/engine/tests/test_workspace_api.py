@@ -199,3 +199,92 @@ def test_dotfiles_stay_out_of_the_listing(client, state):
     _write(state / "outputs", "shown.txt", b"s")
     names = [entry["name"] for entry in client.get("/ws", params={"path": "outputs"}).json()["entries"]]
     assert names == ["shown.txt"]
+
+
+def test_a_move_lands_in_the_folder_asked_for_and_nowhere_else(client, state):
+    _write(state / "outputs", "ndvi.tif", b"x" * 8)
+    (state / "external").mkdir(exist_ok=True)
+
+    moved = client.post("/ws/move", json={"path": "outputs/ndvi.tif", "to": "external"})
+    assert moved.status_code == 200
+    assert moved.json()["path"] == "external/ndvi.tif"
+    assert (state / "external" / "ndvi.tif").exists()
+    assert not (state / "outputs" / "ndvi.tif").exists()
+
+    # A move needs a real destination folder, and never overwrites a file there.
+    _write(state / "outputs", "ndvi.tif", b"second")
+    absent = client.post("/ws/move", json={"path": "outputs/ndvi.tif", "to": "missing"})
+    assert absent.status_code == 404
+    clash = client.post("/ws/move", json={"path": "outputs/ndvi.tif", "to": "external"})
+    assert clash.status_code == 409
+    # A move that would stay put is refused rather than silently doing nothing.
+    here = client.post("/ws/move", json={"path": "outputs/ndvi.tif", "to": "outputs"})
+    assert here.status_code == 400
+
+
+def test_a_folder_moves_with_its_tree_but_not_into_itself(client, state):
+    _write(state / "outputs" / "survey", "a.csv", b"a,b\n")
+    (state / "outputs" / "survey" / "deep").mkdir()
+    _write(state / "outputs" / "survey" / "deep", "b.csv", b"c,d\n")
+
+    moved = client.post("/ws/move", json={"path": "outputs/survey", "to": "external"})
+    assert moved.status_code == 200
+    assert (state / "external" / "survey" / "deep" / "b.csv").exists()
+
+    into_self = client.post("/ws/move", json={"path": "external/survey", "to": "external/survey/deep"})
+    assert into_self.status_code == 400
+    assert "into itself" in into_self.json()["detail"]
+
+
+def test_a_copy_leaves_the_original_and_refuses_a_collision(client, state):
+    _write(state / "outputs", "stats.csv", b"a,b\n1,2\n")
+    copied = client.post("/ws/copy", json={"path": "outputs/stats.csv", "to": "external"})
+    assert copied.status_code == 200
+    assert (state / "outputs" / "stats.csv").exists()
+    assert (state / "external" / "stats.csv").read_bytes() == b"a,b\n1,2\n"
+
+    again = client.post("/ws/copy", json={"path": "outputs/stats.csv", "to": "external"})
+    assert again.status_code == 409
+
+    # A folder copies its tree, and copying into itself is refused up front.
+    _write(state / "outputs" / "run", "keep.tif", b"k")
+    assert client.post("/ws/copy", json={"path": "outputs/run", "to": "external"}).status_code == 200
+    assert (state / "external" / "run" / "keep.tif").exists()
+    into_self = client.post("/ws/copy", json={"path": "outputs/run", "to": "outputs/run"})
+    assert into_self.status_code == 400
+
+
+def test_text_is_read_created_and_saved(client, state):
+    made = client.post("/ws/text", json={"path": "scripts/check.py", "text": "print('hi')\n"})
+    assert made.status_code == 200
+    assert made.json()["path"] == "scripts/check.py"
+    assert (state / "scripts" / "check.py").read_text(encoding="utf-8") == "print('hi')\n"
+
+    read = client.get("/ws/text", params={"path": "scripts/check.py"})
+    assert read.status_code == 200
+    assert read.json()["text"] == "print('hi')\n"
+
+    saved = client.put("/ws/text", json={"path": "scripts/check.py", "text": "print('bye')\n"})
+    assert saved.status_code == 200
+    assert (state / "scripts" / "check.py").read_text(encoding="utf-8") == "print('bye')\n"
+
+    # Create never overwrites, and save never creates.
+    again = client.post("/ws/text", json={"path": "scripts/check.py", "text": ""})
+    assert again.status_code == 409
+    nowhere = client.put("/ws/text", json={"path": "scripts/none.py", "text": ""})
+    assert nowhere.status_code == 404
+    # A folder is not a file to write into.
+    folder = client.put("/ws/text", json={"path": "outputs", "text": ""})
+    assert folder.status_code == 400
+
+
+def test_text_refuses_binaries_and_oversized_files(client, state):
+    (state / "outputs" / "blob.bin").write_bytes(bytes(range(256)))
+    binary = client.get("/ws/text", params={"path": "outputs/blob.bin"})
+    assert binary.status_code == 400
+
+    big = state / "outputs" / "huge.txt"
+    big.write_text("x" * (513 * 1024), encoding="utf-8")
+    refused = client.get("/ws/text", params={"path": "outputs/huge.txt"})
+    assert refused.status_code == 400
+    assert "too large" in refused.json()["detail"]

@@ -118,6 +118,20 @@ class RenamePayload(BaseModel):
     name: str = Field(min_length=1)
 
 
+class TransferPayload(BaseModel):
+    """An entry to move or copy, and the workspace folder it lands in."""
+
+    path: str = Field(min_length=1)
+    to: str = Field(min_length=1)
+
+
+class TextPayload(BaseModel):
+    """Text going into the workspace: a new file, or a saved one."""
+
+    path: str = Field(min_length=1)
+    text: str
+
+
 class WeightsPayload(BaseModel):
     weights: dict[str, dict[str, float]]
 
@@ -896,6 +910,31 @@ def create_app() -> FastAPI:
     def ws_delete(path: str, recursive: bool = False) -> dict[str, Any]:
         _apply()
         return _workspace_call(workspace.delete, path, recursive)
+
+    @app.post("/ws/move")
+    def ws_move(payload: TransferPayload) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.move, payload.path, payload.to)
+
+    @app.post("/ws/copy")
+    def ws_copy(payload: TransferPayload) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.copy, payload.path, payload.to)
+
+    @app.get("/ws/text")
+    def ws_read_text(path: str) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.read_text, path)
+
+    @app.post("/ws/text")
+    def ws_create_text(payload: TextPayload) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.create_text, payload.path, payload.text)
+
+    @app.put("/ws/text")
+    def ws_save_text(payload: TextPayload) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.save_text, payload.path, payload.text)
 
     @app.post("/ws/upload")
     async def ws_upload(path: str = Query(default=""), file: UploadFile = File(...)) -> dict[str, Any]:
