@@ -161,6 +161,21 @@ def test_percentile_bounds_ignore_nodata(tmp_path):
 # ---------------------------------------------------------------- endpoints
 
 
+def test_job_event_overflow_counts_the_events_it_actually_dropped():
+    from src.api.jobs import MAX_EVENTS, Job
+
+    job = Job("j1", "exec", "Console")
+    emitted = MAX_EVENTS + 10
+    for index in range(emitted):
+        job.emit({"type": "log", "line": str(index)})
+    # The buffer trims itself on overflow; `dropped` must account for every
+    # event no longer in the list -- the count is a promise to the operator
+    # that the log they see is short by exactly this much.
+    assert len(job.events) <= MAX_EVENTS
+    assert job.dropped == emitted - len(job.events)
+    assert job.events[-1]["line"] == str(emitted - 1)
+
+
 def test_health_reports_the_active_aoi(client):
     payload = client.get("/health").json()
     assert payload["status"] == "ok"

@@ -217,9 +217,7 @@ export default function FilesPanel() {
     if (!api) return;
     setSaving(name);
     try {
-      const response = await fetch(api.fileUrl(name));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const blob = await response.blob();
+      const blob = await api.downloadFile(name);
       if (canSaveNatively()) {
         await saveBlobNatively(blob, name);
       } else {

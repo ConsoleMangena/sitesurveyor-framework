@@ -34,6 +34,17 @@ describe("EngineApi", () => {
     );
     expect(api.fileUrl("a b.csv")).toBe("http://127.0.0.1:8123/files/a%20b.csv");
   });
+
+  it("carries the token on URLs fetched outside the header transport", () => {
+    // A hosted engine needs the token on tile <img> and download URLs too:
+    // neither can set an Authorization header.
+    const hosted = new EngineApi(undefined, { baseUrl: "https://eo.example.com", token: "s3cret" });
+    expect(hosted.tileUrl("raw__dem.tif", "terrain", "2,98")).toContain("&token=s3cret");
+    expect(hosted.rgbTileUrl("raw__optical.tif")).toContain("?bands=red%2Cgreen%2Cblue&token=s3cret");
+    expect(hosted.fileUrl("report.pdf")).toBe(
+      "https://eo.example.com/files/report.pdf?token=s3cret",
+    );
+  });
 });
 
 describe("workbench store", () => {

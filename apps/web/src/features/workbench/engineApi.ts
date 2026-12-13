@@ -152,7 +152,7 @@ export interface SecretStatus {
   source: "none" | "saved" | "environment";
 }
 
-/** The engine secrets a workspace can set from Settings â†’ Secrets. */
+/** The engine secrets a workspace can set from Settings → Secrets. */
 export type EngineSecretKey = "sliderule_api_key" | "earthdata_token";
 
 export interface SecretsReport {
@@ -474,7 +474,7 @@ export class EngineApi {
     const response = await this._fetch(`${this.baseUrl}/layers/${encodeURIComponent(layerId)}`, {
       method: "DELETE",
     });
-    if (!response.ok) throw new Error(`DELETE layer → HTTP ${response.status}`);
+    if (!response.ok) throw await this.failure("DELETE layer", response);
     return response.json();
   }
 
@@ -499,7 +499,21 @@ export class EngineApi {
   }
 
   fileUrl(name: string): string {
-    return `${this.baseUrl}/files/${encodeURIComponent(name)}`;
+    return this.withToken(`${this.baseUrl}/files/${encodeURIComponent(name)}`);
+  }
+
+  /**
+   * Append the engine token to a URL something else fetches for us.
+   *
+   * Tiles and downloads are loaded by `<img>`/`fetch`, which cannot set an
+   * Authorization header, so a hosted engine (token configured) would answer
+   * 401 and the sandbox would show a blank raster. The engine accepts the
+   * token as `?token=` for exactly this reason; on the desktop sidecar no
+   * token exists and the URL is unchanged.
+   */
+  private withToken(url: string): string {
+    if (!this.token) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(this.token)}`;
   }
 
   tileUrl(layerId: string, cmap: string, clip: string, options: TileOptions = {}): string {
@@ -507,11 +521,27 @@ export class EngineApi {
     if (options.band) params.set("band", options.band);
     if (options.vmin != null) params.set("vmin", String(options.vmin));
     if (options.vmax != null) params.set("vmax", String(options.vmax));
-    return `${this.baseUrl}/tiles/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?${params.toString()}`;
+    return this.withToken(`${this.baseUrl}/tiles/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?${params.toString()}`);
   }
 
   rgbTileUrl(layerId: string, bands: string[] = ["red", "green", "blue"]): string {
-    return `${this.baseUrl}/tiles-rgb/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?bands=${encodeURIComponent(bands.join(","))}`;
+    return this.withToken(`${this.baseUrl}/tiles-rgb/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?bands=${encodeURIComponent(bands.join(","))}`);
+  }
+
+  /** Fetch a saved artifact through the authenticated transport. */
+  async downloadFile(name: string): Promise<Blob> {
+    const response = await this._fetch(this.fileUrl(name));
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const payload = (await response.json()) as { detail?: string };
+        detail = payload.detail ? ` — ${payload.detail}` : "";
+      } catch {
+        detail = ` ${response.statusText}`;
+      }
+      throw new Error(`/files/${name} → HTTP ${response.status}${detail}`);
+    }
+    return response.blob();
   }
 
   subscribeJob(

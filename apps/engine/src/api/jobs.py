@@ -48,8 +48,9 @@ class Job:
     def emit(self, event: dict[str, Any]) -> None:
         with self.cond:
             if len(self.events) >= MAX_EVENTS:
-                self.events = self.events[len(self.events) // 2 :]
-                self.dropped += len(self.events) // 2
+                keep_from = len(self.events) // 2
+                self.dropped += keep_from  # count the events actually discarded
+                self.events = self.events[keep_from:]
             self.events.append(event)
             self.cond.notify_all()
 
