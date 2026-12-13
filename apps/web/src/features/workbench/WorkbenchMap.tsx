@@ -29,7 +29,7 @@ import {
   publicBasemapById,
 } from "@/components/map/basemap";
 import BasemapSwitcher from "@/components/map/BasemapSwitcher";
-import { useWorkbenchStore } from "./workbench-store";
+import { NO_AOI_MESSAGE, useWorkbenchStore } from "./workbench-store";
 import type { IdentifyResult, SiteTable } from "./types";
 import { dropRepeatedCorners, ringAoi } from "./vectors";
 import { lineLengthKm, ringAreaKm2, type LatLon } from "./measure";
@@ -376,6 +376,7 @@ export default function WorkbenchMap({
   const vectors = useWorkbenchStore((s) => s.vectors);
   const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
   const startJob = useWorkbenchStore((s) => s.startJob);
+  const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
   const sites = useMemo(() => parseSites(siteTables), [siteTables]);
@@ -679,11 +680,22 @@ export default function WorkbenchMap({
             </button>
             <button
               type="button"
-              onClick={() => void startJob((client) => client.fetch("missing"), "Fetch missing layers")}
+              onClick={() => {
+                if (!aoiDefined) return;
+                void startJob((client) => client.fetch("missing"), "Fetch missing layers", {
+                  needsAoi: true,
+                });
+              }}
+              disabled={!aoiDefined}
+              title={aoiDefined ? undefined : NO_AOI_MESSAGE}
               className="w-full rounded border border-border px-2 py-1.5 text-left text-[12px] hover:bg-accent"
             >
               <span className="font-medium">2 · Fetch its layers</span>
-              <span className="block text-[10px] text-muted-foreground">Satellite rasters for that place — or drop your own GeoTIFF onto the map.</span>
+              <span className="block text-[10px] text-muted-foreground">
+                {aoiDefined
+                  ? "Satellite rasters for that place — or drop your own GeoTIFF onto the map."
+                  : "Set a place first — nothing is fetched until there is an AOI."}
+              </span>
             </button>
             <button
               type="button"

@@ -31,6 +31,11 @@ import type {
 
 const DEFAULT_AOI = { lat: -19.50487, lon: 29.84598, half_deg: 0.12 };
 
+/** Said once, where a job is refused and where the panel explains itself. */
+export const NO_AOI_MESSAGE =
+  "No AOI yet — set a place first: draw a box on the map, paste a GeoJSON " +
+  "geometry, or type coordinates and press Apply target site.";
+
 /**
  * `refused` is the engine answering "who are you?" rather than not answering at
  * all. The two need different words on screen: one is a deployment that will
@@ -71,6 +76,16 @@ interface WorkbenchState {
   runComposite: { year: number; window: string };
   /** Drawn/uploaded AOI ring ([lon, lat] pairs), or null for a square AOI. */
   aoiPolygon: Array<[number, number]> | null;
+  /**
+   * Whether the operator has actually set a place yet.
+   *
+   * The engine always *has* a target -- it ships with one -- so "no AOI" is not
+   * a missing coordinate, it is a thing the person in front of the map has not
+   * done. Without this flag the sandbox fetched for whatever the target
+   * happened to be, and the only clue was a data provider answering 404 for the
+   * Gulf of Guinea.
+   */
+  aoiDefined: boolean;
   vectors: UploadedVector[];
 
   connect: () => Promise<void>;
@@ -98,6 +113,7 @@ interface WorkbenchState {
   startJob: (
     submit: (api: EngineApi) => Promise<JobInfo>,
     title: string,
+    options?: { needsAoi?: boolean },
   ) => Promise<void>;
   applyTarget: (payload: { lat: number; lon: number; half_deg: number; client: string; address: string; polygon?: Array<[number, number]> | null }) => Promise<void>;
 }
@@ -150,6 +166,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   runSources: {},
   runComposite: { year: 2023, window: "annual" },
   aoiPolygon: null,
+  aoiDefined: false,
   vectors: [],
 
   appendLog: (line) =>
@@ -259,6 +276,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       runSources: session.sources ?? {},
       runComposite: session.composite ?? { year: 2023, window: "annual" },
       aoiPolygon: aoi.polygon ?? null,
+      aoiDefined: true,
       styles: session.styles ?? {},
       layerOrder: session.layerOrder ?? [],
       vectors: (session.vectors ?? []).map((v, i) => ({
@@ -289,6 +307,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     } catch { /* convenience only */ }
     set({
       aoiPolygon: null,
+      aoiDefined: false,
       vectors: [],
       styles: {},
       layerOrder: [],
@@ -412,9 +431,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     });
   },
 
-  startJob: async (submit, title) => {
+  startJob: async (submit, title, options = {}) => {
     const api = get().api;
     if (!api || get().job?.status === "running") return;
+    // Fetching, surveying and dossiers all read the AOI. With none set they
+    // would ask the provider about the engine's default place (or, worse, about
+    // 0,0), and report its "no data" as a failure. Say the real thing instead.
+    if (options.needsAoi && !get().aoiDefined) {
+      get().appendLog(`!! could not start ${title}: ${NO_AOI_MESSAGE}`);
+      return;
+    }
     try {
       const job = await submit(api);
       // Append the job banner instead of replacing the log: the console
@@ -452,6 +478,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const problem = targetProblem(target);
     if (problem) throw new Error(problem);
     await api.setTarget(target);
+    set({ aoiDefined: true });
     await get().refresh();
     get().appendLog(
       `target set: ${target.lat.toFixed(5)}, ${target.lon.toFixed(5)} (${target.half_deg}° half)` +

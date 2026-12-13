@@ -29,6 +29,28 @@ describe("sandbox RunPanel", () => {
     });
   });
 
+  it("refuses to fetch before a place is set, and says why", () => {
+    // The sandbox has a default target, so an undefined AOI is not a missing
+    // number: it is a thing the operator has not done. Fetching anyway is how a
+    // run ended up asking a provider about 0,0 and reporting its 404.
+    useWorkbenchStore.setState({ aoiDefined: false });
+    render(<RunPanel />);
+    openSection(/Data & coverage/);
+
+    const fetchButton = screen.getByRole("button", { name: /Fetch missing/ });
+    expect(fetchButton).toBeDisabled();
+    expect(screen.getByText(/No AOI yet/i)).toBeInTheDocument();
+  });
+
+  it("offers the fetch once a place is set", () => {
+    useWorkbenchStore.setState({ aoiDefined: true });
+    render(<RunPanel />);
+    openSection(/Data & coverage/);
+
+    expect(screen.getByRole("button", { name: /Fetch missing/ })).toBeEnabled();
+    expect(screen.queryByText(/No AOI yet/i)).toBeNull();
+  });
+
   it("shows no survey categories, weights or run-category controls", () => {
     render(<RunPanel />);
     for (const category of ["water", "minerals", "soil", "hazard"]) {

@@ -18,7 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { aoiFromShapefile } from "@/lib/surveys/shapefile";
-import { useWorkbenchStore } from "./workbench-store";
+import { NO_AOI_MESSAGE, useWorkbenchStore } from "./workbench-store";
 import { aoiFromGeoJson, aoiGeoJson } from "./aoiGeoJson";
 import GeodeticPanel from "./GeodeticPanel";
 import { clampHalfDeg, polygonRingFromGeoJson, ringAoi } from "./vectors";
@@ -358,6 +358,7 @@ export default function RunPanel() {
   const log = useWorkbenchStore((s) => s.log);
   const aoi = useWorkbenchStore((s) => s.health?.aoi);
   const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
+  const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
   const recommended = useWorkbenchStore((s) => s.health?.coverage?.recommended);
 
   // Collapsed sections carry their setting as a one-line summary.
@@ -400,13 +401,26 @@ export default function RunPanel() {
           <div className="flex gap-1.5">
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void startJob((api) => api.fetch("missing", false, runOptions), "Fetch missing layers")}
+              disabled={busy || !aoiDefined}
+              onClick={() => {
+                // The guard is the store's; this only keeps a disabled control
+                // from doing anything if it is ever re-enabled out of order.
+                if (!aoiDefined) return;
+                void startJob(
+                  (api) => api.fetch("missing", false, runOptions),
+                  "Fetch missing layers",
+                  { needsAoi: true },
+                );
+              }}
+              title={aoiDefined ? undefined : NO_AOI_MESSAGE}
               className="flex flex-1 items-center justify-center gap-1 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
             >
               <Download className="h-3 w-3" /> Fetch missing
             </button>
           </div>
+          {aoiDefined ? null : (
+            <p className="mt-1.5 text-[10px] leading-snug text-muted-foreground">{NO_AOI_MESSAGE}</p>
+          )}
         </PanelSection>
 
         <PanelSection title="Geodetic data" summary="satellite-measured">
