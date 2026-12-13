@@ -1,89 +1,59 @@
 # DNS: sitesurveyor.tech
 
-How the domain reaches the Railway `web` service, and why it is arranged this way.
+Where each hostname goes, and why the domain does not need to move for the
+engine to.
 
-## The constraint that shapes everything
+| Hostname | Serves | Hosted by |
+| --- | --- | --- |
+| `sitesurveyor.tech` | the web app | Render static site (`render.yaml`), fronted by Render's own edge |
+| `www.sitesurveyor.tech` | 301 → apex | Render, same service |
+| `engine-api-production-2f700d43.up.railway.app` | the Sandbox engine | Railway |
 
-Railway gives a deployment a `*.up.railway.app` hostname. Attaching the apex
-(`sitesurveyor.tech`) asks for a **CNAME at `@`**:
+The apex points at Render's anycast address (`216.24.57.1`) and `www` is a CNAME
+to the Render service. Neither has anything to do with the engine: the browser
+reaches the engine directly over HTTPS, at the Railway hostname baked into the
+bundle as `VITE_ENGINE_URL` (`render.yaml` sets it, so a Render deploy always
+ships it).
 
-```
-CNAME  @                 kad2nytv.up.railway.app
-TXT    _railway-verify   railway-verify=ba3e71477173de6a32fc482c9aa552141b23032b339a8996108b130d1406a340
-```
-
-A CNAME cannot coexist with other records on the same name, and the apex already
-carries:
-
-```
-MX   mx1.titan.email (10)   mx2.titan.email (20)     email
-TXT  v=spf1 include:spf.titan.email ~all             sender policy
-TXT  v=DMARC1;p=none; …        (_dmarc)              reporting
-TXT  google-site-verification=vMCO4Z…                search console
-```
-
-So the apex CNAME is only legal at a provider that **flattens** it into A records
-at answer time. Cloudflare does that on the free plan; the current nameservers
-(`tech-domains.*.orderbox-dns.com`, Radix's DNS) do not.
-
-Railway also refused `www` with "You have reached the limit for custom domains
-per service on your plan", so `www` cannot be a second Railway domain. It is
-redirected at Cloudflare instead — which is what `nginx.conf` used to do.
-
-## Target zone (Cloudflare, free plan)
-
-Proxy status matters: the apex stays **DNS only** so Railway can validate the
-domain and issue its certificate; `www` is **proxied** so Cloudflare can answer
-it with a redirect before any origin is involved.
-
-| Type | Name | Content | Proxy |
-| --- | --- | --- | --- |
-| CNAME | `@` | `kad2nytv.up.railway.app` | DNS only |
-| TXT | `_railway-verify` | `railway-verify=ba3e7147…` | — |
-| MX | `@` | `mx1.titan.email` (10) | — |
-| MX | `@` | `mx2.titan.email` (20) | — |
-| TXT | `@` | `v=spf1 include:spf.titan.email ~all` | — |
-| TXT | `_dmarc` | `v=DMARC1;p=none;sp=…` | — |
-| TXT | `@` | `google-site-verification=vMCO4ZUUhcdej-74nQ3OJfp3RIR-_gZkjvH6gelE5Fw` | — |
-| CNAME | `www` | `sitesurveyor.tech` | Proxied |
-
-Redirect rule (Rules → Redirect Rules), because `www` must not serve a second copy
-of the site:
+Email lives on the same name and is untouched by all of this:
 
 ```
-if host = www.sitesurveyor.tech   then 301 → https://sitesurveyor.tech/$1
+MX   mx1.titan.email (10) · mx2.titan.email (20)
+TXT  v=spf1 include:spf.titan.email ~all
+TXT  v=DMARC1;p=none; …          (_dmarc)
+TXT  google-site-verification=vMCO4Z…
 ```
 
-Do **not** delete the MX/SPF/DMARC records while importing: they are the email,
-not the website. Pointing the site elsewhere has nothing to do with mail.
+## Why the engine is not on this domain
 
-## Steps
+Two reasons, both practical rather than stylistic:
 
-1. Cloudflare → Add site → `sitesurveyor.tech` (free plan). Cloudflare scans the
-   existing records; verify the table above is complete before continuing.
-2. At the `.tech` registrar (the panel that shows the `orderbox-dns.com`
-   nameservers), replace the four nameservers with the two Cloudflare gives you.
-3. Wait for propagation (`nslookup -type=NS sitesurveyor.tech 8.8.8.8` should
-   list Cloudflare), then add the table above if the scan missed anything.
-4. Railway confirms the domain on its own:
-   `railway domain status <id>` → `Verified: yes`, then a certificate.
-5. Only then: set `VITE_PUBLIC_APP_URL=https://sitesurveyor.tech` on the `web`
-   service and redeploy (it is a build arg, so the bundle must be rebuilt), and
-   add `https://sitesurveyor.tech` + `https://sitesurveyor.tech/auth/callback` to
-   Supabase → Auth → URL Configuration.
-6. Retire Render: delete the `sitesurveyor-web` static site and the
-   `sitesurveyor-engine` worker there. This repository no longer ships a Render
-   blueprint.
+1. **Railway allows one custom domain per service on this plan.** Attaching
+   `engine.sitesurveyor.tech` would need a plan change; the `*.up.railway.app`
+   hostname works and is public.
+2. **An apex CNAME is not legal here.** Railway attaches an apex domain by asking
+   for `CNAME @ → <target>.up.railway.app`, and a CNAME cannot coexist with the
+   MX/SPF/DMARC records above. Moving the website's apex to Railway would mean
+   moving the nameservers to a provider that flattens CNAMEs at the apex
+   (Cloudflare, free) — a nameserver change at the `.tech` registrar, with mail
+   at stake. Not worth it while the frontend is happy on Render.
 
-## Verifying it is live
+If that ever changes, the work is: Cloudflare zone with the records above plus
+`CNAME @` (DNS only) and `TXT _railway-verify`, `www` proxied with a 301 rule,
+then set `VITE_PUBLIC_APP_URL=https://sitesurveyor.tech` and redeploy (it is a
+build arg, so the bundle must be rebuilt).
+
+## Verifying after a deploy
 
 ```bash
-nslookup sitesurveyor.tech 8.8.8.8          # should answer Railway's edge, not 216.24.57.1
 curl -sI https://sitesurveyor.tech | head -5
-curl -s -o /dev/null -w '%{http_code}\n' https://sitesurveyor.tech/workbench    # 200, not 404
-curl -sI https://www.sitesurveyor.tech | grep -i "location"                    # 301 → apex
+curl -s -o /dev/null -w '%{http_code}\n' https://sitesurveyor.tech/workbench   # 200, not 404
+curl -s -o /dev/null -w '%{http_code}\n' https://engine-api-production-2f700d43.up.railway.app/health
 ```
 
-If `/workbench` answers 404, the request reached a host that does not have the
-SPA fallback — that would mean it is still Render, or the apex is pointing at the
-wrong target.
+`/workbench` answering 404 means the SPA rewrite is missing from the Render
+service (`/*` → `/index.html`).
+
+Supabase → Auth → URL Configuration must list `https://sitesurveyor.tech` and
+`https://sitesurveyor.tech/auth/callback`, or email confirmation and OAuth
+sign-ins bounce.

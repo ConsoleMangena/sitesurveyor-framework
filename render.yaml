@@ -1,0 +1,45 @@
+# ==============================================================================
+# SiteSurveyor — Render blueprint (frontend only)
+# ==============================================================================
+# The website lives here; the engine does not. `apps/engine` runs on Railway as
+# two services (the HTTP API the Sandbox talks to, and the worker that claims
+# survey_runs), because it needs a Docker image with GDAL/PROJ and a persistent
+# disk — see apps/engine/docs/RAILWAY_DEPLOYMENT.md.
+#
+# `sitesurveyor.tech` and `www.sitesurveyor.tech` point at this static site, and
+# the engine's public hostname is supplied to the bundle as VITE_ENGINE_URL, so
+# the frontend can move between hosts without the domain moving with it.
+
+services:
+  - type: web
+    name: sitesurveyor-web
+    runtime: static
+    buildCommand: cd apps/web && npm install && npm run build
+    staticPublishPath: ./apps/web/dist
+    # SPA routing: every unmatched path is the app's own route, so a refresh on
+    # /workbench or /workspace/anything must serve index.html rather than 404.
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: VITE_SOLANA_CLUSTER
+        value: devnet
+      - key: VITE_SOLANA_RPC_URL
+        value: https://api.devnet.solana.com
+      - key: VITE_SOLANA_USDC_MINT
+        value: 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU
+      - key: VITE_SOLANA_TREASURY_ADDRESS
+        sync: false
+      # The hosted engine the Sandbox connects to. Public by nature: it is in
+      # the bundle either way. Access to it is the engine's own token.
+      - key: VITE_ENGINE_URL
+        value: https://engine-api-production-2f700d43.up.railway.app
+      # Where the app believes it is served from: the desktop shell finishes its
+      # auth flows on this origin.
+      - key: VITE_PUBLIC_APP_URL
+        value: https://sitesurveyor.tech
