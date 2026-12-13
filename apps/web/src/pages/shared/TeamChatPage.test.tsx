@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import TeamChatPage from "./TeamChatPage.tsx";
 import { sendChatMessage } from "../../lib/repositories/chat.ts";
@@ -40,6 +40,28 @@ vi.mock("../../lib/repositories/workspaceMembers.ts", () => ({
       promo_code: null,
       phone: null,
       role: "technician",
+      status: "active",
+    },
+    {
+      id: "member-3",
+      user_id: "user-rudo",
+      full_name: "Rudo Chuma",
+      email: "rudo@example.com",
+      professional_title: null,
+      promo_code: null,
+      phone: null,
+      role: "viewer",
+      status: "active",
+    },
+    {
+      id: "member-4",
+      user_id: "user-farai",
+      full_name: "Farai Moyo",
+      email: "farai@example.com",
+      professional_title: null,
+      promo_code: null,
+      phone: null,
+      role: "finance",
       status: "active",
     },
   ]),
@@ -109,6 +131,46 @@ describe("TeamChatPage mentions and commands", () => {
     expect(notifyChatMessage).toHaveBeenCalledWith(
       expect.objectContaining({ exceptUserIds: ["user-blessing"] }),
     );
+  });
+
+  it("lists everyone in the workspace the moment @ is typed", async () => {
+    const user = userEvent.setup();
+    renderChat();
+
+    const composer = await screen.findByLabelText("Chat message");
+    await user.type(composer, "@");
+
+    expect(await screen.findByText("3 in this workspace")).toBeTruthy();
+    const list = within(await screen.findByRole("listbox", { name: "Mention a teammate" }));
+    for (const name of ["Blessing Ncube", "Rudo Chuma", "Farai Moyo"]) {
+      expect(list.getByText(name)).toBeTruthy();
+    }
+    // You cannot tag yourself, even though the roster lists you.
+    expect(list.queryByText("Tariro Moyo")).toBeNull();
+  });
+
+  it("finds a teammate by surname and inserts their handle", async () => {
+    const user = userEvent.setup();
+    renderChat();
+
+    const composer = await screen.findByLabelText("Chat message");
+    await user.type(composer, "@ncu");
+
+    expect(await screen.findByRole("option", { name: /blessing ncube/i })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /rudo chuma/i })).toBeNull();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(composer).toHaveValue("@blessing "));
+  });
+
+  it("says so when nobody matches, instead of showing nothing", async () => {
+    const user = userEvent.setup();
+    renderChat();
+
+    const composer = await screen.findByLabelText("Chat message");
+    await user.type(composer, "@zzz");
+
+    expect(await screen.findByText(/No teammate matches/i)).toBeTruthy();
   });
 
   it("turns /shout into a loud message instead of sending the command", async () => {

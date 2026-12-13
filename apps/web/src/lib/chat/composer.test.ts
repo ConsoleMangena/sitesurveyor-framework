@@ -6,6 +6,7 @@ import {
   filterSlashCommands,
   findMentionQuery,
   findSlashQuery,
+  highlightMatch,
   mentionedHandles,
   mentionedUserIds,
   parseSlashCommand,
@@ -46,6 +47,32 @@ describe("mention directory", () => {
     expect(filterMentionCandidates(directory, "", 2)).toHaveLength(2);
     expect(filterMentionCandidates(directory, "nobody")).toEqual([]);
   });
+
+  it("lists the whole workspace on a bare @ instead of the first few names", () => {
+    const roster = Array.from({ length: 9 }, (_, index) => ({
+      user_id: `user-${index}`,
+      full_name: `Member Number${index}`,
+      email: `member${index}@example.com`,
+      role: "technician",
+    }));
+    const directory = buildMentionDirectory(roster);
+    expect(filterMentionCandidates(directory, "")).toHaveLength(9);
+  });
+
+  it("finds people by their surname and by their address too", () => {
+    const directory = buildMentionDirectory(MEMBERS);
+    expect(filterMentionCandidates(directory, "ncu").map((c) => c.handle)).toEqual(["tendai"]);
+    expect(filterMentionCandidates(directory, "driver").map((c) => c.handle)).toEqual(["driver"]);
+    expect(filterMentionCandidates(directory, "romoyo").map((c) => c.handle)).toEqual(["tariro"]);
+  });
+
+  it("carries the role so two people with the same name can be told apart", () => {
+    const directory = buildMentionDirectory([
+      { user_id: "a", full_name: "Tariro Moyo", email: "a@example.com", role: "finance" },
+      { user_id: "b", full_name: "Tariro Chuma", email: "b@example.com", role: "technician" },
+    ]);
+    expect(directory.map((entry) => entry.role)).toEqual(["finance", "technician"]);
+  });
 });
 
 describe("mention query", () => {
@@ -84,6 +111,39 @@ describe("mentions in a sent message", () => {
       "u-tariro2",
     ]);
     expect(mentionedUserIds("write to tariro@example.com", directory)).toEqual([]);
+  });
+
+  it("resolves a typed name even when the reader never picked it", () => {
+    expect(mentionedUserIds("@ncu can you check", directory)).toEqual(["u-tendai"]);
+    expect(mentionedUserIds("@chuma please", directory)).toEqual(["u-tariro2"]);
+    expect(mentionedUserIds("@tariro hi", directory)).toEqual(["u-tariro"]);
+    // "ta" fits two names, so a guess could notify the wrong person.
+    expect(mentionedUserIds("@ta hi", directory)).toEqual([]);
+  });
+
+  it("marks the part of the name that matched", () => {
+    expect(highlightMatch("Blessing Ncube", "ble")).toEqual({
+      before: "",
+      match: "Ble",
+      after: "ssing Ncube",
+    });
+    expect(highlightMatch("Blessing Ncube", "ncu")).toEqual({
+      before: "Blessing ",
+      match: "Ncu",
+      after: "be",
+    });
+    expect(highlightMatch("Tariro Moyo", "tariromoyo")).toEqual({
+      before: "",
+      match: "Tariro Moyo",
+      after: "",
+    });
+    // Matched across the space: "ro Mo" comes from "Tariro Moyo".
+    expect(highlightMatch("Tariro Moyo", "romo")).toEqual({
+      before: "Tari",
+      match: "ro Mo",
+      after: "yo",
+    });
+    expect(highlightMatch("Tariro Moyo", "")).toEqual({ before: "Tariro Moyo", match: "", after: "" });
   });
 });
 

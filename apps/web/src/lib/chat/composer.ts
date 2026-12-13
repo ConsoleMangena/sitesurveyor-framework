@@ -12,6 +12,8 @@ export interface MentionMember {
   user_id: string | null;
   full_name: string | null;
   email: string | null;
+  /** Workspace role, shown in the picker so people can tell two names apart. */
+  role?: string | null;
 }
 
 export interface MentionCandidate {
@@ -21,6 +23,7 @@ export interface MentionCandidate {
   /** What the picker shows next to the handle. */
   label: string;
   email: string | null;
+  role: string | null;
 }
 
 /** Lowercase, accent-stripped, punctuation-free: what survives after @. */
@@ -67,6 +70,7 @@ export function buildMentionDirectory(
       handle,
       label: (member.full_name ?? "").trim() || member.email || handle,
       email: member.email ?? null,
+      role: member.role ?? null,
     });
   }
 
@@ -99,32 +103,98 @@ export function findMentionQuery(text: string, caret: number): MentionQuery | nu
   return { query: between, start: at, end: caret };
 }
 
-/** Candidates for a query, best match first. */
+/**
+ * The people the picker should list.
+ *
+ * A bare `@` lists the whole roster — that is what people expect from every
+ * other chat tool — and typing narrows it. Nothing is hidden behind a small
+ * default cap: the palette scrolls instead.
+ */
 export function filterMentionCandidates(
   directory: readonly MentionCandidate[],
   query: string,
-  limit = 6,
+  limit = MENTION_LIST_LIMIT,
 ): MentionCandidate[] {
-  const needle = query.toLowerCase();
+  const needle = query.toLowerCase().trim();
   if (!needle) return directory.slice(0, limit);
 
+  const compact = needle.replace(/\s+/g, "");
   const scored: Array<{ candidate: MentionCandidate; score: number }> = [];
   for (const candidate of directory) {
     const handle = candidate.handle.toLowerCase();
     const label = candidate.label.toLowerCase();
+    const compactLabel = label.replace(/\s+/g, "");
     let score = -1;
     if (handle === needle) score = 0;
     else if (handle.startsWith(needle)) score = 1;
     else if (label.startsWith(needle)) score = 2;
+    else if (compactLabel.startsWith(compact)) score = 2;
     else if (label.includes(needle)) score = 3;
+    else if (compactLabel.includes(compact)) score = 3;
     else if ((candidate.email ?? "").toLowerCase().includes(needle)) score = 4;
     if (score >= 0) scored.push({ candidate, score });
   }
 
+  // Same score keeps the roster order stable (handle), so the list does not
+  // reshuffle under the arrow keys while the reader is narrowing a name.
   return scored
-    .sort((a, b) => a.score - b.score || a.candidate.handle.localeCompare(b.candidate.handle))
+    .sort(
+      (a, b) =>
+        a.score - b.score || a.candidate.handle.localeCompare(b.candidate.handle),
+    )
     .slice(0, limit)
     .map((entry) => entry.candidate);
+}
+
+/** How many names the palette keeps at once; it scrolls past this. */
+export const MENTION_LIST_LIMIT = 50;
+
+export interface MatchHighlight {
+  before: string;
+  match: string;
+  after: string;
+}
+
+/**
+ * Split a label around what the reader typed, so the picker can show why a name
+ * matched (`Blessing` in "Blessing Ncube" for `@ble`, "Ncube" for `@ncu`).
+ */
+export function highlightMatch(text: string, query: string): MatchHighlight {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return { before: text, match: "", after: "" };
+
+  const haystack = text.toLowerCase();
+  const direct = haystack.indexOf(needle);
+  if (direct >= 0) {
+    return {
+      before: text.slice(0, direct),
+      match: text.slice(direct, direct + needle.length),
+      after: text.slice(direct + needle.length),
+    };
+  }
+
+  // `@tariromoyo` should mark the whole "Tariro Moyo": search the words joined
+  // together, then map the hit back to the original positions.
+  const compactNeedle = needle.replace(/\s+/g, "");
+  if (!compactNeedle) return { before: text, match: "", after: "" };
+  const compactChars: string[] = [];
+  const origin: number[] = [];
+  for (let index = 0; index < haystack.length; index += 1) {
+    const char = haystack[index]!;
+    if (/\s/.test(char)) continue;
+    compactChars.push(char);
+    origin.push(index);
+  }
+  const hit = compactChars.join("").indexOf(compactNeedle);
+  if (hit < 0) return { before: text, match: "", after: "" };
+
+  const startAt = origin[hit]!;
+  const endAt = origin[hit + compactNeedle.length - 1]! + 1;
+  return {
+    before: text.slice(0, startAt),
+    match: text.slice(startAt, endAt),
+    after: text.slice(endAt),
+  };
 }
 
 /** Replace the @-token under the caret with a chosen handle and a trailing space. */
@@ -153,15 +223,38 @@ export function mentionedHandles(text: string): string[] {
   return handles;
 }
 
-/** Resolve the handles in a draft to the members they name. */
+/**
+ * Resolve the tokens in a draft to the members they name.
+ *
+ * An exact handle wins. Failing that — somebody typed `@moyo` and pressed send
+ * without picking from the list — the token is matched against names and email
+ * addresses, and only accepted when exactly one member answers to it: a guess
+ * between two people would notify the wrong one.
+ */
 export function mentionedUserIds(
   text: string,
   directory: readonly MentionCandidate[],
 ): string[] {
   const byHandle = new Map(directory.map((candidate) => [candidate.handle.toLowerCase(), candidate.userId]));
   const ids: string[] = [];
+
+  const resolve = (token: string): string | null => {
+    const exact = byHandle.get(token);
+    if (exact) return exact;
+
+    const matches = new Set<string>();
+    for (const candidate of directory) {
+      const compactLabel = candidate.label.toLowerCase().replace(/\s+/g, "");
+      const local = (candidate.email ?? "").split("@")[0]?.toLowerCase() ?? "";
+      if (compactLabel.includes(token) || (local && local.includes(token))) {
+        matches.add(candidate.userId);
+      }
+    }
+    return matches.size === 1 ? [...matches][0]! : null;
+  };
+
   for (const handle of mentionedHandles(text)) {
-    const userId = byHandle.get(handle);
+    const userId = resolve(handle);
     if (userId && !ids.includes(userId)) ids.push(userId);
   }
   return ids;

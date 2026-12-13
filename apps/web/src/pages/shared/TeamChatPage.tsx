@@ -42,6 +42,7 @@ import {
   filterSlashCommands,
   findMentionQuery,
   findSlashQuery,
+  highlightMatch,
   mentionedUserIds,
   parseSlashCommand,
   renderableMessage,
@@ -259,29 +260,53 @@ interface ComposerPaletteProps {
   mentions: MentionCandidate[];
   commands: SlashCommandSpec[];
   activeIndex: number;
+  /** What the reader typed after @, for highlighting and the empty state. */
+  mentionQuery: string | null;
   onPickMention: (candidate: MentionCandidate) => void;
   onPickCommand: (command: SlashCommandSpec) => void;
 }
 
+function mentionRoleLabel(role: string | null): string | null {
+  if (!role) return null;
+  return role.replace(/_/g, " ").replace(/^./, (char) => char.toUpperCase());
+}
+
 /**
- * The list above the composer: people when the draft holds an @token, commands
- * when it holds a /token. Mouse selection uses onMouseDown+preventDefault so the
- * textarea keeps focus and the caret we placed after the token survives.
+ * The list above the composer: the whole roster on a bare `@`, narrowed as the
+ * reader types, or the commands on `/`. Mouse selection uses
+ * onMouseDown+preventDefault so the textarea keeps focus and the caret we placed
+ * after the token survives.
  */
 function ComposerPalette({
   mentions,
   commands,
   activeIndex,
+  mentionQuery,
   onPickMention,
   onPickCommand,
 }: ComposerPaletteProps) {
-  if (mentions.length === 0 && commands.length === 0) return null;
+  const activeRef = useRef<HTMLButtonElement | null>(null);
+
+  // Keyboard navigation must keep the highlighted name on screen; the roster can
+  // be longer than the panel.
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, mentions.length, commands.length]);
 
   const optionClass = (index: number) =>
     cn(
       "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors",
       index === activeIndex ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted",
     );
+
+  if (mentions.length === 0 && commands.length === 0) {
+    if (mentionQuery === null || mentionQuery.trim() === "") return null;
+    return (
+      <div className="absolute bottom-full left-0 z-20 mb-2 w-full rounded-md border border-border bg-popover px-3 py-2 text-sm text-muted-foreground shadow-lg">
+        No teammate matches <span className="font-medium text-foreground">@{mentionQuery}</span>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -290,29 +315,56 @@ function ComposerPalette({
       className="absolute bottom-full left-0 z-20 mb-2 w-full overflow-hidden rounded-md border border-border bg-popover shadow-lg"
     >
       {mentions.length > 0 && (
-        <div className="border-b border-border/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Mention a teammate
+        <div className="flex items-center justify-between border-b border-border/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <span>Mention a teammate</span>
+          <span className="font-normal normal-case tracking-normal">
+            {mentionQuery
+              ? `${mentions.length} match${mentions.length === 1 ? "" : "es"}`
+              : `${mentions.length} in this workspace`}
+          </span>
         </div>
       )}
-      {mentions.map((candidate, index) => (
-        <button
-          key={candidate.userId}
-          type="button"
-          role="option"
-          aria-selected={index === activeIndex}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            onPickMention(candidate);
-          }}
-          className={optionClass(index)}
-        >
-          <span className="font-medium text-foreground">@{candidate.handle}</span>
-          <span className="truncate text-xs text-muted-foreground">
-            {candidate.label}
-            {candidate.email ? ` · ${candidate.email}` : ""}
-          </span>
-        </button>
-      ))}
+      {mentions.length > 0 && (
+        <div className="max-h-64 overflow-y-auto">
+          {mentions.map((candidate, index) => {
+            const name = highlightMatch(candidate.label, mentionQuery ?? "");
+            const role = mentionRoleLabel(candidate.role);
+            return (
+              <button
+                key={candidate.userId}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                ref={index === activeIndex ? activeRef : undefined}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onPickMention(candidate);
+                }}
+                className={optionClass(index)}
+              >
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
+                  {initialsOf(candidate.label)}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                  {name.before}
+                  {name.match ? (
+                    <mark className="bg-primary/20 text-foreground">{name.match}</mark>
+                  ) : null}
+                  {name.after}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                  @{candidate.handle}
+                </span>
+                {role && (
+                  <span className="hidden shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
+                    {role}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {commands.length > 0 && (
         <div className="border-b border-border/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -780,6 +832,16 @@ export default function TeamChatPage({
         } else {
           acceptCommand(commandMatches[Math.min(activeSuggestion, commandMatches.length - 1)]!);
         }
+        return;
+      }
+      if (e.key === "PageDown") {
+        e.preventDefault();
+        setActiveSuggestion((index) => Math.min(index + 5, suggestionCount - 1));
+        return;
+      }
+      if (e.key === "PageUp") {
+        e.preventDefault();
+        setActiveSuggestion((index) => Math.max(index - 5, 0));
         return;
       }
       if (e.key === "Escape") {
@@ -1284,6 +1346,7 @@ export default function TeamChatPage({
             mentions={mentionMatches}
             commands={commandMatches}
             activeIndex={activeSuggestion}
+            mentionQuery={mentionQuery ? mentionQuery.query : null}
             onPickMention={acceptMention}
             onPickCommand={acceptCommand}
           />
