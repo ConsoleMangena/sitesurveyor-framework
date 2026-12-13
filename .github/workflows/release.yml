@@ -13,23 +13,6 @@ jobs:
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
-  deploy:
-    name: Deploy to Render
-    needs: checks
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    env:
-      RENDER_DEPLOY_HOOK_WEB: ${{ secrets.RENDER_DEPLOY_HOOK_WEB }}
-      RENDER_DEPLOY_HOOK_ENGINE: ${{ secrets.RENDER_DEPLOY_HOOK_ENGINE }}
-    steps:
-      - name: Deploy web static site
-        if: env.RENDER_DEPLOY_HOOK_WEB != ''
-        run: curl -fsS "$RENDER_DEPLOY_HOOK_WEB"
-
-      - name: Deploy engine worker
-        if: env.RENDER_DEPLOY_HOOK_ENGINE != ''
-        run: curl -fsS "$RENDER_DEPLOY_HOOK_ENGINE"
-
   build-web:
     name: Web
     needs: checks

@@ -66,10 +66,11 @@ foundations.
 
 ## Live deployment
 
-The reference web app is deployed on [Render](render.yaml) and served at
+The reference web app is deployed on Railway and served at
 **[https://sitesurveyor.tech](https://sitesurveyor.tech)**. It is the maintainer's own instance:
 you are welcome to explore it, but it is not a shared demo and nothing you do there reaches your
-own workspace. For your own data, deploy from this repository (see `render.yaml`) and supply your
+own workspace. For your own data, deploy from this repository (see
+[`apps/engine/docs/RAILWAY_DEPLOYMENT.md`](apps/engine/docs/RAILWAY_DEPLOYMENT.md)) and supply your
 own accounts as described below.
 
 ## Download
@@ -150,7 +151,7 @@ Root scripts: `npm run dev`, `npm run build`, `npm run typecheck`, `npm run lint
 Only `VITE_*` values reach the browser, so they must be treated as public: never put service-role
 keys, seed phrases or provider secrets in `apps/web/.env`.
 
-**Bring your own accounts.** The reference deployment runs on Render, but this repository does not
+**Bring your own accounts.** The reference deployment runs on Railway, but this repository does not
 come with credentials you can borrow: you
 supply your own Supabase project, your own Digital Earth Africa token for the satellite engine, and
 your own provider keys. Nothing here reaches the maintainer's deployment, and the credentials in
