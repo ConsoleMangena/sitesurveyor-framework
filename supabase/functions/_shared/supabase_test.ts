@@ -33,7 +33,7 @@ function withEnv(values: Record<string, string | undefined>, run: () => void) {
 }
 
 function request(authorization?: string): Request {
-  return new Request("https://example.test/backfill-geocode", {
+  return new Request("https://example.test/an-edge-function", {
     method: "POST",
     headers: authorization ? { Authorization: authorization } : {},
   });

@@ -102,10 +102,9 @@ production rather than assuming every table is covered by a migration in this re
 RLS is a necessary layer, not an authorization review. Test cross-workspace read, insert, update,
 delete, storage and function access with non-privileged roles.
 
-**Functions that write across workspaces are closed to users.** The geocode backfill job resolves
-coordinates for every workspace's rows through the service-role client, so it refuses any caller
-that does not present the project's service key; it is a scheduled maintenance job, not an endpoint.
-The pre-auth email existence check is the opposite case — it must stay reachable by `anon` because
+**Functions that write across workspaces are closed to users.** Anything that reaches another
+workspace's rows does so through the service-role client inside the function, after checking the
+caller, and never by handing the browser a privileged key. The pre-auth email existence check is the opposite case — it must stay reachable by `anon` because
 the sign-in pages ask it before the user has an account — so it is rate limited instead: twenty
 calls per client per hour and a project-wide ceiling, enforced by counters in the database rather
 than in an edge function, because the browser calls that RPC directly. Over the limit the function

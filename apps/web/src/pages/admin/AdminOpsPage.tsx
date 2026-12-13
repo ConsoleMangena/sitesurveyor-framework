@@ -25,13 +25,10 @@ interface AdminOpsPageProps {
 }
 
 const EDGE_FUNCTIONS = [
-  "ai-chat",
   "admin-user-actions",
-  "backfill-geocode",
+  "ai-chat",
   "delete-user",
   "deliverable-file",
-  "market-chat",
-  "market-verify-payment",
   "notification-digest",
   "pesepay",
   "portfolio-ai",
