@@ -34,6 +34,55 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#039;");
 }
 
+/** A notification row as the digest query returns it, flattened. */
+export interface DigestSourceRow {
+  id: string;
+  title: string;
+  body: string | null;
+  created_at: string;
+  user_id: string;
+  workspace_id: string;
+  workspace_name: string | null;
+}
+
+export interface DigestProfileRow {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  email_notifications: boolean | null;
+}
+
+/**
+ * Decides who gets what: both switches must allow email.
+ *
+ * The workspace preference lives in `workspace_settings.settings.notify_email`
+ * and the user's in `profiles.email_notifications`; unset means on, matching
+ * the defaults both screens show. A user who turned email off appears in
+ * `skippedOptedOut` so the run can say so instead of looking broken.
+ */
+export function planDigest(
+  rows: DigestSourceRow[],
+  workspacePrefs: ReadonlyMap<string, boolean | null | undefined>,
+  profiles: ReadonlyMap<string, DigestProfileRow | undefined>,
+): { byUser: Map<string, DigestNotification[]>; skippedOptedOut: string[] } {
+  const optedOut = new Set<string>();
+  const flattened = rows.map((row) => {
+    const workspaceAllows = workspacePrefs.get(row.workspace_id) !== false;
+    const userAllows = profiles.get(row.user_id)?.email_notifications !== false;
+    if (!userAllows) optedOut.add(row.user_id);
+    return {
+      id: row.id,
+      title: row.title,
+      body: row.body,
+      created_at: row.created_at,
+      user_id: row.user_id,
+      workspace_name: row.workspace_name,
+      email_notifications: workspaceAllows && userAllows,
+    };
+  });
+  return { byUser: groupUnreadByUser(flattened), skippedOptedOut: [...optedOut] };
+}
+
 /**
  * Groups unread notification rows per user. Rows whose workspace opted out of
  * email (`emailNotifications === false`) are dropped; a user with no rows left

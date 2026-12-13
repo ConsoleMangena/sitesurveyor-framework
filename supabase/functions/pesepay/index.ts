@@ -1,4 +1,5 @@
 import { adminClient, corsHeaders, getCaller, json } from "../_shared/supabase.ts";
+import { invoicePaymentProblem } from "../_shared/pesepayMatch.ts";
 
 const PESEPAY_PRODUCTION_URL = "https://api.pesepay.com/api/payments-engine/v1";
 const PESEPAY_SANDBOX_URL = "https://api.test.sandbox.pesepay.com/payments-engine/v1";
@@ -264,11 +265,216 @@ async function findOrderById(
   return (data as OrderTransaction | null) ?? null;
 }
 
-async function settleCallback(
-  req: Request,
+/**
+ * The one place an invoice is marked paid.
+ *
+ * Called by the provider callback, by the return-from-checkout verification and
+ * by the reconciliation sweep, so all three agree on the amount check, the
+ * payment row and the invoice status. A mismatch is returned, not thrown: it is
+ * a fact the caller should report rather than a crash.
+ */
+async function settleInvoicePayment(
   admin: ReturnType<typeof adminClient>,
+  invoice: {
+    id: string;
+    workspace_id: string;
+    invoice_number: string;
+    total: number;
+    currency_code: string;
+    status: string;
+  },
+  reference: string,
+  verified: Transaction,
+  providerStatus: string | null,
+): Promise<{ mismatch?: string }> {
+  const mismatch = invoicePaymentProblem(verified, invoice);
+  if (mismatch) return { mismatch };
+  const amount = verified.amountDetails?.amount as number;
+
+  const { data: order, error: orderError } = await admin
+    .from("workspace_pesepay_transactions")
+    .select(ORDER_SELECT)
+    .eq("pesepay_reference", reference)
+    .eq("kind", "invoice_payment")
+    .maybeSingle();
+  if (orderError) throw orderError;
+  if (order && (order as OrderTransaction).status !== "completed") {
+    const { error } = await admin
+      .from("workspace_pesepay_transactions")
+      .update({
+        status: "completed",
+        related_id: invoice.id,
+        provider_status: providerStatus,
+        completed_at: new Date().toISOString(),
+      })
+      .eq("id", (order as OrderTransaction).id)
+      .eq("status", "pending");
+    if (error) throw error;
+  }
+
+  if (invoice.status === "paid") return {};
+
+  const { data: existing, error: existingError } = await admin
+    .from("payments")
+    .select("id")
+    .eq("reference", reference)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (!existing) {
+    const { error: paymentError } = await admin.from("payments").insert({
+      workspace_id: invoice.workspace_id,
+      invoice_id: invoice.id,
+      amount,
+      paid_on: new Date().toISOString().slice(0, 10),
+      payment_method: "Pesepay",
+      reference,
+      notes: `Invoice ${invoice.invoice_number} paid via Pesepay`,
+    });
+    if (paymentError) throw paymentError;
+  }
+  const { error: updateError } = await admin
+    .from("invoices")
+    .update({ status: "paid", paid_at: new Date().toISOString() })
+    .eq("id", invoice.id);
+  if (updateError) throw updateError;
+  return {};
+}
+
+type InvoiceRow = {
+  id: string;
+  workspace_id: string;
+  invoice_number: string;
+  total: number;
+  currency_code: string;
+  status: string;
+  pesepay_reference: string | null;
+};
+
+const INVOICE_SELECT =
+  "id, workspace_id, invoice_number, total, currency_code, status, pesepay_reference";
+
+async function invoiceByReference(
+  admin: ReturnType<typeof adminClient>,
+  reference: string,
+): Promise<InvoiceRow | null> {
+  const { data, error } = await admin
+    .from("invoices")
+    .select(INVOICE_SELECT)
+    .eq("pesepay_reference", reference)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as InvoiceRow | null) ?? null;
+}
+
+/**
+ * Ask the provider about an invoice that has a payment reference.
+ *
+ * The verdict is the provider's, never the browser's: the query string on the
+ * return URL only says where to look. Its `reason` is our own sentence, safe to
+ * show next to the invoice.
+ */
+async function invoiceVerdict(
+  admin: ReturnType<typeof adminClient>,
+  invoice: InvoiceRow,
+): Promise<{
+  status: "paid" | "pending" | "failed" | "unpaid";
+  reason?: string;
+  transactionStatus?: string | null;
+}> {
+  if (invoice.status === "paid") return { status: "paid" };
+  const reference = invoice.pesepay_reference?.trim();
+  if (!reference) return { status: "unpaid", reason: "no payment has been started for this invoice" };
+
+  const verified = await checkPayment(reference);
+  const providerStatus = verified.transactionStatus ?? null;
+
+  if (verified.transactionStatus === "SUCCESS") {
+    const settled = await settleInvoicePayment(admin, invoice, reference, verified, providerStatus);
+    if (settled.mismatch) {
+      return { status: "failed", reason: settled.mismatch, transactionStatus: providerStatus };
+    }
+    return { status: "paid", transactionStatus: providerStatus };
+  }
+
+  if (isFailedStatus(verified.transactionStatus)) {
+    const { error } = await admin
+      .from("workspace_pesepay_transactions")
+      .update({ status: failedStatusFor(verified.transactionStatus), provider_status: providerStatus })
+      .eq("pesepay_reference", reference)
+      .eq("kind", "invoice_payment")
+      .eq("status", "pending");
+    if (error) throw error;
+    return { status: "failed", transactionStatus: providerStatus };
+  }
+
+  const { error } = await admin
+    .from("workspace_pesepay_transactions")
+    .update({ provider_status: providerStatus })
+    .eq("pesepay_reference", reference)
+    .eq("kind", "invoice_payment");
+  if (error) throw error;
+  return { status: "pending", transactionStatus: providerStatus };
+}
+
+async function invoiceForWorkspace(
+  admin: ReturnType<typeof adminClient>,
+  invoiceId: string,
+  workspaceId: string,
+): Promise<InvoiceRow | null> {
+  const { data, error } = await admin
+    .from("invoices")
+    .select(INVOICE_SELECT)
+    .eq("id", invoiceId)
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as InvoiceRow | null) ?? null;
+}
+
+/**
+ * Confirm an invoice payment from the return-from-checkout page.
+ *
+ * The page only carries the invoice id, so the provider is asked about the
+ * reference stored on the invoice -- a browser cannot assert its way to "paid".
+ */
+async function verifyInvoice(
+  admin: ReturnType<typeof adminClient>,
+  callerId: string,
+  body: { workspaceId?: string; invoiceId?: string },
 ): Promise<Response> {
-  const callback = await req.json() as Transaction;
+  if (!body.workspaceId || !body.invoiceId) {
+    return json({ error: "workspaceId and invoiceId are required" }, 400);
+  }
+  const member = await getMembership(admin, body.workspaceId, callerId);
+  if (!member) return json({ error: "not authorized for this workspace" }, 403);
+  if (!["owner", "admin", "finance"].includes(member.role)) {
+    return json({ error: "only workspace owners, admins, and finance managers can confirm invoices" }, 403);
+  }
+
+  const invoice = await invoiceForWorkspace(admin, body.invoiceId, body.workspaceId);
+  if (!invoice) return json({ error: "invoice not found" }, 404);
+
+  const verdict = await invoiceVerdict(admin, invoice);
+  return json({
+    status: verdict.status,
+    invoiceId: invoice.id,
+    invoiceNumber: invoice.invoice_number,
+    reason: verdict.reason ?? null,
+    transactionStatus: verdict.transactionStatus ?? null,
+  });
+}
+
+/**
+ * The provider's result URL lands here.
+ *
+ * No header is required: the gateway's own answer (`checkPayment`) is the
+ * authority, so a result-URL POST without an integration header still settles,
+ * and a forged one settles nothing a real payment would not.
+ */
+async function settleCallback(
+  admin: ReturnType<typeof adminClient>,
+  callback: Transaction,
+): Promise<Response> {
   const reference = callback.referenceNumber?.trim();
   if (!reference) return json({ error: "missing referenceNumber" }, 400);
 
@@ -304,53 +510,99 @@ async function settleCallback(
     return json({ accepted: true }, 200);
   }
 
-  const { data: invoice, error: invoiceError } = await admin
-    .from("invoices")
-    .select("id, workspace_id, invoice_number, total, currency_code, status, pesepay_reference")
-    .eq("pesepay_reference", reference)
-    .maybeSingle();
-  if (invoiceError) throw invoiceError;
+  const invoice = await invoiceByReference(admin, reference);
   if (!invoice) return json({ accepted: true }, 200);
 
-  const amount = verified.amountDetails?.amount;
-  const currency = verified.amountDetails?.currencyCode;
-  if (typeof amount !== "number" || Math.abs(amount - Number(invoice.total)) > 0.01 || currency !== invoice.currency_code) {
-    throw new Error("Pesepay amount or currency does not match the invoice");
+  const settled = await settleInvoicePayment(admin, invoice, reference, verified, providerStatus);
+  if (settled.mismatch) {
+    console.error(`invoice ${invoice.invoice_number}: ${settled.mismatch}`);
+    return json({ accepted: false, reason: settled.mismatch }, 200);
   }
-
-  if (order && order.status !== "completed") {
-    const { error } = await admin
-      .from("workspace_pesepay_transactions")
-      .update({ status: "completed", related_id: invoice.id, provider_status: providerStatus, completed_at: new Date().toISOString() })
-      .eq("id", order.id)
-      .eq("status", "pending");
-    if (error) throw error;
-  }
-  if (invoice.status === "paid") return json({ accepted: true }, 200);
-
-  const { data: existing } = await admin
-    .from("payments")
-    .select("id")
-    .eq("reference", reference)
-    .maybeSingle();
-  if (!existing) {
-    const { error: paymentError } = await admin.from("payments").insert({
-      workspace_id: invoice.workspace_id,
-      invoice_id: invoice.id,
-      amount,
-      paid_on: new Date().toISOString().slice(0, 10),
-      payment_method: "Pesepay",
-      reference,
-      notes: `Invoice ${invoice.invoice_number} paid via Pesepay`,
-    });
-    if (paymentError) throw paymentError;
-  }
-  const { error: updateError } = await admin
-    .from("invoices")
-    .update({ status: "paid", paid_at: new Date().toISOString() })
-    .eq("id", invoice.id);
-  if (updateError) throw updateError;
   return json({ accepted: true }, 200);
+}
+
+/**
+ * Settle whatever is still pending, for the payments nobody came back from.
+ *
+ * Run by the hourly cron: a buyer who closes the tab after paying should still
+ * see the invoice paid, and a wallet deposit should still land.
+ */
+async function reconcilePending(
+  admin: ReturnType<typeof adminClient>,
+  limit = 25,
+): Promise<Response> {
+  const { data: orders, error } = await admin
+    .from("workspace_pesepay_transactions")
+    .select(ORDER_SELECT)
+    .eq("status", "pending")
+    .not("pesepay_reference", "is", null)
+    .order("id", { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+
+  let completed = 0;
+  let failed = 0;
+  let pending = 0;
+  const problems: string[] = [];
+
+  for (const order of (orders ?? []) as OrderTransaction[]) {
+    const reference = order.pesepay_reference?.trim();
+    if (!reference) continue;
+    try {
+      const verified = await checkPayment(reference);
+      const providerStatus = verified.transactionStatus ?? null;
+      if (verified.transactionStatus === "SUCCESS") {
+        if (order.kind === "invoice_payment") {
+          const invoice = await invoiceByReference(admin, reference);
+          if (!invoice) {
+            problems.push(`${reference}: paid but no invoice carries that reference`);
+            continue;
+          }
+          const settled = await settleInvoicePayment(admin, invoice, reference, verified, providerStatus);
+          if (settled.mismatch) {
+            problems.push(`${reference}: ${settled.mismatch}`);
+            continue;
+          }
+        } else {
+          await settleOrder(admin, order, verified);
+          const { error: markError } = await admin
+            .from("workspace_pesepay_transactions")
+            .update({
+              status: "completed",
+              provider_status: providerStatus,
+              completed_at: new Date().toISOString(),
+            })
+            .eq("id", order.id)
+            .eq("status", "pending");
+          if (markError) throw markError;
+        }
+        completed += 1;
+        continue;
+      }
+      if (isFailedStatus(verified.transactionStatus)) {
+        await markOrderFailed(admin, order, verified.transactionStatus);
+        failed += 1;
+        continue;
+      }
+      const { error: touchError } = await admin
+        .from("workspace_pesepay_transactions")
+        .update({ provider_status: providerStatus })
+        .eq("id", order.id);
+      if (touchError) throw touchError;
+      pending += 1;
+    } catch (cause) {
+      problems.push(`${reference}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+  }
+
+  return json({
+    ok: true,
+    checked: (orders ?? []).length,
+    completed,
+    failed,
+    pending,
+    problems,
+  });
 }
 
 async function ensureWallet(
@@ -520,7 +772,19 @@ async function verifyOrder(
   const order = await findOrderById(admin, orderId, body.workspaceId, callerId);
   if (!order) return json({ error: "payment not found" }, 404);
   if (order.kind === "invoice_payment") {
-    return json({ error: "verify invoice payments from the billing invoice view" }, 400);
+    // An invoice settles against its own terms, not the order's amount: the
+    // reference on the invoice is what the provider is asked about.
+    const invoice = order.pesepay_reference
+      ? await invoiceByReference(admin, order.pesepay_reference)
+      : null;
+    if (!invoice) return json({ error: "invoice not found" }, 404);
+    const verdict = await invoiceVerdict(admin, invoice);
+    return json({
+      status: verdict.status === "paid" ? "completed" : verdict.status,
+      kind: "invoice_payment",
+      invoiceId: invoice.id,
+      reason: verdict.reason ?? null,
+    });
   }
   if (order.status === "completed") return json({ status: "completed", kind: order.kind });
   if (order.status !== "pending" || !order.pesepay_reference) {
@@ -722,13 +986,9 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   const admin = adminClient();
   try {
-    if (req.method === "POST" && req.headers.get("authorization") === Deno.env.get("PESEPAY_INTEGRATION_KEY")) {
-      return await settleCallback(req, admin);
-    }
     if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
-    const caller = await getCaller(req);
-    if (!caller) return json({ error: "authentication required" }, 401);
-    const body = await req.json() as {
+
+    let body: {
       action?: string;
       invoiceId?: string;
       workspaceId?: string;
@@ -739,7 +999,49 @@ Deno.serve(async (req) => {
       orderId?: string;
       requestId?: string;
       amount?: number;
+      referenceNumber?: string;
+      transactionStatus?: string;
     };
+    try {
+      body = (await req.json()) as typeof body;
+    } catch {
+      return json({ error: "invalid JSON body" }, 400);
+    }
+
+    // The provider's result URL. It carries only a reference; whether money
+    // moved is decided by asking the provider (settleCallback), so the
+    // integration header is optional rather than required -- the gateway's
+    // result POST does not send one.
+    const integrationKey = Deno.env.get("PESEPAY_INTEGRATION_KEY");
+    const isIntegration = Boolean(integrationKey) && req.headers.get("authorization") === integrationKey;
+    if (isIntegration || typeof body.referenceNumber === "string") {
+      return await settleCallback(admin, body as { referenceNumber?: string; transactionStatus?: string });
+    }
+
+    const caller = await getCaller(req);
+
+    if (body.action === "reconcile") {
+      // Cron (service role) or a platform admin reviewing the books. Never a
+      // workspace member: this sweeps every workspace's pending payments.
+      const serviceKey =
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY");
+      const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+      const isService = Boolean(serviceKey) && token === serviceKey;
+      if (!isService) {
+        if (!caller) return json({ error: "service role or platform admin required" }, 401);
+        const { data } = await admin
+          .from("profiles")
+          .select("is_platform_admin")
+          .eq("id", caller.id)
+          .maybeSingle();
+        if (data?.is_platform_admin !== true) {
+          return json({ error: "service role or platform admin required" }, 401);
+        }
+      }
+      return await reconcilePending(admin);
+    }
+
+    if (!caller) return json({ error: "authentication required" }, 401);
     if (!body.workspaceId) return json({ error: "workspaceId is required" }, 400);
 
     if (body.action === "deposit") {
@@ -750,6 +1052,9 @@ Deno.serve(async (req) => {
     }
     if (body.action === "verify-deposit" || body.action === "verify-order") {
       return await verifyOrder(admin, caller.id, body);
+    }
+    if (body.action === "verify-invoice") {
+      return await verifyInvoice(admin, caller.id, body);
     }
     if (body.action === "pay-package-balance") {
       return await payPackageWithBalance(admin, caller.id, body, ["ai_credits", "storage"]);

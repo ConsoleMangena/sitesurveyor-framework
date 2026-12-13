@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Banknote,
@@ -49,6 +49,7 @@ import {
   getPesepayWallet,
   initiatePesepayCheckout,
   payInvoiceWithBalance,
+  verifyInvoice,
   verifyOrder,
   type PesepayWalletRow,
 } from "../../lib/repositories/pesepay.ts";
@@ -269,6 +270,59 @@ export default function BillingPage({
     };
     // searchParams is read, not depended on: the effect must run once per return.
   }, [returnedPurchaseId, setSearchParams, searchParams, workspaceId]);
+
+  // PesePay sends invoice checkouts back to ?pesepay=return&invoice=<id>. The
+  // invoice view used to ignore it, so a paid invoice stayed open until someone
+  // reconciled it by hand: confirm with the provider and say what happened.
+  const returnedInvoiceId =
+    searchParams.get("pesepay") === "return" ? searchParams.get("invoice") : null;
+  // Stripping the query string re-runs this effect; the ref makes sure the
+  // verification is not cancelled mid-flight by its own cleanup.
+  const handledInvoiceReturn = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!returnedInvoiceId || handledInvoiceReturn.current === returnedInvoiceId) return;
+    handledInvoiceReturn.current = returnedInvoiceId;
+    const params = new URLSearchParams(searchParams);
+    params.delete("pesepay");
+    params.delete("invoice");
+    setSearchParams(params, { replace: true });
+
+    // No synchronous "confirming…" state: the effect would then set state
+    // during render-adjacent work. The provider answers in one round trip.
+    void verifyInvoice({ workspaceId, invoiceId: returnedInvoiceId })
+      .then((result) => {
+        if (result.status === "paid") {
+          setPurchaseMessage({
+            tone: "success",
+            text: `Payment confirmed — invoice ${result.invoiceNumber ?? ""} is paid.`.replace("  ", " "),
+          });
+        } else if (result.status === "pending") {
+          setPurchaseMessage({
+            tone: "pending",
+            text: "The provider has not confirmed this payment yet. It is checked again automatically; you can also reopen the invoices tab in a moment.",
+          });
+        } else if (result.status === "unpaid") {
+          setPurchaseMessage({
+            tone: "error",
+            text: result.reason ?? "No payment was started for that invoice, so nothing was charged.",
+          });
+        } else {
+          setPurchaseMessage({
+            tone: "error",
+            text: result.reason ?? "The provider did not complete this payment. The invoice is still open.",
+          });
+        }
+        setPurchaseRefresh((count) => count + 1);
+      })
+      .catch((err: unknown) => {
+        setPurchaseMessage({
+          tone: "error",
+          text: err instanceof Error ? err.message : "Unable to confirm this invoice payment.",
+        });
+      });
+    // searchParams is read, not depended on: the ref makes the run once-per-return.
+  }, [returnedInvoiceId, setSearchParams, searchParams, workspaceId]);
 
   const clusterLabel = SOLANA_CLUSTER_LABEL[SOLANA_CLUSTER];
 

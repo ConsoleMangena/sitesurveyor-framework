@@ -135,6 +135,33 @@ export async function verifyOrder(input: {
   return result;
 }
 
+/**
+ * Confirm an invoice payment after the PesePay checkout returns.
+ *
+ * The invoice id is all the return URL carries; the function asks the provider
+ * about the reference stored on the invoice, so the browser cannot assert a
+ * payment into existence.
+ */
+export interface InvoiceVerification {
+  status: "paid" | "pending" | "failed" | "unpaid";
+  invoiceId: string;
+  invoiceNumber: string | null;
+  reason: string | null;
+  transactionStatus: string | null;
+}
+
+export async function verifyInvoice(input: {
+  workspaceId: string;
+  invoiceId: string;
+}): Promise<InvoiceVerification> {
+  const result = await invokePesepay<InvoiceVerification & { error?: string }>({
+    ...input,
+    action: "verify-invoice",
+  });
+  if (!result.status) throw new Error(result.error || "Unable to confirm this invoice payment.");
+  return result;
+}
+
 export async function payPackageWithBalance(input: {
   workspaceId: string;
   packageId: string;

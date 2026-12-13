@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import BillingPage from "./BillingPage.tsx";
+import { verifyInvoice } from "../../lib/repositories/pesepay.ts";
 import type { InvoiceWithDetails } from "../../lib/repositories/invoices.ts";
 import type { PesepayWalletRow } from "../../lib/repositories/pesepay.ts";
 import type { WorkspaceMemberRow } from "../../lib/repositories/workspaces.ts";
@@ -32,6 +33,7 @@ vi.mock("../../lib/repositories/pesepay.ts", () => ({
   getPesepayWallet: vi.fn(),
   initiatePesepayCheckout: vi.fn(),
   payInvoiceWithBalance: vi.fn(),
+  verifyInvoice: vi.fn(),
 }));
 
 vi.mock("../../lib/repositories/paymentMethods.ts", () => ({
@@ -106,10 +108,10 @@ const savedCryptoMethod = {
   created_at: "2026-10-31T09:00:00Z",
 } as unknown as PaymentMethodRow;
 
-function renderBilling() {
+function renderBilling(entry = "/?view=billing") {
   const onNavigate = vi.fn();
   render(
-    <MemoryRouter initialEntries={["/?view=billing"]}>
+    <MemoryRouter initialEntries={[entry]}>
       <BillingPage workspaceId="ws-1" onNavigate={onNavigate} />
     </MemoryRouter>,
   );
@@ -158,6 +160,53 @@ beforeEach(() => {
     loading: false,
     error: null,
     refresh: vi.fn(),
+  });
+});
+
+describe("BillingPage invoice return", () => {
+  it("confirms the invoice payment the gateway sent back", async () => {
+    vi.mocked(verifyInvoice).mockResolvedValue({
+      status: "paid",
+      invoiceId: "inv-1",
+      invoiceNumber: "INV-0042",
+      reason: null,
+      transactionStatus: "SUCCESS",
+    });
+
+    renderBilling("/?view=billing&pesepay=return&invoice=inv-1");
+
+    await waitFor(() =>
+      expect(verifyInvoice).toHaveBeenCalledWith({ workspaceId: "ws-1", invoiceId: "inv-1" }),
+    );
+    expect(await screen.findByText(/Payment confirmed — invoice INV-0042 is paid\./)).toBeInTheDocument();
+  });
+
+  it("says the payment is not confirmed yet instead of claiming it failed", async () => {
+    vi.mocked(verifyInvoice).mockResolvedValue({
+      status: "pending",
+      invoiceId: "inv-1",
+      invoiceNumber: "INV-0042",
+      reason: null,
+      transactionStatus: "PENDING",
+    });
+
+    renderBilling("/?view=billing&pesepay=return&invoice=inv-1");
+
+    expect(await screen.findByText(/has not confirmed this payment yet/)).toBeInTheDocument();
+  });
+
+  it("shows the provider's own reason when the amount did not match", async () => {
+    vi.mocked(verifyInvoice).mockResolvedValue({
+      status: "failed",
+      invoiceId: "inv-1",
+      invoiceNumber: "INV-0042",
+      reason: "the provider reported 30 USD, but the invoice is 40 USD",
+      transactionStatus: "SUCCESS",
+    });
+
+    renderBilling("/?view=billing&pesepay=return&invoice=inv-1");
+
+    expect(await screen.findByText(/the provider reported 30 USD, but the invoice is 40 USD/)).toBeInTheDocument();
   });
 });
 

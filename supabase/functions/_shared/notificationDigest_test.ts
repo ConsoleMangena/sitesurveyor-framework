@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
 
-import { buildDigestEmail, groupUnreadByUser } from "./notificationDigest.ts";
+import { buildDigestEmail, groupUnreadByUser, planDigest, type DigestSourceRow } from "./notificationDigest.ts";
 
 Deno.test("groupUnreadByUser groups per user and drops workspaces that opted out of email", () => {
   const rows = [
@@ -49,4 +49,50 @@ Deno.test("buildDigestEmail singularizes a single notification", () => {
   );
   assertEquals(email.subject, "1 unread notification on SiteSurveyor");
   assertStringIncludes(email.html, "Hi ada@example.com");
+});
+
+function sourceRow(over: Partial<DigestSourceRow> & { id: string; user_id: string }): DigestSourceRow {
+  return {
+    title: "Something happened",
+    body: null,
+    created_at: "2026-12-12T06:00:00Z",
+    workspace_id: "ws-1",
+    workspace_name: "Acme Ops",
+    ...over,
+  };
+}
+
+Deno.test("planDigest needs both switches: the workspace's and the user's", () => {
+  const rows = [
+    sourceRow({ id: "n1", user_id: "u1" }),
+    sourceRow({ id: "n2", user_id: "u2" }),
+    sourceRow({ id: "n3", user_id: "u3" }),
+  ];
+  const workspacePrefs = new Map([["ws-1", true]]);
+  const profiles = new Map([
+    ["u1", { id: "u1", email: "a@example.com", full_name: null, email_notifications: true }],
+    ["u2", { id: "u2", email: "b@example.com", full_name: null, email_notifications: false }],
+    ["u3", { id: "u3", email: "c@example.com", full_name: null, email_notifications: null }],
+  ]);
+
+  const { byUser, skippedOptedOut } = planDigest(rows, workspacePrefs, profiles);
+
+  assertEquals([...byUser.keys()].sort(), ["u1", "u3"]);
+  assertEquals(skippedOptedOut, ["u2"]);
+});
+
+Deno.test("planDigest drops a workspace that turned email off, and treats unset as on", () => {
+  const rows = [
+    sourceRow({ id: "n1", user_id: "u1", workspace_id: "ws-off" }),
+    sourceRow({ id: "n2", user_id: "u1", workspace_id: "ws-unset" }),
+  ];
+  const { byUser } = planDigest(rows, new Map([["ws-off", false]]), new Map());
+
+  assertEquals(byUser.get("u1")?.map((item) => item.id), ["n2"]);
+});
+
+Deno.test("planDigest returns nobody when there is nothing unread", () => {
+  const { byUser, skippedOptedOut } = planDigest([], new Map(), new Map());
+  assertEquals(byUser.size, 0);
+  assertEquals(skippedOptedOut.length, 0);
 });
