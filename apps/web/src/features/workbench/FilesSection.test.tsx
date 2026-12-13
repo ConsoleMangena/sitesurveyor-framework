@@ -116,31 +116,15 @@ describe("FilesSection", () => {
     expect(useWorkbenchStore.getState().log.join("\n")).toContain('cfg.OUT / "ndvi.png"');
   });
 
-  it("copies the folder expressions, so the workspace is reachable too", async () => {
-    const files = vi.fn().mockResolvedValue([]);
-    useWorkbenchStore.setState({
-      api: apiWith(files),
-      health: {
-        dirs: { out: "C:/ws/outputs", raw: "C:/ws/raw", external: "C:/ws/external" },
-      } as never,
-    });
-    renderOpen();
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy cfg.OUT" }));
-    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith("cfg.OUT"));
-    // The full path stays in the tooltip: the expression is what the console takes.
-    expect(screen.getByRole("button", { name: "Copy cfg.OUT" }).getAttribute("title")).toContain(
-      "C:/ws/outputs",
-    );
-  });
-
-  it("explains the empty folder instead of showing nothing", async () => {
+  it("says the folder is empty in the header, and shows no rows", async () => {
     const files = vi.fn().mockResolvedValue([]);
     useWorkbenchStore.setState({ api: apiWith(files) });
     renderOpen();
 
-    await waitFor(() => expect(screen.getByText(/No files yet/)).toBeTruthy());
-    expect(screen.getByText(/empty/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/empty/)).toBeTruthy());
+    // No explanatory block under it: an empty list is the explanation.
+    expect(screen.queryByText(/No files yet/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy cfg.OUT" })).toBeNull();
   });
 
   it("turns a vector in the folder into a layer on the map", async () => {

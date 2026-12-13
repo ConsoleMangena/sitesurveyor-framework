@@ -5,8 +5,7 @@
  * the console, the survey runs and the exports write into. It exists so a file the
  * analyst just made can be reached without leaving the sandbox: every row can copy
  * the Python expression that refers to it (`cfg.OUT / "ndvi.png"`), which is the
- * form the console actually takes, and the three workspace folders are one click
- * away for the same reason.
+ * form the console actually takes.
  */
 
 import {
@@ -56,7 +55,6 @@ function KindIcon({ kind }: { kind: FileArtifact["kind"] }) {
 export default function FilesSection() {
   const api = useWorkbenchStore((s) => s.api);
   const job = useWorkbenchStore((s) => s.job);
-  const dirs = useWorkbenchStore((s) => s.health?.dirs);
   const aoi = useWorkbenchStore((s) => s.health?.aoi);
   const workspaceId = engineWorkspaceId();
   const appendLog = useWorkbenchStore((s) => s.appendLog);
@@ -237,12 +235,6 @@ export default function FilesSection() {
     }
   };
 
-  const folders: { label: string; expression: string; path: string | undefined }[] = [
-    { label: "outputs", expression: "cfg.OUT", path: dirs?.out },
-    { label: "raw", expression: "cfg.RAW", path: dirs?.raw },
-    { label: "external", expression: "cfg.EXTERNAL", path: dirs?.external },
-  ];
-
   return (
     <section className="shrink-0 border-t border-border">
       <div className="flex items-center gap-1 bg-muted/40 px-2 py-1">
@@ -280,38 +272,12 @@ export default function FilesSection() {
 
       {open ? (
         <>
-          <div className="flex flex-wrap gap-1 px-2 py-1.5">
-            {folders.map((folder) => (
-              <button
-                key={folder.expression}
-                type="button"
-                title={folder.path ? `${folder.expression} — ${folder.path}` : folder.expression}
-                aria-label={`Copy ${folder.expression}`}
-                onClick={() => {
-                  void copy(folder.expression, folder.expression, `copied ${folder.expression} — paste it in the console`);
-                }}
-                className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                {copied === folder.expression ? (
-                  <ClipboardCheck className="h-3 w-3 text-green-600 dark:text-green-400" />
-                ) : (
-                  <Copy className="h-3 w-3" />
-                )}
-                {folder.expression}
-              </button>
-            ))}
-          </div>
-
           <div className="max-h-60 overflow-y-auto pb-2">
             {error ? (
               <p role="alert" className="px-3 py-1 text-[10px] text-red-600 dark:text-red-400">
                 {error}
               </p>
-            ) : groups.length === 0 ? (
-              <p className="px-3 py-2 text-[10px] text-muted-foreground">
-                No files yet — reference one as <code className="font-mono">cfg.OUT / &quot;name&quot;</code>.
-              </p>
-            ) : (
+            ) : groups.length === 0 ? null : (
               groups.map((group) => (
                 <div key={group.kind}>
                   <p className="px-3 pb-0.5 pt-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
