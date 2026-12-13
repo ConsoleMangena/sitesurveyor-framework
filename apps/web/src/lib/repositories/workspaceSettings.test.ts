@@ -5,6 +5,7 @@ import {
   getWorkspaceDeafricaToken,
   readPreference,
   setWorkspaceDeafricaToken,
+  setWorkspaceSecret,
   WORKSPACE_PREFERENCE_DEFAULTS,
   type WorkspacePreferenceKey,
 } from "./workspaceSettings.ts";
@@ -95,11 +96,47 @@ describe("workspace DE Africa token", () => {
   it("clears both the row and the local mirror", async () => {
     localStorage.setItem(DEAFRICA_TOKEN_MIRROR_KEY, "old-token");
     const eq = vi.fn(async () => ({ error: null }));
-    fromMock.mockReturnValue({ delete: () => ({ eq }) } as never);
+    fromMock.mockReturnValue({
+      // The row holds every secret, so clearing reads it first; with nothing
+      // else stored the row itself goes.
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { deafrica_token: "old-token", sliderule_api_key: null, earthdata_token: null }, error: null }) }) }),
+      delete: () => ({ eq }),
+    } as never);
 
     await clearWorkspaceDeafricaToken("ws-1");
 
     expect(eq).toHaveBeenCalledWith("workspace_id", "ws-1");
+    expect(localStorage.getItem(DEAFRICA_TOKEN_MIRROR_KEY)).toBeNull();
+  });
+
+  it("keeps the row when another secret is still stored", async () => {
+    localStorage.setItem(DEAFRICA_TOKEN_MIRROR_KEY, "old-token");
+    const eq = vi.fn(async () => ({ error: null }));
+    const update = vi.fn(() => ({ eq }));
+    fromMock.mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { deafrica_token: "old-token", sliderule_api_key: "sr-key", earthdata_token: null }, error: null }) }) }),
+      update,
+    } as never);
+
+    await clearWorkspaceDeafricaToken("ws-1");
+
+    expect(update).toHaveBeenCalledWith({ deafrica_token: null });
+    expect(localStorage.getItem(DEAFRICA_TOKEN_MIRROR_KEY)).toBeNull();
+  });
+
+  it("saves a geodetic key in its own column and mirror", async () => {
+    const upsert = vi.fn(async () => ({ error: null }));
+    getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null } as never);
+    fromMock.mockReturnValue({ upsert } as never);
+
+    await setWorkspaceSecret("ws-1", "sliderule_api_key", "  sr-key-123  ");
+
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ workspace_id: "ws-1", sliderule_api_key: "sr-key-123" }),
+      { onConflict: "workspace_id" },
+    );
+    expect(localStorage.getItem("wb:sliderule-key")).toBe("sr-key-123");
+    // The DE Africa mirror is untouched by a different secret.
     expect(localStorage.getItem(DEAFRICA_TOKEN_MIRROR_KEY)).toBeNull();
   });
 });

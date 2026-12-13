@@ -3817,21 +3817,27 @@ export type Database = {
       }
       workspace_eo_tokens: {
         Row: {
-          deafrica_token: string
+          deafrica_token: string | null
+          earthdata_token: string | null
+          sliderule_api_key: string | null
           source: string
           updated_at: string
           updated_by: string | null
           workspace_id: string
         }
         Insert: {
-          deafrica_token: string
+          deafrica_token?: string | null
+          earthdata_token?: string | null
+          sliderule_api_key?: string | null
           source?: string
           updated_at?: string
           updated_by?: string | null
           workspace_id: string
         }
         Update: {
-          deafrica_token?: string
+          deafrica_token?: string | null
+          earthdata_token?: string | null
+          sliderule_api_key?: string | null
           source?: string
           updated_at?: string
           updated_by?: string | null

@@ -15,7 +15,8 @@ and the run publishes anyway.
 Live without credentials:
   * ``icesat2``    — NASA SlideRule: ICESat-2 ATL06 land-surface elevation points inside
                      the AOI, compared against the run's DEM. Since SlideRule v5 the
-                     public service wants a free API key (``SITESURVEYOR_SLIDERULE_API_KEY``);
+                     public service wants a free API key (Settings → Secrets, or
+                     ``SITESURVEYOR_SLIDERULE_API_KEY``);
                      without one the reading says so instead of failing the run.
   * ``cop-dem-12`` — Copernicus DEM COG tiles from the public AWS open-data mirror,
                      compared against the run's DEM as an independent elevation check.
@@ -326,8 +327,9 @@ def _earthdata_token() -> str:
     token = os.getenv("EARTHDATA_TOKEN", "").strip()
     if not token:
         raise GeodeticUnavailable(
-            "EARTHDATA_TOKEN not set — PO.DAAC/Harmony subsetting needs a NASA "
-            "Earthdata token (https://urs.earthdata.nasa.gov)"
+            "NASA Earthdata token not set — SWOT subsetting needs one. Paste it in "
+            "Settings → Secrets (or set EARTHDATA_TOKEN on the server); free from "
+            "https://urs.earthdata.nasa.gov"
         )
     return token
 
@@ -363,8 +365,9 @@ def fetch_icesat2_points(bbox: tuple[float, float, float, float], limit: int = 2
         if "HTTP 401" in message or "HTTP 403" in message:
             raise GeodeticUnavailable(
                 "SlideRule refused the request (HTTP 403): since v5 the public service "
-                "needs an API key — set SITESURVEYOR_SLIDERULE_API_KEY (free from "
-                "slideruleearth.io). Anonymous atl06p is no longer served."
+                "needs an API key. Paste one in Settings → Secrets (or set "
+                "SITESURVEYOR_SLIDERULE_API_KEY on the server); free from "
+                "slideruleearth.io. Anonymous atl06p is no longer served."
             ) from exc
         if "getaddrinfo" in message or "NameResolutionError" in message or "ConnectionError" in message:
             raise GeodeticUnavailable(

@@ -26,6 +26,7 @@ import {
 } from "../../components/ui/select.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice.tsx";
 import InviteEarnSection from "../../components/workspace/InviteEarnSection.tsx";
+import { SecretField } from "../../components/settings/SecretField.tsx";
 import { buildWorkspaceCsvFiles, buildWorkspaceExport } from "../../lib/repositories/workspaceExport.ts";
 import { downloadTextFile } from "../../lib/share/shareLinks.ts";
 import {
@@ -497,6 +498,23 @@ export default function WorkspaceSettingsPage({
                 </SelectContent>
               </Select>
             </div>
+            {!canManage && settingsLoaded && (
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                Only workspace owners and admins can change workspace preferences.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </DashboardSection>
+
+      <DashboardSection title="Secrets">
+        <Card>
+          <CardContent className="space-y-5">
+            <p className="text-xs text-muted-foreground">
+              Keys for the data sources that need one. They are stored per workspace, only
+              owners and admins can read or change them, and they are never shown again once
+              saved — paste a new value to replace one.
+            </p>
             <div className="space-y-2">
               <Label htmlFor="ws-deafrica-token">DE Africa token</Label>
               <div className="flex gap-1.5">
@@ -518,6 +536,7 @@ export default function WorkspaceSettingsPage({
                 <Button
                   type="button"
                   size="sm"
+                  aria-label="Save DE Africa token"
                   disabled={!settingsLoaded || !canManage || tokenSaving || !deafricaTokenInput.trim()}
                   onClick={() => void saveDeafricaToken()}
                 >
@@ -528,6 +547,7 @@ export default function WorkspaceSettingsPage({
                     type="button"
                     size="sm"
                     variant="outline"
+                    aria-label="Clear DE Africa token"
                     disabled={!settingsLoaded || !canManage || tokenSaving}
                     onClick={() => void clearDeafricaToken()}
                   >
@@ -536,8 +556,7 @@ export default function WorkspaceSettingsPage({
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">
-                Digital Earth Africa sandbox key for this workspace's Earth Observation runs
-                and local Sandbox. Only owners/admins can see or change it.
+                Earth Observation runs and the local Sandbox use it.
               </p>
               {deafricaNotice ? (
                 <p className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
@@ -546,9 +565,26 @@ export default function WorkspaceSettingsPage({
                 </p>
               ) : null}
             </div>
-            {!canManage && settingsLoaded && (
-              <p className="text-xs text-muted-foreground sm:col-span-2">
-                Only workspace owners and admins can change workspace preferences.
+
+            <SecretField
+              secretKey="sliderule_api_key"
+              label="SlideRule API key"
+              effect="ICESat-2 laser-altimetry cross-checks use it."
+              where="Free from slideruleearth.io — without it the ICESat-2 geodetic reading reports why it is unavailable."
+              workspaceId={workspaceId}
+              canManage={canManage}
+            />
+            <SecretField
+              secretKey="earthdata_token"
+              label="NASA Earthdata token"
+              effect="SWOT water-surface readings and PO.DAAC subsetting use it."
+              where="Free from urs.earthdata.nasa.gov — without it the SWOT reading is skipped, not failed."
+              workspaceId={workspaceId}
+              canManage={canManage}
+            />
+            {!canManage && (
+              <p className="text-xs text-muted-foreground">
+                Only workspace owners and admins can read or change secrets.
               </p>
             )}
           </CardContent>

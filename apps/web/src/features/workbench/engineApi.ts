@@ -146,6 +146,19 @@ export interface TileOptions {
   vmax?: number | null;
 }
 
+/** Configured-or-not for one engine secret; the value never leaves the engine. */
+export interface SecretStatus {
+  configured: boolean;
+  source: "none" | "saved" | "environment";
+}
+
+/** The engine secrets a workspace can set from Settings â†’ Secrets. */
+export type EngineSecretKey = "sliderule_api_key" | "earthdata_token";
+
+export interface SecretsReport {
+  secrets: Record<string, SecretStatus>;
+}
+
 /** The AOI on the map, sent with a console run so `aoi` is bound in the snippet. */
 export interface ConsoleSite {
   lat: number;
@@ -311,6 +324,21 @@ export class EngineApi {
       stateful,
       ...(site ? { site } : {}),
     });
+  }
+
+  /**
+   * Which geodetic credentials this engine holds.
+   *
+   * Configured/source only: the engine never returns a secret value, so this is
+   * safe to call from the workbench on connect.
+   */
+  secrets(): Promise<SecretsReport> {
+    return this.get<SecretsReport>("/settings/secrets");
+  }
+
+  /** Save (or clear, with an empty string) one or both geodetic credentials. */
+  setSecrets(payload: Partial<Record<EngineSecretKey, string>>): Promise<SecretsReport> {
+    return this.post<SecretsReport>("/settings/secrets", payload);
   }
 
   restartConsole(): Promise<{ status: string }> {

@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 import src.config as cfg
 import src.console_env as console_env
 import src.geodetic as geodetic
+import src.secrets_store as secrets_store
 from main import CATEGORY_REQUIRED_FILES, check_data_present
 from src.api import inventory, tiles, workspace
 from src.api.jobs import JobBusy, JobManager
@@ -160,6 +161,17 @@ class TimeseriesPayload(BaseModel):
 
 class TokenPayload(BaseModel):
     token: str
+
+
+class SecretsPayload(BaseModel):
+    """Keys the geodetic sources need, as the Settings page sends them.
+
+    Both are optional so one field can be saved without the other, and an empty
+    string clears a key that was set before.
+    """
+
+    sliderule_api_key: str | None = None
+    earthdata_token: str | None = None
 
 
 class ScriptPayload(BaseModel):
@@ -303,6 +315,9 @@ def _dir_bytes(path: Path) -> tuple[int, int]:
 
 
 def create_app() -> FastAPI:
+    # Before the first request: providers read these from os.environ at call
+    # time, so a saved key works without a restart and survives one.
+    secrets_store.load()
     manager = JobManager()
     kernel = ConsoleKernel()
     # The app's stored context: captured at creation (so fixture/test patched
@@ -422,6 +437,25 @@ def create_app() -> FastAPI:
     def get_token_status() -> dict[str, Any]:
         # Never return the token itself -- configured/source only.
         return {"configured": bool(cfg.API_KEY), "source": cfg.token_source()}
+
+    @app.get("/settings/secrets")
+    def get_secrets() -> dict[str, Any]:
+        # Configured/source only: a secret that can be read back is not a secret.
+        return {"secrets": secrets_store.status()}
+
+    @app.post("/settings/secrets")
+    def set_secrets(payload: SecretsPayload) -> dict[str, Any]:
+        changed = {
+            name: value for name, value in payload.model_dump().items() if value is not None
+        }
+        if not changed:
+            raise HTTPException(status_code=400, detail="no secrets to set")
+        try:
+            for name, value in changed.items():
+                secrets_store.set_secret(name, value)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"secrets": secrets_store.status()}
 
     @app.post("/settings/token")
     def set_token(payload: TokenPayload) -> dict[str, Any]:

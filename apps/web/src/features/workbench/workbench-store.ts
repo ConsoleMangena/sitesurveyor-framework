@@ -12,6 +12,7 @@
 
 import { create } from "zustand";
 import { EngineApi, connectEngine, HOSTED_ENGINE_TOKEN_KEY, HOSTED_ENGINE_URL_KEY } from "./engineApi";
+import { readMirroredSecret } from "@/lib/secrets/mirror";
 import { targetProblem } from "./aoiTarget";
 import { clampHalfDeg } from "./vectors";
 import type {
@@ -91,12 +92,29 @@ interface WorkbenchState {
 
 const LOG_LIMIT = 600;
 
-/** Push the Settings-page DE Africa token (localStorage mirror) to the sidecar. */
-async function pushStoredDeafricaToken(api: EngineApi): Promise<void> {
+/**
+ * Push what Settings → Secrets saved to this sidecar.
+ *
+ * The cloud row is the workspace's record; the sidecar has no Supabase session,
+ * so it gets the values from their localStorage mirrors when the workbench
+ * connects. Best-effort: an older sidecar without /settings/secrets, or an
+ * environment-only key on the server, still works.
+ */
+async function pushStoredSecrets(api: EngineApi): Promise<void> {
   try {
-    const token = localStorage.getItem("wb:deafrica-token");
+    const token = readMirroredSecret("deafrica_token");
     if (token) await api.setToken(token);
   } catch { /* best-effort: the sidecar's env key still applies */ }
+
+  const sliderule = readMirroredSecret("sliderule_api_key");
+  const earthdata = readMirroredSecret("earthdata_token");
+  if (!sliderule && !earthdata) return;
+  try {
+    await api.setSecrets({
+      ...(sliderule ? { sliderule_api_key: sliderule } : {}),
+      ...(earthdata ? { earthdata_token: earthdata } : {}),
+    });
+  } catch { /* best-effort, as above */ }
 }
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
@@ -291,7 +309,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
     const api = new EngineApi(connection.port, { baseUrl: connection.baseUrl, token: connection.token });
     set({ connection: "ready", api });
-    await pushStoredDeafricaToken(api);
+    await pushStoredSecrets(api);
     try {
       await get().refresh();
     } catch {
@@ -312,7 +330,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ connection: "connecting" });
     const api = new EngineApi(undefined, { baseUrl: base, token: token.trim() || undefined });
     set({ connection: "ready", api });
-    await pushStoredDeafricaToken(api);
+    await pushStoredSecrets(api);
     try {
       await get().refresh();
     } catch (error) {

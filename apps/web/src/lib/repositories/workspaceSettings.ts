@@ -1,70 +1,122 @@
 import { supabase } from "../supabase/client.ts";
-import type { Json, Tables, TablesUpdate } from "../supabase/types.ts";
+import { mirrorSecret, SECRET_MIRROR_KEYS, type SecretKey } from "../secrets/mirror.ts";
+import type { Json, Tables, TablesInsert, TablesUpdate } from "../supabase/types.ts";
 
 export type WorkspaceSettingsRow = Tables<"workspace_settings">;
 export type WorkspaceEoTokenRow = Tables<"workspace_eo_tokens">;
 
 /**
- * localStorage mirror of the workspace DE Africa token, so the local
- * Sandbox sidecar (which has no Supabase session of its own) receives the
- * same key the Settings page saved. Written/cleared by the token setters
- * below; read by the workbench store on connect.
+ * localStorage mirror of the workspace's Secrets keys, so the local Sandbox
+ * sidecar (which has no Supabase session of its own) receives the same key the
+ * Settings page saved. Written by the setters below; read by the workbench
+ * store on connect. `deafrica_token` keeps its original storage key.
  */
-export const DEAFRICA_TOKEN_MIRROR_KEY = "wb:deafrica-token";
+export const DEAFRICA_TOKEN_MIRROR_KEY = SECRET_MIRROR_KEYS.deafrica_token;
 
-function mirrorToken(token: string | null): void {
-  try {
-    if (token) localStorage.setItem(DEAFRICA_TOKEN_MIRROR_KEY, token);
-    else localStorage.removeItem(DEAFRICA_TOKEN_MIRROR_KEY);
-  } catch { /* storage unavailable -- the cloud token still applies to worker runs */ }
-}
+/** Human names, used in errors that appear next to a field. */
+const SECRET_LABELS: Record<SecretKey, string> = {
+  deafrica_token: "DE Africa token",
+  sliderule_api_key: "SlideRule API key",
+  earthdata_token: "NASA Earthdata token",
+};
 
-/** The workspace's DE Africa token (manager-readable only), or null when unset. */
-export async function getWorkspaceDeafricaToken(workspaceId: string): Promise<string | null> {
+/** The engine refuses over-long values (src/secrets_store.py). */
+const SECRET_MAX_CHARS: Record<SecretKey, number> = {
+  deafrica_token: 512,
+  sliderule_api_key: 4096,
+  earthdata_token: 4096,
+};
+
+/** One saved secret for this workspace (manager-readable only), or null. */
+export async function getWorkspaceSecret(workspaceId: string, key: SecretKey): Promise<string | null> {
   const { data, error } = await supabase
     .from("workspace_eo_tokens")
-    .select("deafrica_token")
+    .select("*")
     .eq("workspace_id", workspaceId)
     .maybeSingle();
   if (error) throw error;
-  return data?.deafrica_token ?? null;
+  const value = data ? (data as Record<string, unknown>)[key] : null;
+  return typeof value === "string" && value ? value : null;
 }
 
-/** Save (or replace) the workspace DE Africa token. Managers only (RLS). */
-export async function setWorkspaceDeafricaToken(workspaceId: string, token: string): Promise<string> {
-  const trimmed = token.trim();
-  if (!trimmed) throw new Error("Enter the DE Africa token first.");
-  // The engine refuses tokens over 512 characters (api/app.py). Catch it here
-  // so the failure appears next to the field instead of on the next run.
-  if (trimmed.length > 512) {
+/** Save (or replace) one secret. Managers only (RLS). */
+export async function setWorkspaceSecret(
+  workspaceId: string,
+  key: SecretKey,
+  value: string,
+): Promise<string> {
+  const label = SECRET_LABELS[key];
+  const trimmed = value.trim();
+  if (!trimmed) throw new Error(`Enter the ${label} first.`);
+  if (trimmed.length > SECRET_MAX_CHARS[key]) {
     throw new Error(
-      "That token is longer than 512 characters — check you pasted the token alone, with no extra text.",
+      `That ${label} is longer than ${SECRET_MAX_CHARS[key]} characters — check you pasted the key alone, with no extra text.`,
     );
   }
   const { data: userData } = await supabase.auth.getUser();
   const { error } = await supabase.from("workspace_eo_tokens").upsert(
     {
       workspace_id: workspaceId,
-      deafrica_token: trimmed,
+      [key]: trimmed,
       source: "settings_page",
       updated_by: userData?.user?.id ?? null,
       updated_at: new Date().toISOString(),
-    },
+    } as TablesInsert<"workspace_eo_tokens">,
     { onConflict: "workspace_id" },
   );
   if (error) throw error;
-  mirrorToken(trimmed);
+  mirrorSecret(key, trimmed);
   return trimmed;
+}
+
+/**
+ * Remove one secret (worker falls back to its env key).
+ *
+ * The row holds every key this workspace has, so only the column is cleared --
+ * unless that leaves nothing at all, in which case the row goes: an empty row
+ * would claim the workspace configured something.
+ */
+export async function clearWorkspaceSecret(workspaceId: string, key: SecretKey): Promise<void> {
+  const { data, error } = await supabase
+    .from("workspace_eo_tokens")
+    .select("*")
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (error) throw error;
+  const remaining = data
+    ? Object.entries(data as Record<string, unknown>).filter(
+        ([name, value]) => (Object.keys(SECRET_LABELS) as SecretKey[]).includes(name as SecretKey) && name !== key && typeof value === "string" && value,
+      )
+    : [];
+  if (!data || remaining.length === 0) {
+    const { error: deleteError } = await supabase
+      .from("workspace_eo_tokens")
+      .delete()
+      .eq("workspace_id", workspaceId);
+    if (deleteError) throw deleteError;
+  } else {
+    const { error: updateError } = await supabase
+      .from("workspace_eo_tokens")
+      .update({ [key]: null } as TablesUpdate<"workspace_eo_tokens">)
+      .eq("workspace_id", workspaceId);
+    if (updateError) throw updateError;
+  }
+  mirrorSecret(key, null);
+}
+
+/** The workspace's DE Africa token (manager-readable only), or null when unset. */
+export async function getWorkspaceDeafricaToken(workspaceId: string): Promise<string | null> {
+  return getWorkspaceSecret(workspaceId, "deafrica_token");
+}
+
+/** Save (or replace) the workspace DE Africa token. Managers only (RLS). */
+export async function setWorkspaceDeafricaToken(workspaceId: string, token: string): Promise<string> {
+  return setWorkspaceSecret(workspaceId, "deafrica_token", token);
 }
 
 /** Remove the workspace DE Africa token (worker falls back to its env key). */
 export async function clearWorkspaceDeafricaToken(workspaceId: string): Promise<void> {
-  const { error } = await supabase
-    .from("workspace_eo_tokens")
-    .delete()
-    .eq("workspace_id", workspaceId);
-  if (error) throw error;
-  mirrorToken(null);
+  return clearWorkspaceSecret(workspaceId, "deafrica_token");
 }
 
 /** Boolean preference keys stored inside workspace_settings.settings (jsonb). */

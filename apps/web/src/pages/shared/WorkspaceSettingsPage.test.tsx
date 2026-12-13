@@ -132,7 +132,7 @@ describe("WorkspaceSettingsPage DE Africa token", () => {
     const input = await screen.findByLabelText("DE Africa token");
     await userEvent.click(input);
     await userEvent.paste(token);
-    await userEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save DE Africa token" }));
   }
 
   it("saves the token, proves it persisted, and says so", async () => {
