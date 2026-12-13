@@ -67,9 +67,9 @@ foundations.
 ## Live deployment
 
 The reference web app is served at **[https://sitesurveyor.tech](https://sitesurveyor.tech)** from
-[Render](render.yaml); the Earth Observation engine behind it runs on Railway
-([runbook](apps/engine/docs/RAILWAY_DEPLOYMENT.md)), so the Sandbox analyses through a hosted
-instance rather than a local Python. It is the maintainer's own instance: you are welcome to explore
+[Render](render.yaml); the Earth Observation engine behind it runs on Railway, so the Sandbox
+analyses through a hosted instance rather than a local Python. [`DEPLOYMENT.md`](DEPLOYMENT.md) is
+the map of both; [`DNS.md`](DNS.md) is the hostname record. It is the maintainer's own instance: you are welcome to explore
 it, but it is not a shared demo and nothing you do there reaches your own workspace. For your own
 data, deploy from this repository and supply your own accounts as described below.
 

@@ -11,7 +11,9 @@ anchoring: this analyses imagery, it does not store or prove files.
 
 1. **Worker (what the platform deploys).** `python worker.py` claims `survey_runs` rows written by the
    `satellite-survey` Edge Function (`FOR UPDATE SKIP LOCKED`), runs the pipelines and publishes
-   deliverables and status back. Deployment notes: [`docs/RENDER_DEPLOYMENT.md`](docs/RENDER_DEPLOYMENT.md).
+   deliverables and status back. It runs as one container on Railway, alongside the hosted API:
+   [`docs/RAILWAY_DEPLOYMENT.md`](docs/RAILWAY_DEPLOYMENT.md). The website is separate — Render,
+   [`render.yaml`](../../render.yaml).
 2. **MCP server.** `python -m src.mcp_server` exposes the same screening as tools over stdio (or
    `--transport sse` on port 8000) for Claude, Cursor or another MCP host.
 3. **CLI.** `python main.py` for batch runs, local testing and map generation with no database.
