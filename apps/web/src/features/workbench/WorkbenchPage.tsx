@@ -654,14 +654,14 @@ export default function WorkbenchPage() {
             <div
               aria-hidden="true"
               onClick={closeDrawers}
-              className="fixed inset-0 z-30 bg-black/40 md:hidden"
+              className="fixed inset-0 z-[2800] bg-black/40 md:hidden"
             />
           ) : null}
           {leftOpen ? (
             <>
               <aside
                 style={{ width: leftWidth }}
-                className="flex shrink-0 flex-col overflow-hidden border-e border-border bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:shadow-2xl"
+                className="flex shrink-0 flex-col overflow-hidden border-e border-border bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-[2850] max-md:shadow-2xl"
               >
                 <div className="flex h-full min-h-0 flex-col overflow-hidden">
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -755,7 +755,7 @@ export default function WorkbenchPage() {
               <SidebarSplitter side="right" width={rightWidth} onResize={(width) => resizeSidebar("right", width)} />
               <aside
                 style={{ width: rightWidth }}
-                className="shrink-0 overflow-hidden border-s border-border bg-background max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-40 max-md:shadow-2xl"
+                className="shrink-0 overflow-hidden border-s border-border bg-background max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-[2850] max-md:shadow-2xl"
               >
                 <RunPanel />
               </aside>

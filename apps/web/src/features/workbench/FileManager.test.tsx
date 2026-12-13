@@ -393,6 +393,16 @@ describe("FileManager", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("already exists"));
   });
 
+  it("covers the map, which paints its own chrome up to z-index 1000", async () => {
+    useWorkbenchStore.setState({ api: apiWith() });
+    render(<FileManager />);
+
+    // The panel is a page-level overlay over a Leaflet map whose controls sit at
+    // 1000: at the old z-50 the map drew straight through it.
+    const overlay = screen.getByRole("dialog").parentElement;
+    expect(overlay?.className).toContain("z-[3000]");
+  });
+
   it("closes on Escape", async () => {
     useWorkbenchStore.setState({ api: apiWith() });
     render(<FileManager />);

@@ -935,12 +935,12 @@ export default function ConsoleTab() {
           type="button"
           aria-label="Exit console focus mode"
           onClick={() => setFocused(false)}
-          className="fixed inset-0 z-40 cursor-default bg-black/50"
+          className="fixed inset-0 z-[2900] cursor-default bg-black/50"
         />
       ) : null}
       {preview ? (
         <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-black/80 p-6"
+          className="fixed inset-0 z-[3000] flex flex-col items-center justify-center gap-2 bg-black/80 p-6"
           onClick={() => setPreview(null)}
         >
           <button
@@ -963,7 +963,7 @@ export default function ConsoleTab() {
       className={cn(
         "flex min-w-0 flex-col overflow-hidden",
         focused
-          ? "fixed inset-3 z-50 rounded-lg border border-border bg-background shadow-2xl"
+          ? "fixed inset-3 z-[2950] rounded-lg border border-border bg-background shadow-2xl"
           : "h-full",
       )}
     >
