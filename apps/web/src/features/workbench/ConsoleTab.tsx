@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { backspaceIndent, completePythonToken, highlightPython, indentForNextLine } from "./pythonHighlight";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
-import type { ScriptFile } from "./engineApi";
+import type { ConsoleSite, ScriptFile } from "./engineApi";
 import type { FileArtifact } from "./types";
 
 const SCRIPTS_KEY = "wb:console-scripts";
@@ -213,8 +213,48 @@ export default function ConsoleTab() {
   const api = useWorkbenchStore((s) => s.api);
   const job = useWorkbenchStore((s) => s.job);
   const log = useWorkbenchStore((s) => s.log);
+  const health = useWorkbenchStore((s) => s.health);
   const startJob = useWorkbenchStore((s) => s.startJob);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
+
+  /**
+   * The AOI every run processes: what the workbench has applied to the engine.
+   *
+   * The engine binds it as `aoi` (alias `geometry`) before the snippet's first
+   * line, so drawing the area is the whole setup step -- the same order a
+   * desktop GIS or Earth Engine gives you.
+   */
+  const site = useMemo<ConsoleSite | null>(() => {
+    const aoi = health?.aoi;
+    if (!aoi) return null;
+    return {
+      lat: aoi.lat,
+      lon: aoi.lon,
+      half_deg: aoi.half_deg,
+      client: health?.client || null,
+      polygon: aoi.polygon ?? null,
+    };
+  }, [health]);
+
+  /** Corners of the drawn ring (the engine closes it, so drop the repeat). */
+  const aoiCorners = useMemo(() => {
+    const ring = health?.aoi?.polygon ?? null;
+    if (!ring?.length) return 0;
+    const [first, last] = [ring[0], ring[ring.length - 1]];
+    const closed = ring.length > 1 && first[0] === last[0] && first[1] === last[1];
+    return closed ? ring.length - 1 : ring.length;
+  }, [health]);
+
+  /** What the `aoi` chip promises: the numbers the snippet will see. */
+  const aoiTitle = useMemo(() => {
+    const aoi = health?.aoi;
+    if (!aoi) return "aoi: the engine default area, until the workbench reports one";
+    const shape = aoiCorners ? `drawn ring, ${aoiCorners} corners` : `square, ±${aoi.half_deg}°`;
+    return (
+      `aoi · geometry · site are in scope — ${shape} at ${aoi.lat.toFixed(5)}, ${aoi.lon.toFixed(5)}. ` +
+      "Try print(aoi), aoi.bounds, aoi.area_km2 or aoi.geojson."
+    );
+  }, [health, aoiCorners]);
 
   const [code, setCode] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState(300);
@@ -568,8 +608,8 @@ export default function ConsoleTab() {
       } catch { /* storage full/unavailable -- history is a convenience */ }
       return next;
     });
-    await startJob((client) => client.exec(snippet, timeoutSeconds, stateful), "Console");
-  }, [api, busy, appendLog, code, startJob, timeoutSeconds, stateful]);
+    await startJob((client) => client.exec(snippet, timeoutSeconds, stateful, site), "Console");
+  }, [api, busy, appendLog, code, site, startJob, timeoutSeconds, stateful]);
 
   const toggleStateful = () => {
     setStateful((current) => {
@@ -866,6 +906,12 @@ export default function ConsoleTab() {
           <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-5 w-5" />
           <span className="sr-only">Python console</span>
         </h2>
+        <span
+          className="shrink-0 rounded bg-primary/10 px-1 py-px font-mono text-[9px] font-semibold text-primary"
+          title={aoiTitle}
+        >
+          aoi{aoiCorners ? ` · ${aoiCorners} pt` : ""}
+        </span>
         <span className="hidden min-w-0 flex-1 truncate text-[10px] text-muted-foreground md:block">
           engine env · <code className="font-mono">import src.config as cfg</code> · Ctrl+Enter runs the selection
         </span>

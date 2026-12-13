@@ -75,6 +75,61 @@ describe("ConsoleTab", () => {
     expect(screen.getAllByText(/import src\.config as cfg/).length).toBeGreaterThanOrEqual(1);
   });
 
+  it("marks the AOI the run will process and sends it with the code", async () => {
+    const exec = vi.fn().mockResolvedValue(jobFixture());
+    useWorkbenchStore.setState({
+      api: mockApi(exec),
+      health: {
+        status: "ok",
+        python: "3.12",
+        aoi: {
+          lat: -19.5,
+          lon: 29.85,
+          half_deg: 0.12,
+          bbox_wgs84: [29.75, -19.6, 29.95, -19.4],
+          slug: "19.50S_29.85E",
+          utm_zone: 35,
+          epsg: 32735,
+          cell_m: 30,
+          polygon: [[29.75, -19.6], [29.95, -19.6], [29.95, -19.4], [29.75, -19.4], [29.75, -19.6]],
+        },
+        client: "Acme",
+        has_api_key: false,
+        dirs: { raw: "raw", external: "external", out: "outputs" },
+      },
+    });
+
+    render(<ConsoleTab />);
+    // The chip names the variable, and counts the drawn corners once.
+    const chip = screen.getByTitle(/aoi · geometry · site are in scope/);
+    expect(chip.textContent).toBe("aoi · 4 pt");
+
+    typeCode("print(aoi.bounds)");
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }));
+
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
+    expect(exec.mock.calls[0][3]).toEqual({
+      lat: -19.5,
+      lon: 29.85,
+      half_deg: 0.12,
+      client: "Acme",
+      polygon: [[29.75, -19.6], [29.95, -19.6], [29.95, -19.4], [29.75, -19.4], [29.75, -19.6]],
+    });
+  });
+
+  it("sends no site when the engine has not reported one", async () => {
+    const exec = vi.fn().mockResolvedValue(jobFixture());
+    useWorkbenchStore.setState({ api: mockApi(exec), health: null });
+
+    render(<ConsoleTab />);
+    typeCode("print('plain')");
+    fireEvent.click(screen.getByRole("button", { name: /Run/ }));
+
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
+    expect(exec.mock.calls[0][3]).toBeNull();
+    expect(screen.getByTitle(/engine default area/).textContent).toBe("aoi");
+  });
+
   it("runs the code through the job flow when Run is clicked", async () => {
     const exec = vi.fn().mockResolvedValue(jobFixture());
     useWorkbenchStore.setState({ api: mockApi(exec) });

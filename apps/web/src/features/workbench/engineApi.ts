@@ -146,6 +146,16 @@ export interface TileOptions {
   vmax?: number | null;
 }
 
+/** The AOI on the map, sent with a console run so `aoi` is bound in the snippet. */
+export interface ConsoleSite {
+  lat: number;
+  lon: number;
+  half_deg: number;
+  client?: string | null;
+  address?: string | null;
+  polygon?: Array<[number, number]> | null;
+}
+
 /** One saved console snippet, as the engine's /scripts list reports it. */
 export interface ScriptFile {
   name: string;
@@ -290,8 +300,17 @@ export class EngineApi {
     return this.post<JobInfo>("/dossier");
   }
 
-  exec(code: string, timeoutSeconds = 300, stateful = false): Promise<JobInfo> {
-    return this.post<JobInfo>("/exec", { code, timeout_seconds: timeoutSeconds, stateful });
+  /**
+   * Run a snippet. `site` is the AOI on the map: the engine applies it and binds
+   * `aoi`/`geometry` in the snippet, so code processes the drawn area.
+   */
+  exec(code: string, timeoutSeconds = 300, stateful = false, site: ConsoleSite | null = null): Promise<JobInfo> {
+    return this.post<JobInfo>("/exec", {
+      code,
+      timeout_seconds: timeoutSeconds,
+      stateful,
+      ...(site ? { site } : {}),
+    });
   }
 
   restartConsole(): Promise<{ status: string }> {

@@ -181,6 +181,10 @@ class ExecPayload(BaseModel):
     code: str
     timeout_seconds: int = Field(default=300, ge=1, le=3600)
     stateful: bool = False
+    # The AOI on the map, carried with the run: the console binds it to `aoi`
+    # (and `geometry`) before the first line executes, so a snippet processes
+    # the drawn area instead of a default it never named.
+    site: TargetPayload | None = None
 
 
 def _exec_allowed() -> bool:
@@ -197,23 +201,64 @@ def _exec_allowed() -> bool:
     return not os.getenv("ENGINE_API_TOKEN", "").strip()
 
 
-def _run_console_code(code: str, timeout_seconds: int) -> None:
-    """Execute console code in a fresh interpreter and stream its output."""
+_CONSOLE_RUNNER = """import sys
+
+from src.console_env import prepare
+
+_code_path = sys.argv[1]
+_site_path = sys.argv[2] if len(sys.argv) > 2 else None
+namespace = prepare(_site_path)
+with open(_code_path, encoding="utf-8", errors="replace") as _handle:
+    _source = _handle.read()
+exec(compile(_source, "<console>", "exec"), namespace)
+"""
+
+
+def _write_site_payload(site) -> str | None:
+    """Serialise the run's site for the console process; None when it sent none."""
+    if site is None:
+        return None
+    import json
+    import tempfile
+
+    payload = site.model_dump() if hasattr(site, "model_dump") else dict(site)
+    handle, path = tempfile.mkstemp(prefix="sitesurveyor-console-site-", suffix=".json")
+    with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        json.dump(payload, stream)
+    return path
+
+
+def _run_console_code(code: str, timeout_seconds: int, site_path: str | None = None) -> None:
+    """Execute console code in a fresh interpreter and stream its output.
+
+    The snippet runs as `__main__` inside the namespace `src.console_env.prepare()`
+    builds, so `aoi`, `geometry` and `site` are bound before its first line.
+    """
+    import shutil
     import subprocess
     import sys
     import tempfile
     import threading
 
-    code_path = Path(tempfile.gettempdir()) / f"sitesurveyor-console-{os.getpid()}.py"
+    workdir = Path(tempfile.mkdtemp(prefix="sitesurveyor-console-"))
+    code_path = workdir / "snippet.py"
+    runner_path = workdir / "run_console.py"
     code_path.write_text(code, encoding="utf-8")
+    runner_path.write_text(_CONSOLE_RUNNER, encoding="utf-8")
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(cfg.ROOT), env.get("PYTHONPATH", "")) if part
     )
+    # A snippet may print anything at all; say so in UTF-8 rather than dying on
+    # a UnicodeEncodeError in a Windows console code page.
+    env["PYTHONIOENCODING"] = "utf-8"
+    args = [sys.executable, "-u", str(runner_path), str(code_path)]
+    if site_path:
+        args.append(str(site_path))
     killed = threading.Event()
     try:
         process = subprocess.Popen(
-            [sys.executable, "-u", str(code_path)],
+            args,
             cwd=str(cfg.ROOT),
             env=env,
             stdout=subprocess.PIPE,
@@ -242,7 +287,7 @@ def _run_console_code(code: str, timeout_seconds: int) -> None:
                 raise RuntimeError(f"console code killed after exceeding {timeout_seconds}s")
             raise RuntimeError(f"console code exited with code {exit_code}")
     finally:
-        code_path.unlink(missing_ok=True)
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 def _dir_bytes(path: Path) -> tuple[int, int]:
@@ -719,12 +764,27 @@ def create_app() -> FastAPI:
         _require_exec_allowed()
         if not payload.code.strip():
             raise HTTPException(status_code=400, detail="no code to run")
+        site_path = _write_site_payload(payload.site)
         title = f"Console ({len(payload.code.splitlines())} lines)" + (" [stateful]" if payload.stateful else "")
-        if payload.stateful:
-            fn = lambda: kernel.run(payload.code, payload.timeout_seconds, emit=print)  # noqa: E731
-        else:
-            fn = lambda: _run_console_code(payload.code, payload.timeout_seconds)  # noqa: E731
-        return _submit("exec", title, fn)
+
+        def _run() -> None:
+            try:
+                if payload.stateful:
+                    kernel.run(payload.code, payload.timeout_seconds, emit=print, site_path=site_path)
+                else:
+                    _run_console_code(payload.code, payload.timeout_seconds, site_path)
+            finally:
+                if site_path:
+                    Path(site_path).unlink(missing_ok=True)
+
+        try:
+            return _submit("exec", title, _run)
+        except Exception:
+            # A refused submission (another job is running) must not leave the
+            # run's payload behind: nothing will read it now.
+            if site_path:
+                Path(site_path).unlink(missing_ok=True)
+            raise
 
     @app.post("/console/restart")
     def console_restart() -> dict[str, Any]:
