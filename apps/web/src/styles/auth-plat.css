@@ -119,11 +119,30 @@
   gap: 12px;
 }
 
+/* The artwork's own whites — #FDFDFD, and the off-white #FDF9F1 beside them —
+   were drawn to sit on a white page. The board behind this column is not white
+   in either theme, so those details punch through it as specks rather than
+   reading as the cut-outs they are. Give them the white they were drawn for:
+   the lockup is mounted on a sheet, which also happens to be the metaphor the
+   rest of the page is drawn around — a plan sheet pinned to the drafting
+   board. The sheet is the same white as the artwork, so the two meet without
+   a seam, and the artwork itself stays untouched. */
 .auth-brand-lockup {
   display: block;
   flex: 0 0 auto;
+  /* The sheet is added around the artwork, not painted over it, so the lockup
+     keeps the size the column was measured against. */
+  box-sizing: content-box;
   width: clamp(10.5rem, 34vw, 12.5rem);
   height: auto;
+  padding: 0.65rem;
+  border-radius: var(--radius-xl);
+  background: #fdfdfd;
+  /* A hairline, not a frame: plain alpha so the ring is one value in every
+     engine instead of a colour-mix the minifier has to fall back from. */
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.08),
+    0 14px 26px -20px oklch(0.02 0.01 262 / 55%);
   user-select: none;
 }
 
