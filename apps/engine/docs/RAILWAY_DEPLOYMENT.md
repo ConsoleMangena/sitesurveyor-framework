@@ -23,7 +23,12 @@ the service instances:
 | --- | --- | --- | --- |
 | `web` | image default (nginx) | `/` | on failure |
 | `engine-api` | `python -m src.api` | `/health` | on failure |
-| `engine-worker` | image default (entrypoint) | none | always |
+| `engine-worker` | `python worker.py` | none | always |
+
+The worker's start command must be explicit. The image declares an
+`ENTRYPOINT` and no `CMD`, and a platform that runs an explicit command cannot
+find one in that image: the deploy fails with "The start command's executable
+could not be found" until the service names `python worker.py`.
 
 ## Variables
 
