@@ -15,16 +15,20 @@ import {
   Copy,
   Download,
   FileImage,
+  FilePlus2,
   FileSpreadsheet,
   FileText,
+  FolderInput,
   FolderOpen,
   FolderPlus,
+  Folders,
   Layers,
   Loader2,
   Map,
   Mountain,
   Pencil,
   RotateCw,
+  Save,
   Trash2,
   Upload,
   X,
@@ -38,7 +42,9 @@ import {
   workspaceConsoleReference,
   type WorkspaceSortKey,
 } from "./fileList";
+import FilePreview from "./FilePreview";
 import type { WorkspaceEntry, WorkspaceListing } from "./types";
+import { parseVectorText } from "./vectors";
 import { useWorkbenchStore } from "./workbench-store";
 
 function KindIcon({ entry }: { entry: WorkspaceEntry }) {
@@ -67,6 +73,10 @@ export default function FileManager() {
   const startPath = useWorkbenchStore((s) => s.fileManagerPath);
   const close = useWorkbenchStore((s) => s.closeFileManager);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const addVector = useWorkbenchStore((s) => s.addVector);
+  const reloadLayers = useWorkbenchStore((s) => s.reloadLayers);
+  const revealLayer = useWorkbenchStore((s) => s.revealLayer);
+  const setStyle = useWorkbenchStore((s) => s.setStyle);
 
   const [path, setPath] = useState(startPath);
   const [listing, setListing] = useState<WorkspaceListing | null>(null);
@@ -75,8 +85,11 @@ export default function FileManager() {
   const [busy, setBusy] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<WorkspaceSortKey>("name");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"folder" | "file" | null>(null);
   const [newName, setNewName] = useState("");
+  const [selected, setSelected] = useState<WorkspaceEntry | null>(null);
+  const [transfer, setTransfer] = useState<{ entry: WorkspaceEntry; action: "move" | "copy" } | null>(null);
+  const [editor, setEditor] = useState<{ path: string; text: string; original: string } | null>(null);
   const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -108,16 +121,18 @@ export default function FileManager() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (renaming || creating) {
+      if (editor || transfer || renaming || creating) {
         setRenaming(null);
-        setCreating(false);
+        setCreating(null);
+        setTransfer(null);
+        setEditor(null);
         return;
       }
       close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close, creating, renaming]);
+  }, [close, creating, editor, renaming, transfer]);
 
   useEffect(() => {
     if (renaming) renameInput.current?.select();
@@ -143,22 +158,110 @@ export default function FileManager() {
     setSortDirection("asc");
   };
 
-  const createFolder = async () => {
-    if (!api) return;
+  const createEntry = async () => {
+    if (!api || !creating) return;
     const name = newName.trim();
     if (!name) return;
-    setBusy("new-folder");
+    const target = path ? `${path}/${name}` : name;
+    setBusy("create");
     setError(null);
     try {
-      await api.newWorkspaceFolder(path ? `${path}/${name}` : name);
-      appendLog(`folder created: ${path ? `${path}/` : ""}${name}`);
-      setCreating(false);
+      if (creating === "folder") {
+        await api.newWorkspaceFolder(target);
+        appendLog(`folder created: ${target}`);
+      } else {
+        await api.createWorkspaceText(target, "");
+        appendLog(`file created: ${target}`);
+        // A new file is almost always a file to write in: open it at once.
+        setEditor({ path: target, text: "", original: "" });
+      }
+      setCreating(null);
       setNewName("");
       await load(path);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
       setBusy(null);
+    }
+  };
+
+  /** Move or copy the chosen entry into the folder currently open. */
+  const commitTransfer = async () => {
+    if (!api || !transfer) return;
+    setBusy(transfer.entry.path);
+    setError(null);
+    try {
+      if (transfer.action === "move") await api.moveWorkspaceEntry(transfer.entry.path, path);
+      else await api.copyWorkspaceEntry(transfer.entry.path, path);
+      appendLog(`${transfer.action === "move" ? "moved" : "copied"} ${transfer.entry.path} → ${path || "workspace"}`);
+      setTransfer(null);
+      setSelected(null);
+      await load(path);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openEditor = async (entry: WorkspaceEntry) => {
+    if (!api) return;
+    setError(null);
+    try {
+      const payload = await api.readWorkspaceText(entry.path);
+      setEditor({ path: entry.path, text: payload.text, original: payload.text });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+
+  const saveEditor = async () => {
+    if (!api || !editor) return;
+    setBusy("save");
+    setError(null);
+    try {
+      await api.saveWorkspaceText(editor.path, editor.text);
+      appendLog(`saved: ${editor.path} (${editor.text.length} characters)`);
+      setEditor(null);
+      await load(path);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** A vector in the workspace becomes a canvas layer, from the folder tree. */
+  const addVectorLayer = async (entry: WorkspaceEntry) => {
+    if (!api) return;
+    setError(null);
+    try {
+      const response = await fetch(api.workspaceDownloadUrl(entry.path));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const vector = parseVectorText(await response.text(), entry.name);
+      addVector(vector);
+      appendLog(`vector layer added: ${vector.name} (${vector.featureCount} features)`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+
+  /** A raster already in outputs is already a layer: point the tree at it. */
+  const showLayer = async (entry: WorkspaceEntry) => {
+    try {
+      await reloadLayers();
+      const layer = useWorkbenchStore
+        .getState()
+        .layers.find((candidate) => candidate.group === "output" && candidate.name === entry.name);
+      if (!layer) {
+        appendLog(`!! ${entry.name} is not a raster the engine can read as a layer`);
+        return;
+      }
+      setStyle(layer.id, { visible: true });
+      revealLayer(layer.id);
+      appendLog(`layer shown: ${entry.name}`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
     }
   };
 
@@ -310,13 +413,27 @@ export default function FileManager() {
               title="New folder here"
               onClick={() => {
                 setRenaming(null);
-                setCreating(true);
+                setCreating("folder");
                 setNewName("");
               }}
               className="flex items-center gap-1 rounded border border-border px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <FolderPlus className="h-3.5 w-3.5" />
               New folder
+            </button>
+            <button
+              type="button"
+              aria-label="New file"
+              title="New text file here"
+              onClick={() => {
+                setRenaming(null);
+                setCreating("file");
+                setNewName("");
+              }}
+              className="flex items-center gap-1 rounded border border-border px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              New file
             </button>
             <label
               title="Upload files into this folder"
@@ -345,7 +462,40 @@ export default function FileManager() {
           </p>
         ) : null}
 
-        <div className="grid grid-cols-[minmax(0,1fr)_88px_132px_104px] items-center gap-2 border-b border-border bg-muted/40 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {transfer ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-primary/5 px-3 py-1.5 text-[11px]">
+            <FolderInput className="h-3.5 w-3.5 text-muted-foreground" />
+            <span>
+              {transfer.action === "move" ? "Move" : "Copy"} <span className="font-mono">{transfer.entry.name}</span> into
+              the folder below
+            </span>
+            <div className="ms-auto flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={`Confirm ${transfer.action} here`}
+                onClick={() => void commitTransfer()}
+                disabled={busy === transfer.entry.path}
+                className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+              >
+                {busy === transfer.entry.path ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  `${transfer.action === "move" ? "Move" : "Copy"} here: /${path || "workspace"}`
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Cancel the transfer"
+                onClick={() => setTransfer(null)}
+                className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-[minmax(0,1fr)_88px_132px_136px] items-center gap-2 border-b border-border bg-muted/40 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           <button
             type="button"
             onClick={() => sortBy("name")}
@@ -373,161 +523,258 @@ export default function FileManager() {
           <span className="text-right">Actions</span>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {creating ? (
-            <div className="grid grid-cols-[minmax(0,1fr)_88px_132px_104px] items-center gap-2 border-b border-border/60 bg-accent/20 px-3 py-1.5">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                <input
-                  autoFocus
-                  aria-label="New folder name"
-                  value={newName}
-                  placeholder="folder name"
-                  onChange={(event) => setNewName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void createFolder();
-                    if (event.key === "Escape") setCreating(false);
-                  }}
-                  className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
-                />
-              </div>
-              <span />
-              <span />
-              <div className="flex items-center justify-end gap-1">
-                <button
-                  type="button"
-                  aria-label="Create folder"
-                  onClick={() => void createFolder()}
-                  disabled={busy === "new-folder" || !newName.trim()}
-                  className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
-                >
-                  {busy === "new-folder" ? <Loader2 className="h-3 w-3 animate-spin" /> : "Create"}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Cancel new folder"
-                  onClick={() => setCreating(false)}
-                  className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
-                >
-                  Cancel
-                </button>
-              </div>
+        {editor ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+              <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{editor.path}</span>
+              <span className="font-mono text-[10px] text-muted-foreground">
+                {editor.text.length} characters
+                {editor.text !== editor.original ? " · unsaved" : ""}
+              </span>
             </div>
-          ) : null}
+            <textarea
+              aria-label={`Contents of ${editor.path}`}
+              value={editor.text}
+              onChange={(event) =>
+                setEditor((current) => (current ? { ...current, text: event.target.value } : current))
+              }
+              spellCheck={false}
+              className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-[11px] leading-relaxed outline-none"
+            />
+            <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
+              <button
+                type="button"
+                aria-label="Save the file"
+                onClick={() => void saveEditor()}
+                disabled={busy === "save" || editor.text === editor.original}
+                className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+              >
+                {busy === "save" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                Save
+              </button>
+              <button
+                type="button"
+                aria-label="Close the editor without saving"
+                onClick={() => setEditor(null)}
+                className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+              >
+                Close
+              </button>
+              <span className="ms-auto text-[10px] text-muted-foreground">
+                Saved over the file the engine holds; the console reads it from the same path.
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {creating ? (
+              <div className="grid grid-cols-[minmax(0,1fr)_88px_132px_136px] items-center gap-2 border-b border-border/60 bg-accent/20 px-3 py-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  {creating === "folder" ? (
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  ) : (
+                    <FilePlus2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <input
+                    autoFocus
+                    aria-label={creating === "folder" ? "New folder name" : "New file name"}
+                    value={newName}
+                    placeholder={creating === "folder" ? "folder name" : "file name, e.g. notes.md"}
+                    onChange={(event) => setNewName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") void createEntry();
+                      if (event.key === "Escape") setCreating(null);
+                    }}
+                    className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
+                  />
+                </div>
+                <span />
+                <span />
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    aria-label="Create folder"
+                    onClick={() => void createEntry()}
+                    disabled={busy === "create" || !newName.trim()}
+                    className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent disabled:opacity-40"
+                  >
+                    {busy === "create" ? <Loader2 className="h-3 w-3 animate-spin" /> : "Create"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cancel new entry"
+                    onClick={() => setCreating(null)}
+                    className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
 
-          {!api ? (
-            <p className="px-3 py-8 text-center text-[11px] text-muted-foreground">
-              The engine is not connected, so there is no workspace to browse yet.
-            </p>
-          ) : empty ? (
-            <p className="px-3 py-8 text-center text-[11px] text-muted-foreground">
-              This folder is empty. Upload a file, or write one from the console.
-            </p>
-          ) : (
-            <ul>
-              {entries.map((entry) => (
-                <li
-                  key={entry.path}
-                  className="grid grid-cols-[minmax(0,1fr)_88px_132px_104px] items-center gap-2 border-b border-border/40 px-3 py-1 text-[11px] hover:bg-accent/40"
-                >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <KindIcon entry={entry} />
-                    {renaming?.path === entry.path ? (
-                      <input
-                        ref={renameInput}
-                        autoFocus
-                        aria-label={`New name for ${entry.name}`}
-                        value={renaming.name}
-                        onChange={(event) => setRenaming({ path: entry.path, name: event.target.value })}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") void commitRename();
-                          if (event.key === "Escape") setRenaming(null);
+            {!api ? (
+              <p className="px-3 py-8 text-center text-[11px] text-muted-foreground">
+                The engine is not connected, so there is no workspace to browse yet.
+              </p>
+            ) : empty ? (
+              <p className="px-3 py-8 text-center text-[11px] text-muted-foreground">
+                This folder is empty. Upload a file, or write one from the console.
+              </p>
+            ) : (
+              <ul>
+                {entries.map((entry) => (
+                  <li
+                    key={entry.path}
+                    onClick={() => setSelected(entry)}
+                    className={cn(
+                      "grid cursor-pointer grid-cols-[minmax(0,1fr)_88px_132px_136px] items-center gap-2 border-b border-border/40 px-3 py-1 text-[11px] hover:bg-accent/40",
+                      selected?.path === entry.path && "bg-accent/60",
+                    )}
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <KindIcon entry={entry} />
+                      {renaming?.path === entry.path ? (
+                        <input
+                          ref={renameInput}
+                          autoFocus
+                          aria-label={`New name for ${entry.name}`}
+                          value={renaming.name}
+                          onChange={(event) => setRenaming({ path: entry.path, name: event.target.value })}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") void commitRename();
+                            if (event.key === "Escape") setRenaming(null);
+                          }}
+                          className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
+                        />
+                      ) : entry.type === "dir" ? (
+                        <button
+                          type="button"
+                          onClick={() => void go(entry.path)}
+                          className="min-w-0 flex-1 truncate text-left font-mono hover:underline"
+                        >
+                          {entry.name}
+                        </button>
+                      ) : (
+                        <span className="min-w-0 flex-1 truncate font-mono" title={entry.path}>
+                          {entry.name}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+                      {entry.type === "dir" ? "—" : formatBytes(entry.size_bytes)}
+                    </span>
+                    <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                      {formatWhen(entry.mtime)}
+                    </span>
+                    <div className="flex items-center justify-end gap-0.5">
+                      {entry.type === "file" ? (
+                        <a
+                          href={api?.workspaceDownloadUrl(entry.path) ?? entry.path}
+                          download={entry.name}
+                          aria-label={`Download ${entry.name}`}
+                          title={`Download ${entry.name}`}
+                          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </a>
+                      ) : null}
+                      {entry.type === "file" ? (
+                        <button
+                          type="button"
+                          aria-label={`Copy the console path of ${entry.name}`}
+                          title={`Copy ${workspaceConsoleReference(entry.path) ?? entry.path}`}
+                          onClick={(event) => {
+                          event.stopPropagation();
+                          void copyPath(entry);
                         }}
-                        className="w-full rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[11px]"
-                      />
-                    ) : entry.type === "dir" ? (
+                          className={cn(
+                            "rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground",
+                            copied === entry.path && "text-green-600 dark:text-green-400",
+                          )}
+                        >
+                          {copied === entry.path ? <Copy className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5 opacity-70" />}
+                        </button>
+                      ) : null}
+                      {entry.type === "file" ? (
+                        <button
+                          type="button"
+                          aria-label={`Rename ${entry.name}`}
+                          title={`Rename ${entry.name}`}
+                          onClick={(event) => {
+                          event.stopPropagation();
+                          setRenaming({ path: entry.path, name: entry.name });
+                        }}
+                          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        onClick={() => void go(entry.path)}
-                        className="min-w-0 flex-1 truncate text-left font-mono hover:underline"
-                      >
-                        {entry.name}
-                      </button>
-                    ) : (
-                      <span className="min-w-0 flex-1 truncate font-mono" title={entry.path}>
-                        {entry.name}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-right font-mono text-[10px] tabular-nums text-muted-foreground">
-                    {entry.type === "dir" ? "—" : formatBytes(entry.size_bytes)}
-                  </span>
-                  <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                    {formatWhen(entry.mtime)}
-                  </span>
-                  <div className="flex items-center justify-end gap-0.5">
-                    {entry.type === "file" ? (
-                      <a
-                        href={api?.workspaceDownloadUrl(entry.path) ?? entry.path}
-                        download={entry.name}
-                        aria-label={`Download ${entry.name}`}
-                        title={`Download ${entry.name}`}
+                        aria-label={`Move ${entry.name}`}
+                        title={`Move ${entry.name} to another folder`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setArmed(null);
+                          setTransfer({ entry, action: "move" });
+                        }}
                         className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                       >
-                        <Download className="h-3.5 w-3.5" />
-                      </a>
-                    ) : null}
-                    {entry.type === "file" ? (
+                        <FolderInput className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
-                        aria-label={`Copy the console path of ${entry.name}`}
-                        title={`Copy ${workspaceConsoleReference(entry.path) ?? entry.path}`}
-                        onClick={() => void copyPath(entry)}
+                        aria-label={`Copy ${entry.name}`}
+                        title={`Copy ${entry.name} to another folder`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setArmed(null);
+                          setTransfer({ entry, action: "copy" });
+                        }}
+                        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <Folders className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={
+                          armed === entry.path ? `Confirm delete of ${entry.name}` : `Delete ${entry.name}`
+                        }
+                        title={armed === entry.path ? "Click again to delete" : `Delete ${entry.name}`}
+                        onClick={(event) => {
+                        event.stopPropagation();
+                        void remove(entry);
+                      }}
                         className={cn(
-                          "rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground",
-                          copied === entry.path && "text-green-600 dark:text-green-400",
+                          "rounded p-1 hover:bg-accent",
+                          armed === entry.path
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        {copied === entry.path ? <Copy className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5 opacity-70" />}
+                        {busy === entry.path ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
                       </button>
-                    ) : null}
-                    {entry.type === "file" ? (
-                      <button
-                        type="button"
-                        aria-label={`Rename ${entry.name}`}
-                        title={`Rename ${entry.name}`}
-                        onClick={() => setRenaming({ path: entry.path, name: entry.name })}
-                        className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      aria-label={
-                        armed === entry.path ? `Confirm delete of ${entry.name}` : `Delete ${entry.name}`
-                      }
-                      title={armed === entry.path ? "Click again to delete" : `Delete ${entry.name}`}
-                      onClick={() => void remove(entry)}
-                      className={cn(
-                        "rounded p-1 hover:bg-accent",
-                        armed === entry.path
-                          ? "text-red-600 dark:text-red-400"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {busy === entry.path ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+            <FilePreview
+              entry={selected}
+              api={api}
+              onEdit={(entry) => void openEditor(entry)}
+              onAddVector={(entry) => void addVectorLayer(entry)}
+              onShowLayer={(entry) => void showLayer(entry)}
+            />
+          </div>
+        )}
 
         <footer className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
           <span className="font-mono">
@@ -535,7 +782,9 @@ export default function FileManager() {
           </span>
           <span className="font-mono">/ {path || "workspace"}</span>
           <span className="ms-auto">
-            Folders open with a click. Deleting asks twice; a folder is deleted with everything in it.
+            {transfer
+              ? "Choose the folder to land in, then confirm."
+              : "Folders open with a click; a file previews on the right. Deleting asks twice."}
           </span>
         </footer>
       </div>

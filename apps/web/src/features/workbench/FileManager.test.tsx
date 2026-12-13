@@ -38,6 +38,30 @@ const OUTPUTS: WorkspaceListing = {
   ],
 };
 
+const EXTERNAL: WorkspaceListing = {
+  path: "external",
+  parent: "",
+  parts: [
+    { name: "Workspace", path: "" },
+    { name: "external", path: "external" },
+  ],
+  entries: [],
+};
+
+const PREVIEWS: WorkspaceListing = {
+  path: "outputs",
+  parent: "",
+  parts: [
+    { name: "Workspace", path: "" },
+    { name: "outputs", path: "outputs" },
+  ],
+  entries: [
+    { name: "map.png", path: "outputs/map.png", type: "file", kind: "image", size_bytes: 900, mtime: 1_760_000_300 },
+    { name: "stats.csv", path: "outputs/stats.csv", type: "file", kind: "table", size_bytes: 1_024, mtime: 1_760_000_200 },
+    { name: "notes.md", path: "outputs/notes.md", type: "file", kind: "document", size_bytes: 64, mtime: 1_760_000_100 },
+  ],
+};
+
 function apiWith(overrides: Partial<Record<string, unknown>> = {}): EngineApi {
   return {
     workspace: vi.fn().mockResolvedValue(ROOT),
@@ -46,6 +70,12 @@ function apiWith(overrides: Partial<Record<string, unknown>> = {}): EngineApi {
     renameWorkspaceEntry: vi.fn().mockResolvedValue({ status: "renamed" }),
     deleteWorkspaceEntry: vi.fn().mockResolvedValue({ status: "deleted" }),
     uploadWorkspaceFile: vi.fn().mockResolvedValue({ status: "uploaded" }),
+    readWorkspaceText: vi.fn().mockResolvedValue({ path: "", text: "", size_bytes: 0 }),
+    createWorkspaceText: vi.fn().mockResolvedValue({ status: "created" }),
+    saveWorkspaceText: vi.fn().mockResolvedValue({ status: "saved" }),
+    moveWorkspaceEntry: vi.fn().mockResolvedValue({ status: "moved" }),
+    copyWorkspaceEntry: vi.fn().mockResolvedValue({ status: "copied" }),
+    layers: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as EngineApi;
 }
@@ -57,6 +87,10 @@ describe("FileManager", () => {
       log: [],
       fileManagerOpen: true,
       fileManagerPath: "",
+      layers: [],
+      styles: {},
+      revealLayerId: null,
+      vectors: [],
     });
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
   });
@@ -198,6 +232,145 @@ describe("FileManager", () => {
     await waitFor(() =>
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('cfg.OUT / "ndvi.tif"'),
     );
+  });
+
+  it("moves a file into the folder you walk to", async () => {
+    const moveWorkspaceEntry = vi.fn().mockResolvedValue({ status: "moved" });
+    const workspace = vi
+      .fn()
+      .mockImplementation((target: string) =>
+        Promise.resolve(target === "outputs" ? OUTPUTS : target === "external" ? EXTERNAL : ROOT),
+      );
+    useWorkbenchStore.setState({
+      api: apiWith({ workspace, moveWorkspaceEntry }),
+      fileManagerPath: "outputs",
+    });
+    render(<FileManager />);
+
+    await waitFor(() => expect(screen.getByText("ndvi.tif")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Move ndvi.tif" }));
+    expect(screen.getByText(/into the folder below/)).toBeTruthy();
+
+    // Walk to another folder, then land the file there.
+    fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "external" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "external" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm move here" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Confirm move here" }));
+
+    await waitFor(() => expect(moveWorkspaceEntry).toHaveBeenCalledWith("outputs/ndvi.tif", "external"));
+    expect(useWorkbenchStore.getState().log.join("\n")).toContain("moved outputs/ndvi.tif → external");
+  });
+
+  it("copies instead of moving when that is what was asked", async () => {
+    const copyWorkspaceEntry = vi.fn().mockResolvedValue({ status: "copied" });
+    useWorkbenchStore.setState({
+      api: apiWith({ workspace: vi.fn().mockResolvedValue(OUTPUTS), copyWorkspaceEntry }),
+      fileManagerPath: "outputs",
+    });
+    render(<FileManager />);
+
+    await waitFor(() => expect(screen.getByText("stats.csv")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Copy stats.csv" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm copy here" }));
+    await waitFor(() => expect(copyWorkspaceEntry).toHaveBeenCalledWith("outputs/stats.csv", "outputs"));
+
+    // Cancelling leaves nothing behind.
+    fireEvent.click(screen.getByRole("button", { name: "Copy stats.csv" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the transfer" }));
+    expect(screen.queryByText(/into the folder below/)).toBeNull();
+    expect(copyWorkspaceEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a text file, opens it, and saves what was typed", async () => {
+    const createWorkspaceText = vi.fn().mockResolvedValue({ status: "created" });
+    const saveWorkspaceText = vi.fn().mockResolvedValue({ status: "saved" });
+    useWorkbenchStore.setState({
+      api: apiWith({ workspace: vi.fn().mockResolvedValue(OUTPUTS), createWorkspaceText, saveWorkspaceText }),
+      fileManagerPath: "outputs",
+    });
+    render(<FileManager />);
+
+    await waitFor(() => expect(screen.getByText("ndvi.tif")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "New file" }));
+    const name = screen.getByLabelText("New file name");
+    fireEvent.change(name, { target: { value: "notes.md" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+
+    await waitFor(() => expect(createWorkspaceText).toHaveBeenCalledWith("outputs/notes.md", ""));
+    const editor = (await screen.findByLabelText("Contents of outputs/notes.md")) as HTMLTextAreaElement;
+    expect(editor.value).toBe("");
+    fireEvent.change(editor, { target: { value: "# Gweru site\nsoil is sandy\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the file" }));
+
+    await waitFor(() =>
+      expect(saveWorkspaceText).toHaveBeenCalledWith("outputs/notes.md", "# Gweru site\nsoil is sandy\n"),
+    );
+  });
+
+  it("previews a text file and a table without downloading them", async () => {
+    const readWorkspaceText = vi.fn().mockImplementation((target: string) =>
+      Promise.resolve({
+        path: target,
+        size_bytes: 20,
+        text: target.endsWith(".csv") ? "metric,value\nndvi_mean,0.42\n" : "print('hello')\n",
+      }),
+    );
+    useWorkbenchStore.setState({
+      api: apiWith({ workspace: vi.fn().mockResolvedValue(PREVIEWS), readWorkspaceText }),
+      fileManagerPath: "outputs",
+    });
+    render(<FileManager />);
+
+    await waitFor(() => expect(screen.getByText("stats.csv")).toBeTruthy());
+    fireEvent.click(screen.getByText("stats.csv"));
+    await waitFor(() => expect(screen.getByText("ndvi_mean")).toBeTruthy());
+    expect(screen.getByText("metric")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("notes.md"));
+    await waitFor(() => expect(screen.getByText(/print\('hello'\)/)).toBeTruthy());
+    // The pane says what it is looking at, including the console expression.
+    expect(screen.getByText('cfg.OUT / "notes.md"')).toBeTruthy();
+  });
+
+  it("previews an image from the workspace and hands a raster to the tree", async () => {
+    const layers = vi.fn().mockResolvedValue([
+      {
+        id: "output__ndvi.tif",
+        name: "ndvi.tif",
+        group: "output",
+        path: "C:/ws/outputs/ndvi.tif",
+        crs: "EPSG:4326",
+        bounds_wgs84: [30, -19.6, 30.1, -19.4],
+        width: 8,
+        height: 8,
+        count: 1,
+        bands: ["1"],
+        dtype: "float32",
+        nodata: null,
+        suggested_cmap: "viridis",
+        size_bytes: 2_048,
+        mtime: 1,
+      },
+    ]);
+    const mixed = { ...PREVIEWS, entries: [...OUTPUTS.entries, ...PREVIEWS.entries] };
+    useWorkbenchStore.setState({
+      api: apiWith({ workspace: vi.fn().mockResolvedValue(mixed), layers }),
+      fileManagerPath: "outputs",
+    });
+    render(<FileManager />);
+
+    await waitFor(() => expect(screen.getByText("map.png")).toBeTruthy());
+    fireEvent.click(screen.getByText("map.png"));
+    const image = screen.getByRole("img", { name: "map.png" });
+    expect(image.getAttribute("src")).toBe("/ws/download?path=outputs%2Fmap.png");
+
+    fireEvent.click(screen.getByText("ndvi.tif"));
+    fireEvent.click(screen.getByRole("button", { name: "Show in layers" }));
+    await waitFor(() =>
+      expect(useWorkbenchStore.getState().revealLayerId).toBe("output__ndvi.tif"),
+    );
+    expect(useWorkbenchStore.getState().styles["output__ndvi.tif"].visible).toBe(true);
   });
 
   it("says why an action was refused instead of failing silently", async () => {

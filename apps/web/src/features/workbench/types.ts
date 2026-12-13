@@ -169,6 +169,13 @@ export interface WorkspaceEntry {
   mtime: number;
 }
 
+/** A text file as the editor and the preview pane read it. */
+export interface WorkspaceText {
+  path: string;
+  text: string;
+  size_bytes: number;
+}
+
 /** One folder of the workspace, with the breadcrumb that leads back to it. */
 export interface WorkspaceListing {
   path: string;

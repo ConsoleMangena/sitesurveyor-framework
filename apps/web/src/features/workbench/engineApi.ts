@@ -381,6 +381,37 @@ export class EngineApi {
     return response.json();
   }
 
+  /** Move an entry into another workspace folder; it keeps its name. */
+  moveWorkspaceEntry(path: string, to: string): Promise<unknown> {
+    return this.post("/ws/move", { path, to });
+  }
+
+  /** Copy an entry, or a folder with its tree, into another workspace folder. */
+  copyWorkspaceEntry(path: string, to: string): Promise<unknown> {
+    return this.post("/ws/copy", { path, to });
+  }
+
+  /** A file's text, for the editor and the preview pane. */
+  readWorkspaceText(path: string): Promise<import("./types").WorkspaceText> {
+    return this.get<import("./types").WorkspaceText>(`/ws/text?path=${encodeURIComponent(path)}`);
+  }
+
+  /** Make a new text file in the folder named by its path. */
+  createWorkspaceText(path: string, text = ""): Promise<unknown> {
+    return this.post("/ws/text", { path, text });
+  }
+
+  /** Save over an existing text file — never creates one. */
+  async saveWorkspaceText(path: string, text: string): Promise<unknown> {
+    const response = await this._fetch(`${this.baseUrl}/ws/text`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, text }),
+    });
+    if (!response.ok) throw await this.failure("/ws/text", response);
+    return response.json();
+  }
+
   async uploadRaster(file: File): Promise<unknown> {
     const form = new FormData();
     form.append("file", file);
