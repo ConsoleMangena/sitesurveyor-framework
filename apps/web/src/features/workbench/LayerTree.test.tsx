@@ -79,10 +79,9 @@ describe("LayerTree", () => {
     expect(screen.getByText("1/1")).toBeTruthy();
   });
 
-  it("opens a collapsed group and marks the row when a layer is revealed", () => {
+  it("starts folded, and a reveal opens the group that holds the layer", () => {
     render(<LayerTree />);
     const group = screen.getByRole("button", { name: /^Survey outputs/ });
-    fireEvent.click(group);
     expect(group.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("groundwater_zones.tif")).toBeNull();
 
@@ -96,6 +95,7 @@ describe("LayerTree", () => {
 
   it("toggles a layer's visibility from its row", () => {
     render(<LayerTree />);
+    fireEvent.click(screen.getByRole("button", { name: /^Survey outputs/ }));
     fireEvent.click(screen.getByRole("button", { name: "Show groundwater_zones.tif" }));
     expect(useWorkbenchStore.getState().styles.zones.visible).toBe(true);
   });
@@ -111,6 +111,7 @@ describe("LayerTree", () => {
   it("filters the tree by name", () => {
     render(<LayerTree />);
     fireEvent.change(screen.getByLabelText("Filter layers"), { target: { value: "ground" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Survey outputs/ }));
     expect(screen.getByText("groundwater_zones.tif")).toBeTruthy();
     expect(screen.queryByText("copernicus_dem.tif")).toBeNull();
     expect(screen.queryByText("Satellite layers")).toBeNull();
@@ -122,6 +123,7 @@ describe("LayerTree", () => {
   it("opens a styled editor: opacity, colormap, stretch and extent", () => {
     useWorkbenchStore.setState({ api: null });
     render(<LayerTree />);
+    fireEvent.click(screen.getByRole("button", { name: /^Regional context/ }));
     fireEvent.click(screen.getByRole("button", { name: "Style copernicus_dem.tif" }));
 
     const opacity = screen.getByLabelText("Opacity for copernicus_dem.tif") as HTMLInputElement;
@@ -159,6 +161,7 @@ describe("LayerTree", () => {
       vectors: [{ id: "v1", name: "parcels.geojson", data: { type: "FeatureCollection", features: [] }, featureCount: 12 }],
     });
     render(<LayerTree />);
+    fireEvent.click(screen.getByRole("button", { name: /^Your vectors/ }));
     const row = screen.getByText("parcels.geojson").closest("li");
     expect(row).toBeTruthy();
     fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Remove parcels.geojson" }));

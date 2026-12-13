@@ -334,7 +334,9 @@ function PanelSection({
   summary?: string;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(true);
+  // Closed by default: the panel opens as a list of what it holds, and one
+  // click shows a section's controls.
+  const [open, setOpen] = useState(false);
   return (
     <section>
       <button

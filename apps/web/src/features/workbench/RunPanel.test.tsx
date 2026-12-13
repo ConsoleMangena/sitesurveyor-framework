@@ -42,8 +42,14 @@ describe("sandbox RunPanel", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
+  /** The sections start folded; a click on the heading shows the controls. */
+  const openSection = (name: RegExp) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  };
+
   it("keeps only the essential tools: place and layer fetching", () => {
     render(<RunPanel />);
+    openSection(/Data & coverage/);
     // No explanatory prose in the sidebar -- heading and controls only.
     expect(screen.queryByText(/blank canvas/i)).toBeNull();
     expect(screen.queryByText(/Fixed inputs/i)).toBeNull();
@@ -61,6 +67,7 @@ describe("sandbox RunPanel", () => {
       aoiPolygon: [[29.3, -20], [30.35, -20], [30.35, -18.95], [29.3, -18.95]],
     });
     render(<RunPanel />);
+    openSection(/Target site/);
 
     const field = screen.getByLabelText("AOI GeoJSON") as HTMLTextAreaElement;
     expect(field.value).toContain('"type": "Polygon"');
@@ -79,6 +86,7 @@ describe("sandbox RunPanel", () => {
       aoiPolygon: null,
     });
     render(<RunPanel />);
+    openSection(/Target site/);
 
     fireEvent.change(screen.getByLabelText("AOI GeoJSON"), {
       target: { value: '{"type":"Point","coordinates":[29.9,-19.4]}' },

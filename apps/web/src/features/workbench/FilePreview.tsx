@@ -65,7 +65,7 @@ export default function FilePreview({ entry, api, onEdit, onAddVector, onShowLay
       <aside className="flex min-h-0 flex-col items-center justify-center gap-2 p-6 text-center">
         <FileText className="h-6 w-6 text-muted-foreground/60" aria-hidden />
         <p className="text-[11px] leading-snug text-muted-foreground">
-          Select a file to see what it is. Folders open with a click, files preview here.
+          Select a file to preview it.
         </p>
       </aside>
     );
@@ -127,7 +127,6 @@ export default function FilePreview({ entry, api, onEdit, onAddVector, onShowLay
                 alt={entry.name}
                 className="max-h-56 w-full rounded border border-border object-contain"
               />
-              <figcaption className="text-[10px] text-muted-foreground">as stored in the workspace</figcaption>
             </figure>
           ) : table ? (
             <div className="overflow-x-auto">

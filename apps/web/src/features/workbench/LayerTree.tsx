@@ -410,6 +410,7 @@ function VectorSection() {
   const removeVector = useWorkbenchStore((s) => s.removeVector);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
   const [error, setError] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(true);
 
   const onFile = async (file: File | null) => {
     if (!file) return;
@@ -425,16 +426,20 @@ function VectorSection() {
 
   return (
     <section className="border-t border-border">
-      <div className="flex items-center gap-1.5 px-3 py-1.5">
-        <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Your vectors
-        </h3>
-        <span className="rounded border border-border/60 px-1 font-mono text-[9px] tabular-nums text-muted-foreground">
-          {vectors.length}
-        </span>
+      <div className="flex items-center gap-1 bg-muted/40 px-2 py-1">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((value) => !value)}
+          className="flex min-w-0 flex-1 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+        >
+          <ChevronDown className={cn("h-3 w-3 shrink-0 transition-transform", collapsed && "-rotate-90")} />
+          <span className="truncate">Your vectors</span>
+          <span className="ms-1 font-mono text-[9px] tabular-nums opacity-70">{vectors.length}</span>
+        </button>
         <label
           title="Add a GeoJSON or KML vector layer"
-          className="ms-auto flex cursor-pointer items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="flex cursor-pointer items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <FilePlus2 className="h-3 w-3" />
           Add
@@ -449,8 +454,8 @@ function VectorSection() {
       {error ? (
         <p role="alert" className="px-3 pb-1 text-[10px] text-red-600 dark:text-red-400">{error}</p>
       ) : null}
-      {vectors.length === 0 ? (
-        <p className="px-3 pb-2 text-[10px] leading-relaxed text-muted-foreground">
+      {collapsed ? null : vectors.length === 0 ? (
+        <p className="px-3 pb-2 pt-1 text-[10px] leading-relaxed text-muted-foreground">
           Parcels, borehole registers, field tracks — drawn over the rasters.
         </p>
       ) : (
@@ -489,7 +494,9 @@ function LayerGroup({
   layers: LayerInfo[];
   revealId: string | null;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  // Folded by default: the sidebar opens as a table of contents, not a wall of
+  // rows. A reveal still opens the group that holds the layer.
+  const [collapsed, setCollapsed] = useState(true);
   const styles = useWorkbenchStore((s) => s.styles);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
   if (layers.length === 0) return null;

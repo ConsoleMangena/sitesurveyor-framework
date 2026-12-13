@@ -50,6 +50,12 @@ const OUTPUT_LAYER = {
   mtime: 1,
 };
 
+/** The section starts folded, like the layer groups: open it to read rows. */
+function renderOpen() {
+  render(<FilesSection />);
+  fireEvent.click(screen.getByRole("button", { name: /^Files/ }));
+}
+
 describe("FilesSection", () => {
   beforeEach(() => {
     useWorkbenchStore.setState({
@@ -68,7 +74,7 @@ describe("FilesSection", () => {
   it("lists the outputs folder grouped by kind, with sizes", async () => {
     const files = vi.fn().mockResolvedValue(FILES);
     useWorkbenchStore.setState({ api: apiWith(files) });
-    render(<FilesSection />);
+    renderOpen();
 
     await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
     expect(files).toHaveBeenCalledTimes(1);
@@ -83,7 +89,7 @@ describe("FilesSection", () => {
   it("copies the console expression for a file", async () => {
     const files = vi.fn().mockResolvedValue(FILES);
     useWorkbenchStore.setState({ api: apiWith(files) });
-    render(<FilesSection />);
+    renderOpen();
 
     await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Copy console reference for ndvi.png" }));
@@ -102,7 +108,7 @@ describe("FilesSection", () => {
         dirs: { out: "C:/ws/outputs", raw: "C:/ws/raw", external: "C:/ws/external" },
       } as never,
     });
-    render(<FilesSection />);
+    renderOpen();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy cfg.OUT" }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith("cfg.OUT"));
@@ -115,9 +121,9 @@ describe("FilesSection", () => {
   it("explains the empty folder instead of showing nothing", async () => {
     const files = vi.fn().mockResolvedValue([]);
     useWorkbenchStore.setState({ api: apiWith(files) });
-    render(<FilesSection />);
+    renderOpen();
 
-    await waitFor(() => expect(screen.getByText(/Nothing in the outputs folder yet/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/No files yet/)).toBeTruthy());
     expect(screen.getByText(/empty/)).toBeTruthy();
   });
 
@@ -134,7 +140,7 @@ describe("FilesSection", () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => body });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<FilesSection />);
+    renderOpen();
     await waitFor(() => expect(screen.getByText("aoi.geojson")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Add aoi.geojson to layers" }));
 
@@ -157,7 +163,7 @@ describe("FilesSection", () => {
       vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "not geojson at all" }),
     );
 
-    render(<FilesSection />);
+    renderOpen();
     await waitFor(() => expect(screen.getByText("aoi.geojson")).toBeTruthy());
     // A raster or a PNG is not a vector layer, so no button is offered.
     expect(screen.queryByRole("button", { name: "Add ndvi.png to layers" })).toBeNull();
@@ -175,7 +181,7 @@ describe("FilesSection", () => {
     const layers = vi.fn().mockResolvedValue([OUTPUT_LAYER]);
     useWorkbenchStore.setState({ api: apiWith(files, layers) });
 
-    render(<FilesSection />);
+    renderOpen();
     await waitFor(() => expect(screen.getByText("elevation.tif")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Show elevation.tif in layers" }));
 
@@ -194,7 +200,7 @@ describe("FilesSection", () => {
     const layers = vi.fn().mockResolvedValue([]);
     useWorkbenchStore.setState({ api: apiWith(files, layers) });
 
-    render(<FilesSection />);
+    renderOpen();
     await waitFor(() => expect(screen.getByText("elevation.tif")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Show elevation.tif in layers" }));
 
@@ -211,7 +217,6 @@ describe("FilesSection", () => {
     useWorkbenchStore.setState({ api: apiWith(files) });
     render(<FilesSection />);
 
-    await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Browse workspace files" }));
 
     expect(useWorkbenchStore.getState().fileManagerOpen).toBe(true);
@@ -221,7 +226,7 @@ describe("FilesSection", () => {
   it("says when the folder could not be read", async () => {
     const files = vi.fn().mockRejectedValue(new Error("/files → HTTP 503"));
     useWorkbenchStore.setState({ api: apiWith(files) });
-    render(<FilesSection />);
+    renderOpen();
 
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("HTTP 503"));
   });
@@ -232,7 +237,7 @@ describe("FilesSection", () => {
       api: apiWith(files),
       job: { id: "j1", status: "running" } as never,
     });
-    render(<FilesSection />);
+    renderOpen();
     await waitFor(() => expect(files).toHaveBeenCalledTimes(1));
 
     act(() => {

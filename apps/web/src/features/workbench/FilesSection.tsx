@@ -10,6 +10,7 @@
  */
 
 import {
+  ChevronDown,
   ClipboardCheck,
   Copy,
   Download,
@@ -62,7 +63,8 @@ export default function FilesSection() {
   const [files, setFiles] = useState<FileArtifact[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(true);
+  // Folded like the layer groups: the sidebar opens as a table of contents.
+  const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -196,24 +198,25 @@ export default function FilesSection() {
 
   return (
     <section className="shrink-0 border-t border-border">
-      <div className="flex items-baseline gap-2 px-3 pt-2">
+      <div className="flex items-center gap-1 bg-muted/40 px-2 py-1">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
-          className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+          className="flex min-w-0 flex-1 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
         >
-          Files
+          <ChevronDown className={cn("h-3 w-3 shrink-0 transition-transform", !open && "-rotate-90")} />
+          <span className="truncate">Files</span>
+          <span className="ms-1 font-mono text-[9px] tabular-nums opacity-70">
+            {files.length === 0 ? "empty" : `${files.length} · ${formatBytes(totalBytes)}`}
+          </span>
         </button>
-        <span className="ms-auto font-mono text-[10px] tabular-nums text-muted-foreground">
-          {files.length === 0 ? "empty" : `${files.length} · ${formatBytes(totalBytes)}`}
-        </span>
         <button
           type="button"
           aria-label="Browse workspace files"
           title="Open the workspace file manager — folders, upload, rename, delete"
           onClick={() => openFileManager("outputs")}
-          className="rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <FolderOpen className="h-3 w-3" />
         </button>
@@ -222,7 +225,7 @@ export default function FilesSection() {
           aria-label="Refresh files"
           title="Reload the outputs folder from the engine"
           onClick={() => void load()}
-          className="rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCw className="h-3 w-3" />}
         </button>
@@ -230,7 +233,7 @@ export default function FilesSection() {
 
       {open ? (
         <>
-          <div className="flex flex-wrap gap-1 px-3 py-1.5">
+          <div className="flex flex-wrap gap-1 px-2 py-1.5">
             {folders.map((folder) => (
               <button
                 key={folder.expression}
@@ -258,9 +261,8 @@ export default function FilesSection() {
                 {error}
               </p>
             ) : groups.length === 0 ? (
-              <p className="px-3 py-2 text-[10px] leading-snug text-muted-foreground">
-                Nothing in the outputs folder yet — a console run, a survey or an export writes
-                here. Reference a file as <code className="font-mono">cfg.OUT / &quot;name&quot;</code>.
+              <p className="px-3 py-2 text-[10px] text-muted-foreground">
+                No files yet — reference one as <code className="font-mono">cfg.OUT / &quot;name&quot;</code>.
               </p>
             ) : (
               groups.map((group) => (

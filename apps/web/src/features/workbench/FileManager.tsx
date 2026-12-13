@@ -37,6 +37,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
   formatBytes,
+  formatWhen,
   sortEntries,
   workspaceConsoleReference,
   type WorkspaceSortKey,
@@ -351,9 +352,6 @@ export default function FileManager() {
         <header className="flex items-center gap-2 border-b border-border px-3 py-2">
           <FolderOpen className="h-4 w-4 text-muted-foreground" />
           <h2 className="text-sm font-semibold">Workspace files</h2>
-          <span className="font-mono text-[10px] text-muted-foreground">
-            outputs · raw · external · scripts
-          </span>
           <button
             type="button"
             aria-label="Close the file manager"
@@ -566,11 +564,11 @@ export default function FileManager() {
 
               {!api ? (
                 <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
-                  The engine is not connected, so there is no workspace to browse yet.
+                  Engine not connected.
                 </p>
               ) : empty ? (
                 <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
-                  This folder is empty. Upload a file, or write one from the console.
+                  This folder is empty.
                 </p>
               ) : (
                 <ul aria-label="Folder contents">
@@ -578,6 +576,7 @@ export default function FileManager() {
                     <li
                       key={entry.path}
                       onClick={() => setSelected(entry)}
+                      title={`${entry.path} · ${formatWhen(entry.mtime)}`}
                       className={cn(
                         "group flex cursor-pointer items-center gap-1.5 px-2 py-1 text-[11px] hover:bg-accent/40",
                         selected?.path === entry.path && "bg-accent/70",
@@ -623,7 +622,14 @@ export default function FileManager() {
                           {formatBytes(entry.size_bytes)}
                         </span>
                       ) : null}
-                      <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100">
+                      <span
+                        className={cn(
+                          "flex shrink-0 items-center gap-0.5 transition-opacity",
+                          selected?.path === entry.path
+                            ? "opacity-100"
+                            : "opacity-0 focus-within:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100",
+                        )}
+                      >
                         {entry.type === "file" ? (
                           <a
                             href={api?.workspaceDownloadUrl(entry.path) ?? entry.path}
@@ -728,11 +734,6 @@ export default function FileManager() {
             <p className="border-t border-border px-2 py-1 font-mono text-[10px] text-muted-foreground">
               {listing?.entries.length ?? 0}{" "}
               {listing?.entries.length === 1 ? "entry" : "entries"}
-              <span className="ms-2 text-muted-foreground/70">
-                {transfer
-                  ? "pick the folder to land in"
-                  : "hover a row for its actions"}
-              </span>
             </p>
           </aside>
 
@@ -783,9 +784,6 @@ export default function FileManager() {
                   )}
                   Save
                 </button>
-                <span className="ms-auto text-[10px] text-muted-foreground">
-                  Save writes over the file the engine holds; the console reads the same path.
-                </span>
               </div>
             </div>
           ) : (
