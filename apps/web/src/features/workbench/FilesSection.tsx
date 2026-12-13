@@ -56,6 +56,7 @@ export default function FilesSection() {
   const addVector = useWorkbenchStore((s) => s.addVector);
   const reloadLayers = useWorkbenchStore((s) => s.reloadLayers);
   const revealLayer = useWorkbenchStore((s) => s.revealLayer);
+  const openFileManager = useWorkbenchStore((s) => s.openFileManager);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
 
   const [files, setFiles] = useState<FileArtifact[]>([]);
@@ -207,6 +208,15 @@ export default function FilesSection() {
         <span className="ms-auto font-mono text-[10px] tabular-nums text-muted-foreground">
           {files.length === 0 ? "empty" : `${files.length} · ${formatBytes(totalBytes)}`}
         </span>
+        <button
+          type="button"
+          aria-label="Browse workspace files"
+          title="Open the workspace file manager — folders, upload, rename, delete"
+          onClick={() => openFileManager("outputs")}
+          className="rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <FolderOpen className="h-3 w-3" />
+        </button>
         <button
           type="button"
           aria-label="Refresh files"

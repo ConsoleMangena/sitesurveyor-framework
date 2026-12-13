@@ -206,6 +206,18 @@ describe("FilesSection", () => {
     expect(useWorkbenchStore.getState().revealLayerId).toBeNull();
   });
 
+  it("opens the workspace file manager from its header", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    render(<FilesSection />);
+
+    await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Browse workspace files" }));
+
+    expect(useWorkbenchStore.getState().fileManagerOpen).toBe(true);
+    expect(useWorkbenchStore.getState().fileManagerPath).toBe("outputs");
+  });
+
   it("says when the folder could not be read", async () => {
     const files = vi.fn().mockRejectedValue(new Error("/files → HTTP 503"));
     useWorkbenchStore.setState({ api: apiWith(files) });

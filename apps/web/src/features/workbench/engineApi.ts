@@ -340,6 +340,47 @@ export class EngineApi {
     return this.post<{ configured: boolean; source: string }>("/settings/token", { token });
   }
 
+  /** `/ws` — one folder of the sandbox workspace, as the file manager browses it. */
+  workspace(path = ""): Promise<import("./types").WorkspaceListing> {
+    return this.get<import("./types").WorkspaceListing>(`/ws?path=${encodeURIComponent(path)}`);
+  }
+
+  /**
+   * The download URL for an entry in the workspace. Token in the query, the
+   * way the tile URLs do it: a plain `<a download>` cannot send a header.
+   */
+  workspaceDownloadUrl(path: string): string {
+    const query = new URLSearchParams({ path });
+    if (this.token) query.set("token", this.token);
+    return `${this.baseUrl}/ws/download?${query.toString()}`;
+  }
+
+  newWorkspaceFolder(path: string): Promise<unknown> {
+    return this.post("/ws/folder", { path });
+  }
+
+  renameWorkspaceEntry(path: string, name: string): Promise<unknown> {
+    return this.post("/ws/rename", { path, name });
+  }
+
+  async deleteWorkspaceEntry(path: string, recursive = false): Promise<unknown> {
+    const query = new URLSearchParams({ path });
+    if (recursive) query.set("recursive", "true");
+    const target = `/ws?${query.toString()}`;
+    const response = await this._fetch(`${this.baseUrl}${target}`, { method: "DELETE" });
+    if (!response.ok) throw await this.failure(target, response);
+    return response.json();
+  }
+
+  async uploadWorkspaceFile(path: string, file: File): Promise<unknown> {
+    const form = new FormData();
+    form.append("file", file);
+    const target = `/ws/upload?path=${encodeURIComponent(path)}`;
+    const response = await this._fetch(`${this.baseUrl}${target}`, { method: "POST", body: form });
+    if (!response.ok) throw await this.failure(target, response);
+    return response.json();
+  }
+
   async uploadRaster(file: File): Promise<unknown> {
     const form = new FormData();
     form.append("file", file);

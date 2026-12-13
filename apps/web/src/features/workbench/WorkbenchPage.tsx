@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { isTauri, loadWindow } from "@/lib/desktop/tauri";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import ConsoleTab from "./ConsoleTab";
+import FileManager from "./FileManager";
 import FilesSection from "./FilesSection";
 import LayerTree from "./LayerTree";
 import LogConsole from "./LogConsole";
@@ -176,6 +177,7 @@ export default function WorkbenchPage() {
   const sessionPolygon = useWorkbenchStore((s) => s.aoiPolygon);
   const layers = useWorkbenchStore((s) => s.layers);
   const styleFor = useWorkbenchStore((s) => s.styleFor);
+  const fileManagerOpen = useWorkbenchStore((s) => s.fileManagerOpen);
 
   // The status bar's two counts, and the drawn AOI's geodesic area -- the
   // store keeps polygons as [lon, lat], the geometry helpers take [lat, lon].
@@ -464,6 +466,7 @@ export default function WorkbenchPage() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+      {fileManagerOpen ? <FileManager /> : null}
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
         <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         <h1 className="text-sm font-semibold">Sandbox</h1>

@@ -49,6 +49,9 @@ interface WorkbenchState {
   flyTo: { lat: number; lon: number } | null;
   /** A layer the tree should open, scroll to and mark; clears itself. */
   revealLayerId: string | null;
+  /** The workspace file manager, and the folder it opens on. */
+  fileManagerOpen: boolean;
+  fileManagerPath: string;
   sources: SourceRegistry | null;
   /** Layer-acquisition selections shared by the sandbox panel and promote-to-project. */
   runSources: Record<string, string>;
@@ -68,6 +71,8 @@ interface WorkbenchState {
   clearFlyTo: () => void;
   reloadLayers: () => Promise<void>;
   revealLayer: (id: string | null) => void;
+  openFileManager: (path?: string) => void;
+  closeFileManager: () => void;
   setRunSources: (sources: Record<string, string>) => void;
   setRunComposite: (composite: { year: number; window: string }) => void;
   setAoiPolygon: (polygon: Array<[number, number]> | null) => void;
@@ -109,6 +114,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   job: null,
   flyTo: null,
   revealLayerId: null,
+  fileManagerOpen: false,
+  fileManagerPath: "",
   sources: null,
   runSources: {},
   runComposite: { year: 2023, window: "annual" },
@@ -142,6 +149,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return { layers, layerOrder, styles };
     });
   },
+
+  openFileManager: (path = "") => set({ fileManagerOpen: true, fileManagerPath: path }),
+  closeFileManager: () => set({ fileManagerOpen: false }),
 
   /** Point the tree at a layer; the mark fades on its own. */
   revealLayer: (id) => {

@@ -157,6 +157,27 @@ export interface FileArtifact {
   mtime: number;
 }
 
+/** One row of the workspace file manager: a folder or a file the engine holds. */
+export interface WorkspaceEntry {
+  name: string;
+  /** Workspace-relative, POSIX style: `outputs/2024/ndvi.tif`. */
+  path: string;
+  type: "dir" | "file";
+  kind: "dir" | FileArtifact["kind"];
+  size_bytes: number;
+  /** Seconds since the epoch, as the filesystem reports it. */
+  mtime: number;
+}
+
+/** One folder of the workspace, with the breadcrumb that leads back to it. */
+export interface WorkspaceListing {
+  path: string;
+  /** The folder above this one; null at the workspace root. */
+  parent: string | null;
+  parts: { name: string; path: string }[];
+  entries: WorkspaceEntry[];
+}
+
 export interface IdentifyResult {
   id: string;
   name: string;

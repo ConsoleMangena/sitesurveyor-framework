@@ -3,7 +3,7 @@
  * so that file exports a component and nothing else (React Fast Refresh rule).
  */
 
-import type { FileArtifact } from "./types";
+import type { FileArtifact, WorkspaceEntry } from "./types";
 
 export const KIND_ORDER: FileArtifact["kind"][] = [
   "image",
@@ -44,6 +44,48 @@ export function isRasterFileName(name: string): boolean {
 /** The expression the console takes for a file in the outputs folder. */
 export function consoleReference(name: string): string {
   return `cfg.OUT / "${name}"`;
+}
+
+/** A modified time as the file manager shows it: sortable, unambiguous, compact. */
+export function formatWhen(mtime: number): string {
+  if (!Number.isFinite(mtime) || mtime <= 0) return "—";
+  const when = new Date(mtime * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+}
+
+export type WorkspaceSortKey = "name" | "size" | "mtime";
+
+/**
+ * The order the file manager lists in. Folders always come first — that is how
+ * a file browser reads — and the chosen column orders the rest.
+ */
+export function sortEntries(
+  entries: WorkspaceEntry[],
+  key: WorkspaceSortKey,
+  direction: "asc" | "desc",
+): WorkspaceEntry[] {
+  const sign = direction === "asc" ? 1 : -1;
+  return [...entries].sort((left, right) => {
+    if (left.type !== right.type) return left.type === "dir" ? -1 : 1;
+    if (key === "size") return (left.size_bytes - right.size_bytes) * sign;
+    if (key === "mtime") return (left.mtime - right.mtime) * sign;
+    return left.name.localeCompare(right.name) * sign;
+  });
+}
+
+/**
+ * The expression the console takes for a file anywhere in the workspace. The
+ * three engine folders have a name in `cfg`; scripts do not, so they keep their
+ * workspace path rather than a fake constant.
+ */
+export function workspaceConsoleReference(path: string): string | null {
+  const [root, ...rest] = path.split("/").filter(Boolean);
+  const tail = rest.join("/");
+  if (!tail) return null;
+  const constant = root === "outputs" ? "cfg.OUT" : root === "raw" ? "cfg.RAW" : root === "external" ? "cfg.EXTERNAL" : null;
+  if (!constant) return null;
+  return `${constant} / "${tail}"`;
 }
 
 /** Files grouped by kind, in the order the panel shows them, each sorted by name. */
