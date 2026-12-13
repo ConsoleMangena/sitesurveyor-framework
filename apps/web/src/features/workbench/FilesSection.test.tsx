@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 import FilesSection from "./FilesSection";
 import { consoleReference, formatBytes, groupFiles } from "./fileList";
+import { isVectorFileName } from "./vectors";
 import type { EngineApi } from "./engineApi";
 import type { FileArtifact } from "./types";
 import { useWorkbenchStore } from "./workbench-store";
@@ -34,8 +35,10 @@ describe("FilesSection", () => {
       health: null,
       job: null,
       log: [],
+      vectors: [],
     });
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    vi.unstubAllGlobals();
   });
 
   it("lists the outputs folder grouped by kind, with sizes", async () => {
@@ -94,6 +97,55 @@ describe("FilesSection", () => {
     expect(screen.getByText(/empty/)).toBeTruthy();
   });
 
+  it("turns a vector in the folder into a layer on the map", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    const body = JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", geometry: { type: "Point", coordinates: [30.1, -19.5] }, properties: {} },
+        { type: "Feature", geometry: { type: "Point", coordinates: [30.2, -19.6] }, properties: {} },
+      ],
+    });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => body });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<FilesSection />);
+    await waitFor(() => expect(screen.getByText("aoi.geojson")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Add aoi.geojson to layers" }));
+
+    await waitFor(() => expect(useWorkbenchStore.getState().vectors).toHaveLength(1));
+    expect(fetchMock).toHaveBeenCalledWith("/files/aoi.geojson");
+    expect(useWorkbenchStore.getState().vectors[0]).toMatchObject({
+      name: "aoi.geojson",
+      featureCount: 2,
+    });
+    expect(useWorkbenchStore.getState().log.join("\n")).toContain(
+      "vector layer added: aoi.geojson (2 features)",
+    );
+  });
+
+  it("offers the layer action only for vectors, and says why it failed", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => "not geojson at all" }),
+    );
+
+    render(<FilesSection />);
+    await waitFor(() => expect(screen.getByText("aoi.geojson")).toBeTruthy());
+    // A raster or a PNG is not a vector layer, so no button is offered.
+    expect(screen.queryByRole("button", { name: "Add ndvi.png to layers" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add elevation.tif to layers" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add aoi.geojson to layers" }));
+    await waitFor(() =>
+      expect(useWorkbenchStore.getState().log.join("\n")).toContain("could not add aoi.geojson"),
+    );
+    expect(useWorkbenchStore.getState().vectors).toHaveLength(0);
+  });
+
   it("says when the folder could not be read", async () => {
     const files = vi.fn().mockRejectedValue(new Error("/files → HTTP 503"));
     useWorkbenchStore.setState({ api: apiWith(files) });
@@ -121,6 +173,13 @@ describe("FilesSection", () => {
 describe("fileList", () => {
   it("orders groups the way the panel shows them", () => {
     expect(groupFiles(FILES).map((group) => group.kind)).toEqual(["image", "table", "gis", "raster"]);
+  });
+
+  it("knows which files the canvas can draw", () => {
+    expect(isVectorFileName("aoi.geojson")).toBe(true);
+    expect(isVectorFileName("sites.KML")).toBe(true);
+    expect(isVectorFileName("ndvi.png")).toBe(false);
+    expect(isVectorFileName("master_site_dossier.json")).toBe(false);
   });
 
   it("writes the console expression the sandbox takes", () => {

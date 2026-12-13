@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  Layers,
   Loader2,
   Map,
   Mountain,
@@ -27,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import { KIND_LABELS, consoleReference, formatBytes, groupFiles } from "./fileList";
 import type { FileArtifact } from "./types";
+import { isVectorFileName, parseVectorText } from "./vectors";
 import { useWorkbenchStore } from "./workbench-store";
 
 function KindIcon({ kind }: { kind: FileArtifact["kind"] }) {
@@ -44,6 +46,7 @@ export default function FilesSection() {
   const job = useWorkbenchStore((s) => s.job);
   const dirs = useWorkbenchStore((s) => s.health?.dirs);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const addVector = useWorkbenchStore((s) => s.addVector);
 
   const [files, setFiles] = useState<FileArtifact[]>([]);
   const [busy, setBusy] = useState(false);
@@ -51,6 +54,7 @@ export default function FilesSection() {
   const [open, setOpen] = useState(true);
   const [copied, setCopied] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const previousJob = useRef<string | null>(null);
 
   const load = useCallback(async () => {
@@ -117,6 +121,29 @@ export default function FilesSection() {
       appendLog(`!! could not save ${name}: ${failure instanceof Error ? failure.message : String(failure)}`);
     } finally {
       setSaving(null);
+    }
+  };
+
+  /**
+   * A GeoJSON/KML the engine already holds becomes a canvas layer, the same
+   * layer the picker in Your vectors adds — the folder is a source of layers,
+   * not only of files to copy into the console.
+   */
+  const addToLayers = async (name: string) => {
+    if (!api) return;
+    setAdding(name);
+    try {
+      const response = await fetch(api.fileUrl(name));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const vector = parseVectorText(await response.text(), name);
+      addVector(vector);
+      appendLog(`vector layer added: ${vector.name} (${vector.featureCount} features)`);
+    } catch (failure) {
+      appendLog(
+        `!! could not add ${name} as a layer: ${failure instanceof Error ? failure.message : String(failure)}`,
+      );
+    } finally {
+      setAdding(null);
     }
   };
 
@@ -228,6 +255,21 @@ export default function FilesSection() {
                           <Copy className="h-3 w-3" />
                         )}
                       </button>
+                      {isVectorFileName(file.name) ? (
+                        <button
+                          type="button"
+                          aria-label={`Add ${file.name} to layers`}
+                          title={`Add ${file.name} to the layers on the map`}
+                          onClick={() => void addToLayers(file.name)}
+                          className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          {adding === file.name ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Layers className="h-3 w-3" />
+                          )}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         aria-label={`Save ${file.name}`}

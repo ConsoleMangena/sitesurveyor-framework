@@ -97,11 +97,24 @@ export function parseKml(text: string, name: string): UploadedVector {
   return { id: `vec-${Date.now()}`, name, data, featureCount: features.length };
 }
 
+/**
+ * Parse vector text by file name. The sandbox reaches vectors two ways — a
+ * picker on this machine, and a file the engine already holds in the outputs
+ * folder — so the parse hangs off the name, not off a `File` object.
+ */
+export function parseVectorText(text: string, name: string): UploadedVector {
+  if (name.toLowerCase().endsWith(".kml")) return parseKml(text, name);
+  return parseGeoJson(text, name);
+}
+
 export async function parseVectorFile(file: File): Promise<UploadedVector> {
-  const text = await file.text();
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith(".kml")) return parseKml(text, file.name);
-  return parseGeoJson(text, file.name);
+  return parseVectorText(await file.text(), file.name);
+}
+
+/** True for the extensions the canvas can draw as a vector layer. */
+export function isVectorFileName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.endsWith(".geojson") || lower.endsWith(".kml");
 }
 
 /** First Polygon/MultiPolygon ring in a GeoJSON text, as [lon, lat] pairs. */
