@@ -13,8 +13,10 @@ network down, API changed shape) is logged and recorded as an unjudged reading,
 and the run publishes anyway.
 
 Live without credentials:
-  * ``icesat2``    — NASA SlideRule (public, anonymous): ICESat-2 ATL06 land-surface
-                     elevation points inside the AOI, compared against the run's DEM.
+  * ``icesat2``    — NASA SlideRule: ICESat-2 ATL06 land-surface elevation points inside
+                     the AOI, compared against the run's DEM. Since SlideRule v5 the
+                     public service wants a free API key (``SITESURVEYOR_SLIDERULE_API_KEY``);
+                     without one the reading says so instead of failing the run.
   * ``cop-dem-12`` — Copernicus DEM COG tiles from the public AWS open-data mirror,
                      compared against the run's DEM as an independent elevation check.
 
@@ -97,9 +99,12 @@ GEODETIC_OVERLAYS: dict[str, dict[str, str]] = {
 #: count as agreement — the same radius the ground-truth confusion matrix uses.
 WATER_MATCH_RADIUS_KM = 0.25
 
+#: SlideRule moved: ``sliderule.earthdatacloud.nasa.gov`` no longer resolves (NXDOMAIN).
+#: The public deployment serves the source API at /source/<service> on slideruleearth.io.
 _SLIDERULE_URL = os.getenv(
-    "SITESURVEYOR_SLIDERULE_URL", "https://sliderule.earthdatacloud.nasa.gov"
+    "SITESURVEYOR_SLIDERULE_URL", "https://slideruleearth.io"
 )
+_SLIDERULE_PATH = "/source/atl06p"
 _CMR_URL = "https://cmr.earthdata.nasa.gov/search/granules.json"
 _HARMONY_URL = os.getenv("SITESURVEYOR_HARMONY_URL", "https://harmony.earthdata.nasa.gov")
 _COG_MIRROR = os.getenv(
@@ -345,7 +350,28 @@ def fetch_icesat2_points(bbox: tuple[float, float, float, float], limit: int = 2
         "asset": "icesat2",
         "parms": {"poly": poly, "max": int(limit)},
     }
-    raw = _post_json(f"{_SLIDERULE_URL.rstrip('/')}/atl06p", payload)
+    headers = {}
+    api_key = os.getenv("SITESURVEYOR_SLIDERULE_API_KEY", "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    url = f"{_SLIDERULE_URL.rstrip('/')}{_SLIDERULE_PATH}"
+    try:
+        raw = _post_json(url, payload, headers=headers)
+    except GeodeticUnavailable as exc:
+        # Say which wall the request hit: a dead host, or the v5 auth requirement.
+        message = str(exc)
+        if "HTTP 401" in message or "HTTP 403" in message:
+            raise GeodeticUnavailable(
+                "SlideRule refused the request (HTTP 403): since v5 the public service "
+                "needs an API key — set SITESURVEYOR_SLIDERULE_API_KEY (free from "
+                "slideruleearth.io). Anonymous atl06p is no longer served."
+            ) from exc
+        if "getaddrinfo" in message or "NameResolutionError" in message or "ConnectionError" in message:
+            raise GeodeticUnavailable(
+                f"SlideRule unreachable at {_SLIDERULE_URL} — check the network, or set "
+                "SITESURVEYOR_SLIDERULE_URL to a reachable deployment"
+            ) from exc
+        raise
     records = raw if isinstance(raw, list) else (raw or {}).get("data", [])
     points: list[dict[str, float]] = []
     for record in records:
@@ -475,6 +501,11 @@ def fetch_cog_tile(name: str, cache_dir: Path) -> Path:
         response = requests.get(url, timeout=60)
     except requests.RequestException as exc:
         raise GeodeticUnavailable(f"GET {url}: {type(exc).__name__}: {exc}") from exc
+    if response.status_code == 404:
+        raise GeodeticUnavailable(
+            f"no Copernicus DEM tile at {name} — the 30 m DEM is land-only, so an AOI "
+            "over water (or outside its coverage) has none"
+        )
     if not response.ok:
         raise GeodeticUnavailable(f"GET {url}: HTTP {response.status_code}")
     tmp = target.with_suffix(".part")

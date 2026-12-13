@@ -133,8 +133,9 @@ export default function GeodeticPanel() {
         Check the AOI
       </button>
       <p className="text-[10px] leading-snug text-muted-foreground">
-        ICESat-2 and Cop-DEM need no credentials · SWOT needs EARTHDATA_TOKEN · GOCO06s needs
-        a provisioned free-air grid.
+        Cop-DEM needs no credential · ICESat-2 needs a free SlideRule API key
+        (SITESURVEYOR_SLIDERULE_API_KEY) · SWOT needs EARTHDATA_TOKEN · GOCO06s needs a
+        provisioned free-air grid.
       </p>
 
       {error ? (

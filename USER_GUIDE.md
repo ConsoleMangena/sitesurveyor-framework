@@ -166,6 +166,12 @@ own files):
 * `geodetic_goco06s_freeair.tif` — a free-air gravity grid (GOCO06s/WGM2012), or
   `GEODETIC_GRAVITY_GRID=/path/to/freeair.tif`.
 
+Two of the sources depend on someone else's service, and both say so in the reading rather than
+failing quietly. ICESat-2 comes from SlideRule, which since v5 wants a free API key:
+`SITESURVEYOR_SLIDERULE_API_KEY` (get one at slideruleearth.io), with `SITESURVEYOR_SLIDERULE_URL`
+to point at another deployment. Copernicus DEM tiles come from the AWS open-data mirror; the 30 m
+DEM is land-only, so an AOI over water reports that it has no tile instead of a broken link.
+
 A satellite gravity layer is written and tagged as a **modelled** field, so the gravity engine maps
 it and reports it but never lets it score a prospectivity result.
 

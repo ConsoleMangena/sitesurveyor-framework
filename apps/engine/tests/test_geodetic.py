@@ -156,7 +156,7 @@ def test_cog_tile_names_and_bbox_enumeration():
 
 def test_fetch_icesat2_points_parses_sliderule_records(monkeypatch):
     def fake_post(url, payload, headers=None, timeout=45):
-        assert url.endswith("/atl06p")
+        assert url == "https://slideruleearth.io/source/atl06p"
         assert payload["asset"] == "icesat2"
         poly = payload["parms"]["poly"]
         assert len(poly) == 4
@@ -506,3 +506,61 @@ def test_a_real_bouguer_grid_still_wins_the_lookup(monkeypatch, tmp_path):
 
     found = gravity.find_gravity_raster()
     assert found is not None and found.name == "bouguer_gravity.tif"
+
+
+# --------------------------------------------------------------------------- #
+# The services themselves: a dead host, an auth wall, and tiles that do not exist
+# --------------------------------------------------------------------------- #
+
+def test_sliderule_points_at_a_host_that_exists():
+    """sliderule.earthdatacloud.nasa.gov was retired; the default must resolve."""
+    assert geodetic._SLIDERULE_URL == "https://slideruleearth.io"
+    assert geodetic._SLIDERULE_PATH == "/source/atl06p"
+
+
+def test_sliderule_uses_the_api_key_when_one_is_configured(monkeypatch):
+    seen = {}
+
+    def fake_post(url, payload, headers=None, timeout=45):
+        seen.update(headers or {})
+        return []
+
+    monkeypatch.setattr(geodetic, "_post_json", fake_post)
+    monkeypatch.setenv("SITESURVEYOR_SLIDERULE_API_KEY", "abc123")
+    geodetic.fetch_icesat2_points(BBOX)
+    assert seen.get("Authorization") == "Bearer abc123"
+
+
+def test_sliderule_403_says_it_needs_an_api_key(monkeypatch):
+    def fake_post(url, payload, headers=None, timeout=45):
+        raise geodetic.GeodeticUnavailable(f"POST {url}: HTTP 403")
+
+    monkeypatch.setattr(geodetic, "_post_json", fake_post)
+    with pytest.raises(geodetic.GeodeticUnavailable) as caught:
+        geodetic.fetch_icesat2_points(BBOX)
+    assert "SITESURVEYOR_SLIDERULE_API_KEY" in str(caught.value)
+
+
+def test_sliderule_dns_failure_says_unreachable(monkeypatch):
+    def fake_post(url, payload, headers=None, timeout=45):
+        raise geodetic.GeodeticUnavailable(
+            "POST https://x/atl06p: ConnectionError: ... NameResolutionError ..."
+        )
+
+    monkeypatch.setattr(geodetic, "_post_json", fake_post)
+    with pytest.raises(geodetic.GeodeticUnavailable) as caught:
+        geodetic.fetch_icesat2_points(BBOX)
+    assert "unreachable" in str(caught.value)
+    assert "SITESURVEYOR_SLIDERULE_URL" in str(caught.value)
+
+
+def test_a_missing_cog_tile_reads_as_land_only_coverage(monkeypatch, tmp_path):
+    class Missing:
+        status_code = 404
+        ok = False
+        content = b""
+
+    monkeypatch.setattr(geodetic.requests, "get", lambda url, timeout=60: Missing())
+    with pytest.raises(geodetic.GeodeticUnavailable) as caught:
+        geodetic.fetch_cog_tile("Copernicus_DSM_COG_10_S01_00_W001_00_DEM.tif", tmp_path)
+    assert "land-only" in str(caught.value)
