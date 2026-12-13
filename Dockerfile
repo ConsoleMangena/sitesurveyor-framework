@@ -1,5 +1,9 @@
 # ── Stage 1: Build Frontend ──────────────────────────────────────
-FROM node:22-alpine AS builder
+# Node 24, not 22: apps/web/package-lock.json is produced by npm 11/12, and
+# npm 10 (the one bundled with node:22-alpine) rejects it with
+# "Missing: typescript@6.0.3 from lock file" even though the lock is correct.
+# Pinning the image to the npm that wrote the lock keeps `npm ci` honest.
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
