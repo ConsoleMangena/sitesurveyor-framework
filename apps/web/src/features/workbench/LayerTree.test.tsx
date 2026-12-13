@@ -4,7 +4,7 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import LayerTree from "./LayerTree";
 import { useWorkbenchStore } from "./workbench-store";
@@ -77,6 +77,21 @@ describe("LayerTree", () => {
     // Two of the three groups have one layer, and neither is on the map.
     expect(screen.getAllByText("0/1")).toHaveLength(2);
     expect(screen.getByText("1/1")).toBeTruthy();
+  });
+
+  it("opens a collapsed group and marks the row when a layer is revealed", () => {
+    render(<LayerTree />);
+    const group = screen.getByRole("button", { name: /^Survey outputs/ });
+    fireEvent.click(group);
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("groundwater_zones.tif")).toBeNull();
+
+    // The Files panel found this file in the outputs folder and points here.
+    act(() => useWorkbenchStore.getState().revealLayer("zones"));
+    expect(screen.getByText("groundwater_zones.tif")).toBeTruthy();
+    expect(document.getElementById("layer-zones")?.className).toContain("ring-primary/50");
+
+    act(() => useWorkbenchStore.getState().revealLayer(null));
   });
 
   it("toggles a layer's visibility from its row", () => {

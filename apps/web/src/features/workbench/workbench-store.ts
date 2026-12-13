@@ -47,6 +47,8 @@ interface WorkbenchState {
   job: JobInfo | null;
   /** Set by the sites table; the map flies there and clears it. */
   flyTo: { lat: number; lon: number } | null;
+  /** A layer the tree should open, scroll to and mark; clears itself. */
+  revealLayerId: string | null;
   sources: SourceRegistry | null;
   /** Layer-acquisition selections shared by the sandbox panel and promote-to-project. */
   runSources: Record<string, string>;
@@ -64,6 +66,8 @@ interface WorkbenchState {
   toggleLayer: (id: string) => void;
   requestFlyTo: (lat: number, lon: number) => void;
   clearFlyTo: () => void;
+  reloadLayers: () => Promise<void>;
+  revealLayer: (id: string | null) => void;
   setRunSources: (sources: Record<string, string>) => void;
   setRunComposite: (composite: { year: number; window: string }) => void;
   setAoiPolygon: (polygon: Array<[number, number]> | null) => void;
@@ -104,6 +108,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   log: [],
   job: null,
   flyTo: null,
+  revealLayerId: null,
   sources: null,
   runSources: {},
   runComposite: { year: 2023, window: "annual" },
@@ -114,6 +119,38 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((state) => ({ log: [...state.log.slice(-(LOG_LIMIT - 1)), line] })),
 
   styleFor: (id) => get().styles[id] ?? { visible: false, opacity: 1, cmap: "viridis" },
+
+  /**
+   * Re-read the layer inventory alone. A file the console or a run just wrote
+   * becomes a layer without paying for a full refresh of health, sites and
+   * weights.
+   */
+  reloadLayers: async () => {
+    const api = get().api;
+    if (!api) return;
+    const layers = await api.layers();
+    set((state) => {
+      const styles = { ...state.styles };
+      for (const layer of layers) {
+        styles[layer.id] ??= { visible: false, opacity: 1, cmap: layer.suggested_cmap };
+      }
+      const known = new Set(layers.map((layer) => layer.id));
+      const layerOrder = [
+        ...state.layerOrder.filter((id) => known.has(id)),
+        ...layers.map((layer) => layer.id).filter((id) => !state.layerOrder.includes(id)),
+      ];
+      return { layers, layerOrder, styles };
+    });
+  },
+
+  /** Point the tree at a layer; the mark fades on its own. */
+  revealLayer: (id) => {
+    set({ revealLayerId: id });
+    if (!id) return;
+    window.setTimeout(() => {
+      if (get().revealLayerId === id) set({ revealLayerId: null });
+    }, 2400);
+  },
 
   setStyle: (id, patch) =>
     set((state) => {

@@ -13,6 +13,7 @@ import {
   ClipboardCheck,
   Copy,
   Download,
+  Eye,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -26,7 +27,13 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
-import { KIND_LABELS, consoleReference, formatBytes, groupFiles } from "./fileList";
+import {
+  KIND_LABELS,
+  consoleReference,
+  formatBytes,
+  groupFiles,
+  isRasterFileName,
+} from "./fileList";
 import type { FileArtifact } from "./types";
 import { isVectorFileName, parseVectorText } from "./vectors";
 import { useWorkbenchStore } from "./workbench-store";
@@ -47,6 +54,9 @@ export default function FilesSection() {
   const dirs = useWorkbenchStore((s) => s.health?.dirs);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
   const addVector = useWorkbenchStore((s) => s.addVector);
+  const reloadLayers = useWorkbenchStore((s) => s.reloadLayers);
+  const revealLayer = useWorkbenchStore((s) => s.revealLayer);
+  const setStyle = useWorkbenchStore((s) => s.setStyle);
 
   const [files, setFiles] = useState<FileArtifact[]>([]);
   const [busy, setBusy] = useState(false);
@@ -55,6 +65,7 @@ export default function FilesSection() {
   const [copied, setCopied] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState<string | null>(null);
   const previousJob = useRef<string | null>(null);
 
   const load = useCallback(async () => {
@@ -144,6 +155,35 @@ export default function FilesSection() {
       );
     } finally {
       setAdding(null);
+    }
+  };
+
+  /**
+   * A GeoTIFF in the folder is already a layer — the engine discovers the
+   * outputs folder on every `/layers` call — so this only fetches the list
+   * again, puts the layer on the map and points the tree at its row. Nothing is
+   * copied: one file, one layer.
+   */
+  const showInLayers = async (name: string) => {
+    setRevealing(name);
+    try {
+      await reloadLayers();
+      const layer = useWorkbenchStore
+        .getState()
+        .layers.find((candidate) => candidate.group === "output" && candidate.name === name);
+      if (!layer) {
+        appendLog(`!! ${name} is not a raster the engine can read as a layer`);
+        return;
+      }
+      setStyle(layer.id, { visible: true });
+      revealLayer(layer.id);
+      appendLog(`layer shown: ${name}`);
+    } catch (failure) {
+      appendLog(
+        `!! could not reload the layer list: ${failure instanceof Error ? failure.message : String(failure)}`,
+      );
+    } finally {
+      setRevealing(null);
     }
   };
 
@@ -255,6 +295,21 @@ export default function FilesSection() {
                           <Copy className="h-3 w-3" />
                         )}
                       </button>
+                      {isRasterFileName(file.name) ? (
+                        <button
+                          type="button"
+                          aria-label={`Show ${file.name} in layers`}
+                          title={`Show ${file.name} in the layer tree — it is already a layer`}
+                          onClick={() => void showInLayers(file.name)}
+                          className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          {revealing === file.name ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Eye className="h-3 w-3" />
+                          )}
+                        </button>
+                      ) : null}
                       {isVectorFileName(file.name) ? (
                         <button
                           type="button"

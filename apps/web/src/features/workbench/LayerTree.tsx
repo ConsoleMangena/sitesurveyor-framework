@@ -139,7 +139,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 const controlClass =
   "w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-[11px] text-foreground";
 
-function LayerRow({ layer }: { layer: LayerInfo }) {
+function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean }) {
   const styleFor = useWorkbenchStore((s) => s.styleFor);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
   const toggleLayer = useWorkbenchStore((s) => s.toggleLayer);
@@ -205,10 +205,12 @@ function LayerRow({ layer }: { layer: LayerInfo }) {
 
   return (
     <div
+      id={`layer-${layer.id}`}
       className={cn(
         "border-b border-border/40 last:border-b-0",
         open && "bg-accent/30",
         !style.visible && "text-muted-foreground",
+        revealed && "bg-primary/10 ring-1 ring-inset ring-primary/50",
       )}
     >
       <div className="flex items-start gap-1.5 px-2 py-1.5">
@@ -478,11 +480,22 @@ function VectorSection() {
  * group name, how many rasters sit inside, and a group-wide visibility toggle.
  * Collapsed state is per group and lives only for the session.
  */
-function LayerGroup({ group, layers }: { group: LayerInfo["group"]; layers: LayerInfo[] }) {
-  const [open, setOpen] = useState(true);
+function LayerGroup({
+  group,
+  layers,
+  revealId,
+}: {
+  group: LayerInfo["group"];
+  layers: LayerInfo[];
+  revealId: string | null;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
   const styles = useWorkbenchStore((s) => s.styles);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
   if (layers.length === 0) return null;
+  // Derived, not an effect: revealing a layer opens the group that holds it.
+  const reveals = layers.some((layer) => layer.id === revealId);
+  const open = !collapsed || reveals;
 
   const shown = layers.filter((layer) => styles[layer.id]?.visible).length;
   const allShown = shown === layers.length;
@@ -494,7 +507,7 @@ function LayerGroup({ group, layers }: { group: LayerInfo["group"]; layers: Laye
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => setCollapsed((value) => !value)}
           className="flex min-w-0 flex-1 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
         >
           <ChevronDown className={cn("h-3 w-3 shrink-0 transition-transform", !open && "-rotate-90")} />
@@ -515,7 +528,11 @@ function LayerGroup({ group, layers }: { group: LayerInfo["group"]; layers: Laye
           {allShown ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
         </button>
       </div>
-      {open ? layers.map((layer) => <LayerRow key={layer.id} layer={layer} />) : null}
+      {open
+        ? layers.map((layer) => (
+            <LayerRow key={layer.id} layer={layer} revealed={layer.id === revealId} />
+          ))
+        : null}
     </section>
   );
 }
@@ -569,6 +586,7 @@ function EmptyState() {
 
 export default function LayerTree() {
   const layers = useWorkbenchStore((s) => s.layers);
+  const revealLayerId = useWorkbenchStore((s) => s.revealLayerId);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const api = useWorkbenchStore((s) => s.api);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
@@ -585,6 +603,13 @@ export default function LayerTree() {
     group,
     layers: matched.filter((layer) => layer.group === group),
   }));
+
+  // A layer was revealed from elsewhere (the Files panel): bring its row into
+  // view. No state changes here, so this stays a plain scroll.
+  useEffect(() => {
+    if (!revealLayerId) return;
+    document.getElementById(`layer-${revealLayerId}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [revealLayerId]);
 
   const onRasterFile = async (file: File | null) => {
     if (!file || !api) return;
@@ -659,7 +684,7 @@ export default function LayerTree() {
           </p>
         ) : (
           groups.map(({ group, layers: groupLayers }) => (
-            <LayerGroup key={group} group={group} layers={groupLayers} />
+            <LayerGroup key={group} group={group} layers={groupLayers} revealId={revealLayerId} />
           ))
         )}
       </div>

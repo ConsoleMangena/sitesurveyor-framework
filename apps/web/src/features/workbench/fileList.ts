@@ -31,6 +31,16 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+/**
+ * True for a GeoTIFF. The engine discovers these from the outputs folder on
+ * every `/layers` call, so such a file is already a layer — the panel only has
+ * to point at it, never re-import it.
+ */
+export function isRasterFileName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.endsWith(".tif") || lower.endsWith(".tiff") || lower.endsWith(".geotiff");
+}
+
 /** The expression the console takes for a file in the outputs folder. */
 export function consoleReference(name: string): string {
   return `cfg.OUT / "${name}"`;

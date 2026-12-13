@@ -21,12 +21,34 @@ const FILES: FileArtifact[] = [
   { name: "elevation.tif", kind: "raster", size_bytes: 3 * 1024 * 1024, mtime: 1 },
 ];
 
-function apiWith(files: ReturnType<typeof vi.fn>): EngineApi {
+function apiWith(
+  files: ReturnType<typeof vi.fn>,
+  layers: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue([]),
+): EngineApi {
   return {
     files,
+    layers,
     fileUrl: (name: string) => `/files/${name}`,
   } as unknown as EngineApi;
 }
+
+const OUTPUT_LAYER = {
+  id: "output__elevation.tif",
+  name: "elevation.tif",
+  group: "output",
+  path: "C:/ws/outputs/elevation.tif",
+  crs: "EPSG:4326",
+  bounds_wgs84: [29.9, -19.6, 30.1, -19.4],
+  width: 8,
+  height: 8,
+  count: 1,
+  bands: ["1"],
+  dtype: "float32",
+  nodata: null,
+  suggested_cmap: "terrain",
+  size_bytes: 3 * 1024 * 1024,
+  mtime: 1,
+};
 
 describe("FilesSection", () => {
   beforeEach(() => {
@@ -36,6 +58,8 @@ describe("FilesSection", () => {
       job: null,
       log: [],
       vectors: [],
+      styles: {},
+      revealLayerId: null,
     });
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     vi.unstubAllGlobals();
@@ -144,6 +168,42 @@ describe("FilesSection", () => {
       expect(useWorkbenchStore.getState().log.join("\n")).toContain("could not add aoi.geojson"),
     );
     expect(useWorkbenchStore.getState().vectors).toHaveLength(0);
+  });
+
+  it("points at the layer a raster already is, without copying it", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    const layers = vi.fn().mockResolvedValue([OUTPUT_LAYER]);
+    useWorkbenchStore.setState({ api: apiWith(files, layers) });
+
+    render(<FilesSection />);
+    await waitFor(() => expect(screen.getByText("elevation.tif")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Show elevation.tif in layers" }));
+
+    await waitFor(() =>
+      expect(useWorkbenchStore.getState().revealLayerId).toBe("output__elevation.tif"),
+    );
+    expect(layers).toHaveBeenCalled();
+    // On the map, not merely listed.
+    expect(useWorkbenchStore.getState().styles["output__elevation.tif"].visible).toBe(true);
+    expect(useWorkbenchStore.getState().log.join("\n")).toContain("layer shown: elevation.tif");
+    act(() => useWorkbenchStore.getState().revealLayer(null));
+  });
+
+  it("says so when a raster in the folder is not a layer the engine can read", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    const layers = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({ api: apiWith(files, layers) });
+
+    render(<FilesSection />);
+    await waitFor(() => expect(screen.getByText("elevation.tif")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Show elevation.tif in layers" }));
+
+    await waitFor(() =>
+      expect(useWorkbenchStore.getState().log.join("\n")).toContain(
+        "elevation.tif is not a raster the engine can read as a layer",
+      ),
+    );
+    expect(useWorkbenchStore.getState().revealLayerId).toBeNull();
   });
 
   it("says when the folder could not be read", async () => {
