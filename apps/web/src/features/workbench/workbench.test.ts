@@ -2,9 +2,9 @@
  * Workbench client tests: the sidecar URL contract and the store's refresh
  * behaviour — the pieces the QGIS-style UI depends on.
  *
- * In the test environment there is no Tauri shell, so `connectEngine` must
- * resolve to null and the store must settle on its offline state instead of
- * pretending an engine exists.
+ * In the test environment there is no Tauri shell and no engine to reach, so
+ * `connectEngine` must resolve to null and the store must settle on its
+ * offline state instead of pretending an engine exists.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,10 +65,18 @@ describe("workbench store", () => {
     });
   });
 
-  it("goes offline outside the desktop shell", async () => {
+  it("goes offline when no engine answers anywhere", async () => {
+    // Neither a stored URL nor a deployment default, and nothing listening on
+    // this machine: the probe must give up instead of waiting forever.
+    localStorage.clear();
+    const fetchSpy = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchSpy);
+
     await useWorkbenchStore.getState().connect();
+
     expect(useWorkbenchStore.getState().connection).toBe("offline");
     expect(useWorkbenchStore.getState().api).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it("keeps the operator's styles across a refresh and hides new layers", async () => {

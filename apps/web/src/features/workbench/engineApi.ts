@@ -109,13 +109,73 @@ function hostedFromStorage(): EngineConnection | null {
   };
 }
 
-/** Resolve the engine: shell-spawned sidecar first, then a stored hosted URL. */
+/**
+ * Where a developer's own engine listens when the app runs on this machine.
+ *
+ * The engine's default port is 8642; 8771 is the port the project's own dev
+ * scripts use, and 8000 is plain uvicorn. Probing them means a local sandbox
+ * connects by itself instead of asking for a URL that is the same every time.
+ */
+export const LOOPBACK_ENGINE_URLS = ["http://127.0.0.1:8642", "http://127.0.0.1:8771", "http://127.0.0.1:8000"] as const;
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/** Whether a hostname means "this machine", where probing is worth doing. */
+export function isLoopbackHost(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
+function browsingFromThisMachine(): boolean {
+  try {
+    return isLoopbackHost(window.location.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** The first engine answering `/health` on this machine, if any. */
+async function loopbackEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
+  if (!browsingFromThisMachine()) return null;
+
+  // A probe must not hold the connect screen: nothing listening answers with a
+  // refused connection at once, and a hung port is cut off after 1.5 s.
+  const probes = LOOPBACK_ENGINE_URLS.map(async (baseUrl) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1500);
+    try {
+      const response = await fetch(`${baseUrl}/health`, { signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return baseUrl;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  const settled = await Promise.allSettled(probes);
+  // Keep the documented order: the first candidate that answered wins.
+  const found = settled
+    .map((result, index) => (result.status === "fulfilled" ? index : -1))
+    .filter((index) => index >= 0)
+    .sort((a, b) => a - b)[0];
+  if (found === undefined) return null;
+
+  const baseUrl = LOOPBACK_ENGINE_URLS[found];
+  onLog(`engine: a local engine answered at ${baseUrl}`);
+  return { baseUrl };
+}
+
+/**
+ * Resolve the engine: shell-spawned sidecar first, then a stored or
+ * deployment-default hosted URL, then an engine running on this machine.
+ */
 export async function connectEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
   if (isTauri()) {
     const connection = await connectShellEngine(onLog);
     if (connection) return connection;
   }
-  return hostedFromStorage();
+  const hosted = hostedFromStorage();
+  if (hosted) return hosted;
+  return loopbackEngine(onLog);
 }
 
 async function connectShellEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {

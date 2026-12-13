@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EngineApi, connectEngine, describeEngineError } from "./engineApi";
+import { EngineApi, connectEngine, describeEngineError, isLoopbackHost } from "./engineApi";
 
 const target = { lat: -19.5, lon: 29.85, half_deg: 0, client: "", address: "" };
 
@@ -128,7 +128,50 @@ describe("the engine a web deployment points at", () => {
   it("reports no engine when the build ships no default and nothing is stored", async () => {
     vi.stubEnv("VITE_ENGINE_URL", "");
     localStorage.clear();
+    // Nothing listening on this machine either.
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
     await expect(connectEngine(() => {})).resolves.toBeNull();
+    vi.unstubAllGlobals();
   });
+
+  it("finds the engine running on this machine instead of asking for its URL", async () => {
+    vi.stubEnv("VITE_ENGINE_URL", "");
+    localStorage.clear();
+
+    const health = (url: string) =>
+      url.startsWith("http://127.0.0.1:8771")
+        ? Promise.resolve(new Response(JSON.stringify({ status: "ok" }), { status: 200 }))
+        : Promise.reject(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", vi.fn((url: string) => health(url)));
+    const log: string[] = [];
+
+    await expect(connectEngine((line) => log.push(line))).resolves.toEqual({
+      baseUrl: "http://127.0.0.1:8771",
+    });
+    expect(
+      log.some((line) => line.includes("a local engine answered at http://127.0.0.1:8771")),
+    ).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the documented port order when several local engines answer", async () => {
+    vi.stubEnv("VITE_ENGINE_URL", "");
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))));
+
+    await expect(connectEngine(() => {})).resolves.toEqual({ baseUrl: "http://127.0.0.1:8642" });
+    vi.unstubAllGlobals();
+  });
+
+  it("only probes this machine, never a deployed hostname", () => {
+    // A deployed page must never ask a visitor's browser to reach its own
+    // 127.0.0.1: there the engine lives on the server and is configured.
+    expect(isLoopbackHost("localhost")).toBe(true);
+    expect(isLoopbackHost("127.0.0.1")).toBe(true);
+    expect(isLoopbackHost("::1")).toBe(true);
+    expect(isLoopbackHost("sitesurveyor.tech")).toBe(false);
+    expect(isLoopbackHost("eo-engine.example.com")).toBe(false);
+  });
+
 });
