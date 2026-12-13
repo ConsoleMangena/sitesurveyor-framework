@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './styles/theme.css';
+@import './styles/brand.css';
 @import './styles/auth-background.css';
 @import './styles/auth-plat.css';
 @import './styles/auth-blocks.css';
@@ -18,6 +19,10 @@
 /* ── Airbnb design-system theme (Rausch / Cereal voice) ── */
 :root {
   --background: #ffffff;
+  /* The white the logo lockup was drawn on — the sheet under it in
+     styles/brand.css and the tiles under the small marks. Nothing else is
+     close enough: on plain #fff the artwork's own #FDFDFD shows as a seam. */
+  --brand-sheet: #fdfdfd;
   --foreground: #222222; /* DLS ink */
   --card: #ffffff;
   --card-foreground: #222222;

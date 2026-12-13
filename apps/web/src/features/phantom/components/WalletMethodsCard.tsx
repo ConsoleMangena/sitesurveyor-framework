@@ -470,7 +470,7 @@ export default function WalletMethodsCard({
             className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 last:border-b-0"
             data-saved={customWalletMethod || customActive || undefined}
           >
-            <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted">
+            <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-[var(--brand-sheet)]">
               <img src="/logo.svg" alt="" className="size-5 object-contain" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">

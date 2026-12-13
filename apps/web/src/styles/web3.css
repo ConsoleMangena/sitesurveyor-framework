@@ -220,9 +220,11 @@
     text-decoration: none;
   }
 
+  /* The mark is a sheet now (styles/brand.css), so the box needs both axes:
+     1.449 is the lockup's own ratio, which `width: auto` used to give it. */
   .web3-brand-logo {
     height: 26px;
-    width: auto;
+    width: 38px;
     align-self: center;
   }
 

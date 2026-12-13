@@ -40,7 +40,7 @@
   .public-site-header-left { gap: 1.25rem; min-width: 0; }
   .public-site-header .web3-brand { min-height: 2.75rem; }
   /* Logo-only brand mark in the topbar: a notch bigger than the footer's. */
-  .public-site-header .web3-brand-logo { height: 2.125rem; }
+  .public-site-header .web3-brand-logo { height: 2.125rem; width: 3.0625rem; }
   /* The destination row sits flat on the header — no curved track behind the
      links. Each link is still a pill on hover/current. All nine destinations
      render inline; if the viewport is too tight the row scrolls instead of

@@ -44,7 +44,7 @@ export function AppSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <Link to="/workspace">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg border bg-background">
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg border bg-[var(--brand-sheet)]">
                   <img src="/logo.svg" alt="" aria-hidden="true" className="size-5" />
                 </div>
                 <div className="grid flex-1 text-start text-sm leading-tight">

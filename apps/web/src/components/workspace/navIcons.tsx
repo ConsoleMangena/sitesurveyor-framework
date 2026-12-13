@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand/BrandMark.tsx";
 import {
   Activity,
   Bell,
@@ -70,14 +71,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
 export function NavIcon({ icon }: { icon: string }) {
   if (icon === "bot") {
     // SiteSurveyor agent brand mark — the official logo instead of a glyph.
-    return (
-      <img
-        src="/logo.svg"
-        alt=""
-        aria-hidden="true"
-        className="size-4 shrink-0"
-      />
-    );
+    return <BrandMark className="size-4 shrink-0" />;
   }
 
   const Icon = NAV_ICONS[icon] ?? LayoutDashboard;

@@ -137,7 +137,7 @@
   height: auto;
   padding: 0.65rem;
   border-radius: var(--radius-xl);
-  background: #fdfdfd;
+  background: var(--brand-sheet);
   /* A hairline, not a frame: plain alpha so the ring is one value in every
      engine instead of a colour-mix the minifier has to fall back from. */
   box-shadow:

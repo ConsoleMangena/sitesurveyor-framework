@@ -1,0 +1,46 @@
+/* ─────────────────────────────────────────────────────────────
+   The brand sheet
+
+   public/logo.svg is a lockup, not a mark: the mascot, the name and the
+   underline are all drawn in it. Its own whites — #FDFDFD, and the off-white
+   #FDF9F1 beside them — were drawn against a white page, so on any other
+   surface they stop being cut-outs and start being specks. The largest sits at
+   the top of the mascot's helmet, where it reads as a hole punched through the
+   red; the rest pepper the lens and the arms.
+
+   So the artwork is mounted on a sheet of the white it was drawn for. It is a
+   sheet and not a filter on purpose: a filter would recolour a confirmed brand
+   asset, and the product's own metaphor is a plan sheet on a drafting board,
+   so a white sheet under the logo says what everything else in the interface
+   is already saying.
+
+   The wrapper owns the sheet, the caller owns the size, and the artwork sits
+   inset so the sheet's rounded corners can never clip a letterform — the
+   red "S" and final "r" run flush to the artwork's left and right edges.
+
+   `.brand-sheet` is the general form (a 16px nav glyph to a 64px dialog).
+   The auth column is the one place with its own measure, so it carries its own
+   rule in auth-plat.css and shares only the colour.
+   ───────────────────────────────────────────────────────────── */
+
+.brand-sheet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-sheet);
+  /* A percentage radius keeps the corner in proportion at every size, where a
+     fixed one is a circle at 16px and a square at 64px. */
+  border-radius: 22%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.07);
+  overflow: hidden;
+}
+
+/* Percentages here resolve against the sheet's own content box, so the inset
+   is 12% of the sheet at every size — no magic numbers per call site. */
+.brand-sheet > img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 88%;
+  max-height: 88%;
+}

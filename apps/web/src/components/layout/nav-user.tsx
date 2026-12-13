@@ -7,6 +7,7 @@ import {
   AccountMenuAvatar,
   AccountMenuItem,
 } from "@/components/account-menu";
+import { BrandMark } from "@/components/brand/BrandMark.tsx";
 import { ConfigDrawer } from "@/components/config-drawer";
 import { DialogTemplate } from "@/components/templates/DialogTemplate";
 import { SignOutDialog } from "@/components/sign-out-dialog";
@@ -248,7 +249,7 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
         }
       >
         <div className="flex flex-col items-center gap-4">
-          <img src="/logo.svg" alt="SiteSurveyor logo" className="h-16 w-auto" />
+          <BrandMark className="h-[4.5rem] w-[6.5rem]" label="SiteSurveyor logo" />
           <div className="w-full rounded-lg border bg-muted/40 p-4 text-center text-sm">
             A product of <strong>Eineva Incorporated</strong>
           </div>

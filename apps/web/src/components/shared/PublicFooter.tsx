@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { BrandMark } from "../brand/BrandMark.tsx";
 
 /**
  * Minimal footer for the last public chrome (the shared-survey token view):
@@ -13,7 +14,7 @@ export function PublicFooter() {
       <div className="public-site-footer-grid">
         <div className="public-site-footer-brand">
           <Link to="/" aria-label="SiteSurveyor home" className="web3-brand">
-            <img src="/logo.svg" alt="" className="web3-brand-logo" aria-hidden="true" />
+            <BrandMark className="web3-brand-logo" />
             <span className="web3-brand-name">SiteSurveyor</span>
           </Link>
           <p>Plan the work.<br />Prove the survey.</p>

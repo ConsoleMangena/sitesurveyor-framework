@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { BrandMark } from "../brand/BrandMark.tsx";
 import { ThemeToggle } from "../theme/ThemeToggle.tsx";
 import { useAuthStore } from "../../lib/auth/auth-store.ts";
 
@@ -35,7 +36,7 @@ export function PublicHeader({ section, actions, account, showSkipLink = true }:
       <div className="public-site-header-inner">
         <div className="public-site-header-left">
           <Link to="/" aria-label="SiteSurveyor home" className="web3-brand">
-            <img src="/logo.svg" alt="" className="web3-brand-logo" aria-hidden="true" />
+            <BrandMark className="web3-brand-logo" />
             {section ? <span className="sr-only">: {section}</span> : null}
           </Link>
         </div>
