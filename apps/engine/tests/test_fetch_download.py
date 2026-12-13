@@ -196,3 +196,50 @@ def test_a_dead_connection_is_retried_and_the_partial_is_discarded(tmp_path, mon
     assert len(calls) == 2
     assert not out.exists(), "a half-written raster would open fine and read as garbage"
     assert not list(tmp_path.glob("*.part"))
+
+
+OWS_NO_DATA = (
+    b'<ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/2.0" version="2.0.1">'
+    b'<ows:Exception exceptionCode="InvalidSubsetting">'
+    b"<ows:ExceptionText>The requested spatio-temporal subsets return no data.</ows:ExceptionText>"
+    b"</ows:Exception></ows:ExceptionReport>"
+)
+
+
+def test_a_subset_with_no_data_is_not_retried_and_says_why(tmp_path, monkeypatch, capsys):
+    """A 404 from WCS means "nothing here", not "try again in two seconds".
+
+    The AOI at 0,0 is outside the DE Africa footprint; the engine used to spend
+    twelve seconds retrying it and report a download failure, which points the
+    operator at the network instead of at their target.
+    """
+    out = tmp_path / "dem.tif"
+    calls = _install(monkeypatch, [_StreamedResponse(404, OWS_NO_DATA)])
+
+    with pytest.raises(RuntimeError) as excinfo:
+        fd._download("https://example/wcs", out, retries=4)
+
+    assert calls == [1], "a missing subset is an answer, not a transient fault"
+    message = str(excinfo.value)
+    assert "no data at this AOI" in message
+    assert "InvalidSubsetting" in message and "return no data" in message
+    printed = capsys.readouterr().out
+    assert "[no data] dem" in printed
+    assert "[retry" not in printed
+
+
+def test_a_server_error_is_still_retried(tmp_path, monkeypatch):
+    out = tmp_path / "dem.tif"
+    calls = _install(monkeypatch, [_StreamedResponse(503, b"busy")])
+
+    with pytest.raises(RuntimeError):
+        fd._download("https://example/wcs", out, retries=3)
+    assert len(calls) == 3, "5xx is the case retries exist for"
+
+
+def test_the_reason_reader_keeps_a_plain_text_body_too():
+    assert fd._ows_reason(OWS_NO_DATA) == (
+        "InvalidSubsetting: The requested spatio-temporal subsets return no data."
+    )
+    assert fd._ows_reason(b"no coverage here\n") == "no coverage here"
+    assert fd._ows_reason(b"<html><body>Not Found</body></html>") == ""

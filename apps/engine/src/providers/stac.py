@@ -47,9 +47,11 @@ PROVIDERS = {
     },
 }
 
-# ASCII-only WB: lon/lat envelope DE Africa WCS answers for (verified against
-# the live service). Outside it the STAC fallback is the honest path; inside
-# it, the calibrated coverages win.
+# The lon/lat envelope DE Africa's WCS will consider at all. It is an envelope,
+# not a promise: inside it the service still refuses a subset it holds no data
+# for, and answers `InvalidSubsetting` in an OWS body (a point in the Gulf of
+# Guinea is inside this box and has no coverage, because it is ocean). Treat a
+# positive answer as "might serve", never as "will serve".
 DEAFRICA_BBOX = (-30.0, -56.0, 66.0, 41.0)
 
 
@@ -75,7 +77,11 @@ def check_coverage(lat: float, lon: float, half_deg: float = 0.12) -> dict:
             "id": "deafrica",
             "label": "Digital Earth Africa (WCS)",
             "available": intersects_dea,
-            "detail": "calibrated coverages" if intersects_dea else "AOI outside the DE Africa envelope",
+            "detail": (
+                "calibrated coverages; the service still answers per request"
+                if intersects_dea
+                else "AOI outside the DE Africa envelope"
+            ),
         },
         {
             "id": pid,

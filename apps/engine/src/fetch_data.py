@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import calendar
 import os
+import re
 import sys
 import time as _time
 import warnings
@@ -90,6 +91,27 @@ def _url(coverage: str, bbox: tuple[float, float, float, float], stamp: str | No
 
 CHUNK_BYTES = 1 << 20
 
+_OWS_TEXT = re.compile(r"<ows:ExceptionText>\s*(.*?)\s*</ows:ExceptionText>", re.S)
+_OWS_CODE = re.compile(r'exceptionCode="([^"]+)"')
+
+
+def _ows_reason(body: bytes) -> str:
+    """The sentence inside an OWS ExceptionReport, if that is what came back.
+
+    WCS answers a subset it cannot serve with HTTP 404 and a body that says why.
+    Reporting only the status turned "there is no data at this AOI" into what
+    reads like a network fault, so the layer was retried four times over twelve
+    seconds and then reported as a failure to download.
+    """
+    text = body[:2048].decode("utf-8", "replace")
+    detail = _OWS_TEXT.search(text)
+    if detail:
+        sentence = " ".join(detail.group(1).split())
+        code = _OWS_CODE.search(text)
+        return f"{code.group(1)}: {sentence}" if code else sentence
+    stripped = " ".join(text.split())
+    return "" if stripped.startswith("<") or not stripped else stripped[:160]
+
 
 def _download(url: str, out: Path, retries: int = 4, optional: bool = False) -> bool:
     """Download raster with retry logic and GeoTIFF header validation.
@@ -99,15 +121,24 @@ def _download(url: str, out: Path, retries: int = 4, optional: bool = False) -> 
     follows is what pushed the instance over its memory limit during a cold fetch.
     """
     tmp = out.with_name(f"{out.stem}.part")
+    _no_data: str | None = None
     for attempt in range(1, retries + 1):
         try:
             with requests.get(url, headers=cfg.HEADERS, timeout=300, stream=True) as r:
                 if r.status_code != 200:
                     tmp.unlink(missing_ok=True)
+                    reason = _ows_reason(next(r.iter_content(2048), b""))
                     if optional and r.status_code in (404, 400):
-                        print(f"[skip] {out.stem}: no data in archive ({r.status_code})")
+                        print(f"[skip] {out.stem}: no data in archive ({reason or r.status_code})")
                         return False
-                    print(f"[retry {attempt}] {out.stem}: HTTP {r.status_code}")
+                    # 400/404 from a subsetting service means "nothing here", and
+                    # asking again in two seconds will get the same answer.
+                    if r.status_code in (400, 404):
+                        print(f"[no data] {out.stem}: {reason or f'HTTP {r.status_code}'}")
+                        _no_data = reason or f"HTTP {r.status_code}"
+                        break
+                    print(f"[retry {attempt}] {out.stem}: HTTP {r.status_code}"
+                          f"{f' — {reason}' if reason else ''}")
                 else:
                     with open(tmp, "wb") as fh:
                         for chunk in r.iter_content(chunk_size=CHUNK_BYTES):
@@ -136,6 +167,10 @@ def _download(url: str, out: Path, retries: int = 4, optional: bool = False) -> 
     if optional:
         print(f"[skip] {out.stem}: unavailable after {retries} retries")
         return False
+    if _no_data:
+        # The AOI is outside the coverage, not the network broken: naming that
+        # points at the target, which is the thing the operator can change.
+        raise RuntimeError(f"{out.stem}: no data at this AOI ({_no_data})")
     raise RuntimeError(f"Could not download {out.stem} from {url}")
 
 
