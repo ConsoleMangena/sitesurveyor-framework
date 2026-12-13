@@ -123,6 +123,8 @@ interface RpcResult {
   ok: boolean;
   status: number;
   message: string;
+  /** The function's result row, when it returned one (credits charged). */
+  rows: unknown;
 }
 
 async function rpc(
@@ -150,10 +152,13 @@ async function rpc(
     ok: res.ok,
     status: res.status,
     message: typeof payload?.message === "string" ? payload.message : "",
+    rows: parsed,
   };
 }
 
-type Charge = { ok: true } | { ok: false; status: number; error: string };
+type Charge =
+  | { ok: true; credits: number; remaining: number | null }
+  | { ok: false; status: number; error: string };
 
 async function chargeAiTurn(
   workspaceId: string,
@@ -171,12 +176,29 @@ async function chargeAiTurn(
       p_description: message.slice(0, 120),
     },
   );
-  if (res.ok) return { ok: true };
+  if (res.ok) {
+    const row = Array.isArray(res.rows) ? (res.rows[0] as Record<string, unknown> | undefined) : undefined;
+    const credits = Number(row?.credits_charged);
+    const remaining = Number(row?.remaining_balance);
+    return {
+      ok: true,
+      credits: Number.isFinite(credits) ? credits : 0,
+      remaining: Number.isFinite(remaining) ? remaining : null,
+    };
+  }
   if (res.message.includes("INSUFFICIENT_AI_CREDITS")) {
     return {
       ok: false,
       status: 402,
       error: "Not enough credits for this reply. Top up in Billing, then try again.",
+    };
+  }
+  if (res.message.includes("AI_BUDGET_EXCEEDED")) {
+    return {
+      ok: false,
+      status: 402,
+      error:
+        "This workspace has reached its monthly AI budget. An administrator can raise it in Workspace settings → Notifications and limits.",
     };
   }
   // Fail closed: never run a paid model turn we could not bill.
@@ -372,9 +394,13 @@ Deno.serve(async (req) => {
   const operationId = await turnOperationId(turnId, message);
   // A turn with no workspace has no ledger to debit, so it stays unbilled.
   const billableWorkspaceId = workspaceId;
+  let turnCredits = 0;
+  let turnRemaining: number | null = null;
   if (billableWorkspaceId) {
     const charge = await chargeAiTurn(billableWorkspaceId, user.id, operationId, message);
     if (!charge.ok) return json(charge.status, { error: charge.error });
+    turnCredits = charge.credits;
+    turnRemaining = charge.remaining;
   }
 
   // Persist the user turn first so history survives any failure below.
@@ -416,6 +442,12 @@ Deno.serve(async (req) => {
         controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       let finalText = "";
+      // The reply is already billed; say so before the model starts thinking,
+      // so the reader can see the price of the turn they just sent.
+      if (turnCredits > 0) {
+        send({ type: "usage", credits: turnCredits, remaining: turnRemaining });
+      }
+      let citations: unknown[] = [];
       try {
         for await (const event of runAgent({
           history,
@@ -434,6 +466,7 @@ Deno.serve(async (req) => {
           context: conversation.context ?? "dashboard",
         })) {
           if (event.type === "final") finalText = event.text;
+          if (event.type === "citations") citations = event.items;
           send(event);
         }
         if (finalText.trim()) {
@@ -442,6 +475,10 @@ Deno.serve(async (req) => {
             user_id: user.id,
             role: "assistant",
             content: finalText,
+            metadata: {
+              ...(citations.length > 0 ? { citations } : {}),
+              ...(turnCredits > 0 ? { credits: turnCredits } : {}),
+            },
           });
           await rest(
             "PATCH",

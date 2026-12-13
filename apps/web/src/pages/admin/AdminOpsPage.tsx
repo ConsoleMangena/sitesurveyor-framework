@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Activity, Loader2, RefreshCw } from "lucide-react";
+import { Activity, Bot, Loader2, RefreshCw } from "lucide-react";
 
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
 import { DashboardHeader } from "@/components/dashboard/DashboardShell.tsx";
@@ -16,7 +16,9 @@ import {
 } from "@/components/ui/table";
 import { useAsyncAction } from "../../hooks/useAsyncAction.ts";
 import {
+  adminAiActivity,
   adminPlatformTableCounts,
+  type AiActivityRow,
   type TableCountRow,
 } from "../../lib/repositories/adminControls.ts";
 
@@ -39,6 +41,7 @@ const EDGE_FUNCTIONS = [
 
 export default function AdminOpsPage({ isPlatformAdmin }: AdminOpsPageProps) {
   const [counts, setCounts] = useState<TableCountRow[]>([]);
+  const [runs, setRuns] = useState<AiActivityRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,7 +50,12 @@ export default function AdminOpsPage({ isPlatformAdmin }: AdminOpsPageProps) {
     setLoading(true);
     setError(null);
     try {
-      setCounts(await adminPlatformTableCounts());
+      const [nextCounts, nextRuns] = await Promise.all([
+        adminPlatformTableCounts(),
+        adminAiActivity(25).catch(() => [] as AiActivityRow[]),
+      ]);
+      setCounts(nextCounts);
+      setRuns(nextRuns);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load ops counters.");
     } finally {
@@ -126,6 +134,56 @@ export default function AdminOpsPage({ isPlatformAdmin }: AdminOpsPageProps) {
           </section>
         </div>
       )}
+
+      {!loading && runs.length > 0 ? (
+        <section className="overflow-auto rounded-xl border">
+          <div className="flex items-center gap-2 border-b px-4 py-2">
+            <Bot className="size-4 text-primary" />
+            <h3 className="text-sm font-semibold">AI activity</h3>
+            <span className="text-xs text-muted-foreground">newest 25 agent runs</span>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Started</TableHead>
+                <TableHead>Model</TableHead>
+                <TableHead className="text-right">Rounds</TableHead>
+                <TableHead className="text-right">Tools</TableHead>
+                <TableHead>Outcome</TableHead>
+                <TableHead>Answer</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {runs.map((run) => (
+                <TableRow key={run.id}>
+                  <TableCell className="whitespace-nowrap font-mono text-xs">
+                    {run.started_at ? new Date(run.started_at).toLocaleString() : "—"}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{run.model ?? "—"}</TableCell>
+                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                    {run.rounds ?? 0}
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                    {run.tool_calls ?? 0}
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={run.outcome === "error" ? "destructive" : "secondary"}
+                      className="text-xs"
+                      title={run.error ?? undefined}
+                    >
+                      {run.outcome ?? "—"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="max-w-[28rem] truncate text-xs text-muted-foreground">
+                    {run.final_text || "—"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      ) : null}
     </div>
   );
 }

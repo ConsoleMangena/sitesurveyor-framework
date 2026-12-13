@@ -360,3 +360,24 @@ export async function adminPlatformTableCounts(): Promise<TableCountRow[]> {
     row_count: Number(row.row_count),
   }));
 }
+
+export interface AiActivityRow {
+  id: string;
+  workspace_id: string | null;
+  conversation_id: string | null;
+  model: string | null;
+  rounds: number | null;
+  tool_calls: number | null;
+  outcome: string | null;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  final_text: string | null;
+}
+
+/** Platform-admin only: the newest agent runs, with rounds, tools and outcome. */
+export async function adminAiActivity(limit = 25): Promise<AiActivityRow[]> {
+  const { data, error } = await adminDb.rpc("admin_ai_activity", { p_limit: limit });
+  if (error) throw error;
+  return (data ?? []) as AiActivityRow[];
+}

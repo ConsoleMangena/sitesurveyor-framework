@@ -191,3 +191,46 @@ describe("streamAiReply credit contract", () => {
     }
   });
 });
+
+describe("streamAiReply citations and cost", () => {
+  it("forwards the sources the answer was built from", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      ndjson([
+        { type: "delta", text: "Two sites matched" },
+        {
+          type: "citations",
+          items: [
+            { kind: "run", id: "88888888-8888-8888-8888-888888888888", label: "Survey run" },
+            { kind: "file", id: "recipient.csv", label: "recipient.csv" },
+          ],
+        },
+        { type: "final", text: "Two sites matched." },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const onCitations = vi.fn();
+
+    await streamAiReply("conv-1", "Which sites matched?", { ...handlers(), onCitations });
+
+    expect(onCitations).toHaveBeenCalledTimes(1);
+    expect(onCitations.mock.calls[0][0]).toEqual([
+      { kind: "run", id: "88888888-8888-8888-8888-888888888888", label: "Survey run" },
+      { kind: "file", id: "recipient.csv", label: "recipient.csv" },
+    ]);
+  });
+
+  it("reports what the reply cost before the answer streams", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      ndjson([
+        { type: "usage", credits: 3, remaining: 118 },
+        { type: "final", text: "Done." },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const onUsage = vi.fn();
+
+    await streamAiReply("conv-1", "Hi", { ...handlers(), onUsage });
+
+    expect(onUsage).toHaveBeenCalledWith({ credits: 3, remaining: 118 });
+  });
+});

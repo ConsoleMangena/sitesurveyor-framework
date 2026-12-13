@@ -218,6 +218,7 @@ export type Database = {
           conversation_id: string
           created_at: string
           id: string
+          metadata: Json
           role: string
           user_id: string
         }
@@ -227,6 +228,7 @@ export type Database = {
           conversation_id: string
           created_at?: string
           id?: string
+          metadata?: Json
           role: string
           user_id: string
         }
@@ -235,6 +237,7 @@ export type Database = {
           conversation_id?: string
           created_at?: string
           id?: string
+          metadata?: Json
           role?: string
           user_id?: string
         }
@@ -4077,6 +4080,30 @@ export type Database = {
       }
     }
     Functions: {
+      admin_ai_activity: {
+        Args: { p_limit?: number };
+        Returns: {
+          id: string;
+          workspace_id: string | null;
+          conversation_id: string | null;
+          model: string | null;
+          rounds: number | null;
+          tool_calls: number | null;
+          outcome: string | null;
+          error: string | null;
+          started_at: string | null;
+          finished_at: string | null;
+          final_text: string | null;
+        }[];
+      };
+      ai_chat_credits: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      rate_ai_message: {
+        Args: { p_message_id: string; p_rating: number }
+        Returns: undefined
+      }
       accept_workspace_invitation: {
         Args: { target_invitation_token: string }
         Returns: string

@@ -41,6 +41,8 @@ import {
   resolveModel,
   scoreComplexity,
 } from "./models.ts";
+import { deriveCitations, mergeCitations, type Citation } from "./citations.ts";
+import { digestFile } from "./fileDigest.ts";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -52,7 +54,12 @@ export type AgentEvent =
   | { type: "final"; text: string }
   | { type: "error"; message: string }
   | { type: "status"; phase: string }
-  | { type: "tool"; name: string };
+  | { type: "tool"; name: string }
+  /** Where the answer came from so far — replaced, not appended, by the UI. */
+  | { type: "citations"; items: Citation[] };
+
+/** UUID shape used by every id-taking tool. */
+const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 export interface RunAgentOptions {
   history: ChatTurn[];
@@ -82,6 +89,8 @@ export interface RunAgentOptions {
   conversationId?: string;
   /** Chat-list context (dashboard vs cad); default 'dashboard'. */
   context?: string;
+  /** Transport override, so the loop can be tested without a network. */
+  fetchImpl?: typeof fetch;
 }
 
 const MAX_TOOL_ROUNDS = 8;
@@ -660,6 +669,59 @@ const TOOLS: ToolSchema[] = [
   {
     type: "function",
     function: {
+      name: "explain_survey_run",
+      description:
+        "Explain what happened to an Earth Observation survey run: its status, stage, progress, the error message when it failed, the credits quoted and charged, the deliverables it produced and the last log lines. Use this when someone asks why a survey failed or where its output is.",
+      parameters: {
+        type: "object",
+        properties: {
+          run_id: {
+            type: "string",
+            description: "Optional UUID of the run. Omit for the most recent run in this workspace.",
+          },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_deliverables",
+      description:
+        "List the files a survey run produced (kind, size, storage path) so you can point the user at them. Optionally filter to one run.",
+      parameters: {
+        type: "object",
+        properties: {
+          run_id: { type: "string", description: "Optional UUID of the survey run." },
+          limit: { type: "number", description: "How many to return, default 20, max 50." },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_workspace_file",
+      description:
+        "Read a file stored in this workspace: CSV/TSV (columns and first rows), GeoJSON/JSON (feature count, bounds, property names), .shp (shape type and extent), .dbf (fields and first records), PDF (opening text), or plain text. Give a file name fragment or an id. Use this before answering questions about a customer's own file.",
+      parameters: {
+        type: "object",
+        properties: {
+          file: {
+            type: "string",
+            description: "File name fragment, storage path or deliverable/attachment id.",
+          },
+        },
+        required: ["file"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "get_satellite_survey_result",
       description:
         "Read the full published dossier of a completed Earth Observation survey: category scores, indicated mineral systems with their map area share, depth-to-water, ranked targets with coordinates, data provenance and published files. Returns a progress pointer while the run is still in flight. Use this to answer what a survey found.",
@@ -924,6 +986,7 @@ const schemaCache = new Map<string, Promise<Map<string, TableSchemaInfo>>>();
 function loadTableSchemas(
   supabaseUrl: string,
   serviceKey: string,
+  fetchImpl?: typeof fetch,
 ): Promise<Map<string, TableSchemaInfo>> {
   const cached = schemaCache.get(supabaseUrl);
   if (cached) return cached;
@@ -931,7 +994,7 @@ function loadTableSchemas(
     const map = new Map<string, TableSchemaInfo>();
     const t = timeoutSignal(SCHEMA_TIMEOUT_MS);
     try {
-      const res = await fetch(`${supabaseUrl.replace(/\/$/, "")}/rest/v1/`, {
+      const res = await (fetchImpl ?? fetch)(`${supabaseUrl.replace(/\/$/, "")}/rest/v1/`, {
         headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
         signal: t.signal,
       });
@@ -997,6 +1060,8 @@ async function supabaseFetch(
     path: string;
     body?: unknown;
     preferCount?: boolean;
+    /** Transport override for tests; defaults to the platform fetch. */
+    fetchImpl?: typeof fetch;
   },
 ): Promise<{ ok: boolean; status: number; json: unknown; count: number | null }> {
   const headers: Record<string, string> = {
@@ -1009,7 +1074,7 @@ async function supabaseFetch(
   const t = timeoutSignal(SUPABASE_TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(`${opts.supabaseUrl}/rest/v1/${opts.path}`, {
+    res = await (opts.fetchImpl ?? fetch)(`${opts.supabaseUrl}/rest/v1/${opts.path}`, {
       method: opts.method,
       headers,
       body: opts.body == null ? undefined : JSON.stringify(opts.body),
@@ -1120,6 +1185,8 @@ export async function executeTool(
      *  survey files under when no explicit project is given. */
     projectId?: string;
     schemas: Map<string, TableSchemaInfo>;
+    /** Transport override for tests; defaults to the platform fetch. */
+    fetchImpl?: typeof fetch;
   },
 ): Promise<string> {
   let args: Record<string, unknown>;
@@ -1562,6 +1629,205 @@ export async function executeTool(
     return JSON.stringify({ deleted: true, removed: removed[0] });
   }
 
+  if (name === "explain_survey_run") {
+    const runId = UUID_RE.test(str(args.run_id)) ? str(args.run_id) : null;
+    const scoped = scopeRead("survey_runs", ctx.workspaceId, undefined);
+    if (!scoped.ok) return JSON.stringify({ error: scoped.error });
+    const params = new URLSearchParams();
+    params.set(
+      "select",
+      "id,status,stage,progress,kind,error_message,created_at,completed_at,quoted_credits,credit_quote,latitude,longitude,result,logs",
+    );
+    if (runId) params.set("id", `eq.${runId}`);
+    for (const [column, value] of scoped.params) params.set(column, `eq.${value}`);
+    params.set("order", "created_at.desc");
+    params.set("limit", "1");
+    const runRes = await supabaseFetch({
+      ...ctx,
+      method: "GET",
+      path: `survey_runs?${params.toString()}`,
+    });
+    if (!runRes.ok) return JSON.stringify({ error: `HTTP ${runRes.status}`, details: runRes.json });
+    const run = Array.isArray(runRes.json) ? runRes.json[0] : null;
+    if (!run) return JSON.stringify({ error: "No survey run found for this workspace." });
+
+    const runRow = run as Record<string, unknown>;
+    const logs = Array.isArray(runRow.logs) ? (runRow.logs as unknown[]) : [];
+    const deliverableParams = new URLSearchParams();
+    deliverableParams.set("select", "id,kind,storage_path,size_bytes,created_at");
+    deliverableParams.set("run_id", `eq.${String(runRow.id)}`);
+    deliverableParams.set("order", "created_at.asc");
+    deliverableParams.set("limit", "25");
+    const deliverablesRes = await supabaseFetch({
+      ...ctx,
+      method: "GET",
+      path: `survey_deliverables?${deliverableParams.toString()}`,
+    });
+
+    const deliverables = Array.isArray(deliverablesRes.json) ? deliverablesRes.json : [];
+    const result = (runRow.result ?? {}) as Record<string, unknown>;
+    return JSON.stringify({
+      run: {
+        id: runRow.id,
+        status: runRow.status,
+        stage: runRow.stage,
+        progress: runRow.progress,
+        kind: runRow.kind,
+        created_at: runRow.created_at,
+        completed_at: runRow.completed_at,
+        error_message: runRow.error_message,
+        quoted_credits: runRow.quoted_credits,
+        credit_quote: runRow.credit_quote,
+        location: { latitude: runRow.latitude, longitude: runRow.longitude },
+      },
+      findings: Object.keys(result).length > 0 ? result : null,
+      deliverables,
+      last_logs: logs.slice(-8),
+      what_to_tell_the_user: runRow.error_message
+        ? "Say plainly that the run failed, quote the error, and say any credits it used were returned."
+        : runRow.status === "completed"
+          ? "It finished; point at the deliverables."
+          : "It is still in flight; report the stage and progress, do not guess results.",
+    });
+  }
+
+  if (name === "list_deliverables") {
+    const runId = UUID_RE.test(str(args.run_id)) ? str(args.run_id) : null;
+    const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
+    const scoped = scopeRead("survey_deliverables", ctx.workspaceId, undefined);
+    if (!scoped.ok) return JSON.stringify({ error: scoped.error });
+    const params = new URLSearchParams();
+    params.set("select", "id,run_id,kind,storage_path,content_type,size_bytes,created_at");
+    if (runId) params.set("run_id", `eq.${runId}`);
+    for (const [column, value] of scoped.params) params.set(column, `eq.${value}`);
+    params.set("order", "created_at.desc");
+    params.set("limit", String(limit));
+    const out = await supabaseFetch({
+      ...ctx,
+      method: "GET",
+      path: `survey_deliverables?${params.toString()}`,
+    });
+    if (!out.ok) return JSON.stringify({ error: `HTTP ${out.status}`, details: out.json });
+    const rows = Array.isArray(out.json) ? out.json : [];
+    return JSON.stringify({ deliverable_count: rows.length, deliverables: rows });
+  }
+
+  if (name === "read_workspace_file") {
+    const needle = str(args.file).trim();
+    if (!needle) return JSON.stringify({ error: "Give a file name fragment or an id." });
+
+    // Two tables can hold a file: a survey deliverable, or a workspace
+    // attachment. Both are workspace-scoped, so the search stays inside the
+    // tenant even though the agent runs on the service key.
+    const scopedDelivery = scopeRead("survey_deliverables", ctx.workspaceId, undefined);
+    if (!scopedDelivery.ok) return JSON.stringify({ error: scopedDelivery.error });
+    const deliverableParams = new URLSearchParams();
+    deliverableParams.set("select", "id,kind,storage_path,content_type,size_bytes,created_at,run_id");
+    for (const [column, value] of scopedDelivery.params) deliverableParams.set(column, `eq.${value}`);
+    if (UUID_RE.test(needle)) deliverableParams.set("id", `eq.${needle}`);
+    deliverableParams.set("order", "created_at.desc");
+    deliverableParams.set("limit", "10");
+    const deliverableRes = await supabaseFetch({
+      ...ctx,
+      method: "GET",
+      path: `survey_deliverables?${deliverableParams.toString()}`,
+    });
+    const deliverables = Array.isArray(deliverableRes.json)
+      ? (deliverableRes.json as Record<string, unknown>[])
+      : [];
+
+    const scopedFiles = scopeRead("attachments", ctx.workspaceId, undefined);
+    const attachments = scopedFiles.ok
+      ? await supabaseFetch({
+          ...ctx,
+          method: "GET",
+          path: `attachments?select=id,bucket_name,storage_path,mime_type,size_bytes,folder_id,deleted_at&${new URLSearchParams([
+            ...scopedFiles.params.map(([column, value]) => [column, `eq.${value}`] as [string, string]),
+            ...(UUID_RE.test(needle) ? ([["id", `eq.${needle}`]] as [string, string][]) : []),
+            ["deleted_at", "is.null"],
+            ["order", "created_at.desc"],
+            ["limit", "25"],
+          ]).toString()}`,
+        })
+      : { json: [] as unknown };
+    const attachmentRows = Array.isArray(attachments.json)
+      ? (attachments.json as Record<string, unknown>[])
+      : [];
+
+    const lower = needle.toLowerCase();
+    const candidates = [
+      ...deliverables.map((row) => ({
+        id: String(row.id),
+        name: String(row.storage_path ?? "").split("/").pop() || String(row.kind ?? "deliverable"),
+        bucket: "survey-deliverables",
+        path: String(row.storage_path ?? ""),
+        mime: (row.content_type as string | null) ?? null,
+        size: Number(row.size_bytes ?? 0),
+      })),
+      ...attachmentRows.map((row) => ({
+        id: String(row.id),
+        name: String(row.storage_path ?? "").split("/").pop() || "attachment",
+        bucket: String(row.bucket_name ?? ""),
+        path: String(row.storage_path ?? ""),
+        mime: (row.mime_type as string | null) ?? null,
+        size: Number(row.size_bytes ?? 0),
+      })),
+    ].filter((candidate) => candidate.name && candidate.path);
+
+    const matches = candidates.filter(
+      (candidate) =>
+        candidate.id === needle ||
+        candidate.name.toLowerCase().includes(lower) ||
+        candidate.path.toLowerCase().includes(lower),
+    );
+
+    if (matches.length === 0) {
+      return JSON.stringify({
+        error: `No file matching '${needle}' in this workspace.`,
+        available: candidates.slice(0, 10).map((candidate) => candidate.name),
+      });
+    }
+    if (matches.length > 1) {
+      return JSON.stringify({
+        error: "More than one file matches — ask which one, or pass the id.",
+        matches: matches.map((candidate) => ({ id: candidate.id, name: candidate.name })),
+      });
+    }
+
+    const file = matches[0]!;
+    const MAX_BYTES = 2_000_000;
+    if (file.size > MAX_BYTES) {
+      return JSON.stringify({
+        file: { id: file.id, name: file.name, bytes: file.size },
+        error: `That file is ${Math.round(file.size / 1024)} KB — too large to read here. Ask the user to open it.`,
+      });
+    }
+
+    const storageUrl =
+      `${ctx.supabaseUrl.replace(/\/$/, "")}/storage/v1/object/${encodeURIComponent(file.bucket)}/${file.path
+        .split("/")
+        .map(encodeURIComponent)
+        .join("/")}`;
+    const storageRes = await (ctx.fetchImpl ?? fetch)(storageUrl, {
+      headers: { apikey: ctx.serviceKey, Authorization: `Bearer ${ctx.serviceKey}` },
+    });
+    if (!storageRes.ok) {
+      return JSON.stringify({
+        file: { id: file.id, name: file.name, bucket: file.bucket },
+        error: `The file could not be opened (HTTP ${storageRes.status}).`,
+      });
+    }
+    const bytes = new Uint8Array(await storageRes.arrayBuffer());
+    const digest = await digestFile({ name: file.name, mime: file.mime, bytes });
+    return JSON.stringify({
+      file: { id: file.id, name: file.name, bucket: file.bucket, mime: file.mime, bytes: bytes.length },
+      digest_kind: digest.kind,
+      summary: digest.summary,
+      details: digest.details,
+      text: digest.text,
+    });
+  }
+
   return JSON.stringify({ error: `Unknown tool '${name}'.` });
 }
 
@@ -1680,6 +1946,8 @@ async function* streamModelRound(opts: {
   tools?: ToolSchema[];
   externalSignal?: AbortSignal;
   phase: string;
+  /** Transport override for tests. */
+  fetchImpl?: typeof fetch;
 }): AsyncGenerator<AgentEvent, ModelRound> {
   const controller = new AbortController();
   const onOuterAbort = () => controller.abort();
@@ -1707,7 +1975,7 @@ async function* streamModelRound(opts: {
   try {
     let res: Response;
     try {
-      res = await fetch(opts.endpoint, {
+      res = await (opts.fetchImpl ?? fetch)(opts.endpoint, {
         method: "POST",
         signal: controller.signal,
         headers: {
@@ -1844,6 +2112,10 @@ function callKey(tc: StreamedToolCall): string {
  */
 export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEvent> {
   const supabaseUrl = opts.supabaseUrl.replace(/\/$/, "");
+  // One transport for everything this turn touches, so a test can run the whole
+  // loop without a network and nothing slips out through the global fetch.
+  const boundFetch = (init: Parameters<typeof supabaseFetch>[0]) =>
+    supabaseFetch({ ...init, fetchImpl: opts.fetchImpl });
   // Hard allowlist: unknown/empty falls back to the default. Serve paths
   // (ai-chat, ai-gateway-server) call resolveModel() so this rarely fires,
   // but it keeps the boundary enforced even for direct internal callers
@@ -1868,14 +2140,14 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     return;
   }
   const [schemas, loadedSkills, memoryFacts] = await Promise.all([
-    loadTableSchemas(supabaseUrl, opts.serviceKey),
+    loadTableSchemas(supabaseUrl, opts.serviceKey, opts.fetchImpl),
     loadSkills(
-      { supabaseFetch },
+      { supabaseFetch: boundFetch },
       { supabaseUrl, serviceKey: opts.serviceKey },
     ),
     opts.conversationId
       ? loadMemory(
-          { supabaseFetch },
+          { supabaseFetch: boundFetch },
           {
             supabaseUrl,
             serviceKey: opts.serviceKey,
@@ -1892,8 +2164,11 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     userId: opts.userId,
     projectId: opts.projectId,
     schemas,
+    fetchImpl: opts.fetchImpl,
   };
   const trace: { name: string; args: unknown }[] = [];
+  /** Everything this turn's tools pointed at, deduped as the turn goes on. */
+  let citations: Citation[] = [];
   let finalText = "";
   let runErrorMessage: string | undefined;
   const startedAt = new Date().toISOString();
@@ -1968,6 +2243,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
       messages: outbound,
       tools: TOOLS,
       externalSignal: opts.signal,
+      fetchImpl: opts.fetchImpl,
       phase:
         round === 1 ? "thinking" : `working (step ${round}/${maxRounds})`,
     });
@@ -2049,6 +2325,27 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
           }
         }),
       );
+
+      // What the round read is what the answer will be built from, so tell the
+      // client now rather than at the end: a reader watching an answer arrive
+      // can see the sources appear with it.
+      for (let index = 0; index < usable.length; index += 1) {
+        const tc = usable[index]!;
+        if (!fresh.includes(tc)) continue;
+        let callArgs: Record<string, unknown> = {};
+        try {
+          const parsed = JSON.parse(tc.arguments || "{}");
+          if (parsed && typeof parsed === "object") callArgs = parsed as Record<string, unknown>;
+        } catch {
+          /* the tool saw the same invalid arguments */
+        }
+        citations = mergeCitations(
+          citations,
+          deriveCitations(tc.name, callArgs, results[index] ?? ""),
+        );
+      }
+      if (citations.length > 0) yield { type: "citations", items: citations };
+
       usable.forEach((tc, i) => {
         outbound.push({
           role: "tool",
@@ -2076,7 +2373,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     finalText = content.trim();
     yield { type: "final", text: content.trim() };
     await promoteRun(selectedSkills, trace, opts.userMessage, content.trim(), {
-      supabaseFetch,
+      supabaseFetch: boundFetch,
       supabaseUrl,
       serviceKey: opts.serviceKey,
     });
@@ -2093,6 +2390,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     model,
     messages: [...outbound, { role: "user", content: WRAP_UP_INSTRUCTION }],
     externalSignal: opts.signal,
+    fetchImpl: opts.fetchImpl,
     phase: "wrapping up",
   });
 
@@ -2101,7 +2399,7 @@ export async function* runAgent(opts: RunAgentOptions): AsyncGenerator<AgentEven
     finalText = wrapText;
     yield { type: "final", text: wrapText };
     await promoteRun(selectedSkills, trace, opts.userMessage, wrapText, {
-      supabaseFetch,
+      supabaseFetch: boundFetch,
       supabaseUrl,
       serviceKey: opts.serviceKey,
     });

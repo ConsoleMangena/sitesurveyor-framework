@@ -1,3 +1,4 @@
+import type { Citation } from "../ai/citations.ts";
 import { supabase } from "../supabase/client.ts";
 
 /** A Datum/SiteSurveyor AI conversation owned by the signed-in account.
@@ -13,11 +14,19 @@ export interface AiConversation {
   updated_at: string;
 }
 
+export interface AiMessageMeta {
+  citations?: Citation[];
+  credits?: number;
+  rating?: 1 | -1;
+}
+
 export interface AiMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  /** Sources and price stored with an assistant reply. */
+  metadata?: AiMessageMeta | null;
 }
 
 export async function listAiConversations(
@@ -81,12 +90,29 @@ export async function listAiMessages(
 ): Promise<AiMessage[]> {
   const { data, error } = await supabase
     .from("ai_messages")
-    .select("id, role, content, created_at")
+    .select("id, role, content, created_at, metadata")
     .eq("conversation_id", conversationId)
     .order("created_at", { ascending: true })
     .limit(500);
   if (error) throw error;
   return (data ?? []) as AiMessage[];
+}
+
+/** Rate a reply: 1 good, -1 bad, 0 clears it. Stored on the message. */
+export async function rateAiMessage(messageId: string, rating: 1 | -1 | 0): Promise<void> {
+  const { error } = await supabase.rpc("rate_ai_message", {
+    p_message_id: messageId,
+    p_rating: rating,
+  });
+  if (error) throw error;
+}
+
+/** Credits one reply costs in this deployment, for the model picker. */
+export async function getAiChatCredits(): Promise<number> {
+  const { data, error } = await supabase.rpc("ai_chat_credits");
+  if (error) return 0;
+  const value = Number(data);
+  return Number.isFinite(value) ? value : 0;
 }
 
 export async function insertAiMessage(

@@ -1,3 +1,4 @@
+import type { Citation } from "../ai/citations.ts";
 import { supabase } from "../supabase/client.ts";
 import { generateLocalId } from "../localDb/utils.ts";
 
@@ -11,6 +12,11 @@ export interface AiStreamEvent {
   message?: string;
   name?: string;
   phase?: string;
+  /** Citations the turn has gathered so far. */
+  items?: Citation[];
+  /** What the reply cost, and what is left in the workspace. */
+  credits?: number;
+  remaining?: number | null;
 }
 
 /** Parse a single NDJSON line; unparseable lines are ignored (null). */
@@ -102,6 +108,12 @@ export interface AiStreamHandlers {
   onError: (message: string) => void;
   /** Agent activity for the thinking indicator ("thinking" | tool name). */
   onActivity?: (label: string | null) => void;
+  /** The sources the answer is being built from, as the tools read them. */
+  onCitations?: (items: Citation[]) => void;
+  /** What this turn cost, sent before the model starts. */
+  onUsage?: (usage: { credits: number; remaining: number | null }) => void;
+  /** Abort the turn (the Stop button). */
+  signal?: AbortSignal;
   /** The workspace the user is viewing; surveys and writes land here rather
    *  than the account default when the two differ. */
   workspaceId?: string;
@@ -143,6 +155,10 @@ export async function streamAiReply(
     (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ??
     (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ??
     "";
+  if (handlers.signal?.aborted) {
+    handlers.onError("Stopped.");
+    return;
+  }
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
@@ -165,6 +181,7 @@ export async function streamAiReply(
   let lastError = "The AI service is unavailable.";
   for (const url of endpoints) {
     const attemptController = new AbortController();
+    handlers.signal?.addEventListener("abort", () => attemptController.abort(), { once: true });
     const connectTimer = setTimeout(
       () => attemptController.abort(),
       AI_STREAM_CONNECT_TIMEOUT_MS,
@@ -215,6 +232,9 @@ export async function streamAiReply(
     else if (event.type === "error") streamError = event.message ?? "Agent error.";
     else if (event.type === "tool") handlers.onActivity?.(event.name ?? null);
     else if (event.type === "status") handlers.onActivity?.(event.phase ?? null);
+    else if (event.type === "citations") handlers.onCitations?.(event.items ?? []);
+    else if (event.type === "usage")
+      handlers.onUsage?.({ credits: event.credits ?? 0, remaining: event.remaining ?? null });
   };
 
   const maxTimer = setTimeout(

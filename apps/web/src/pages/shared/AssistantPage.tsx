@@ -12,7 +12,11 @@ import {
   PanelLeft,
   Pencil,
   Receipt,
+  RefreshCw,
   SendHorizontal,
+  Square,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   User,
   X,
@@ -33,14 +37,19 @@ import { AiMessageText } from "./AiMessageText.tsx";
 import { messageMeta, showRowMeta } from "./messageMeta.ts";
 import { parseAssistantBlocks } from "@/features/ai/assistantBlocks.ts";
 import { cn } from "@/lib/utils.ts";
+import { isWorkspaceView } from "@/features/workspace/types.ts";
 import {
   createAiConversation,
   deleteAiConversation,
+  getAiChatCredits,
   listAiConversations,
   listAiMessages,
+  rateAiMessage,
   renameAiConversation,
   type AiConversation,
+  type AiMessageMeta,
 } from "../../lib/repositories/aiChats.ts";
+import type { Citation } from "../../lib/ai/citations.ts";
 import { streamAiReply } from "../../lib/repositories/aiChatApi.ts";
 import {
   AI_MODEL_OPTIONS,
@@ -70,6 +79,14 @@ interface ChatMessage {
   created_at?: string;
   /** Workspace actions the agent ran while producing this reply. */
   steps?: AgentStep[];
+  /** The stored row, when this message came from the database. */
+  messageId?: string;
+  /** What the reply was built from. */
+  citations?: Citation[];
+  /** What the turn cost, in workspace credits. */
+  credits?: number;
+  /** How the reader rated it. */
+  rating?: 1 | -1;
 }
 
 /** One agent activity event; repeats of the same action fold into a count. */
@@ -155,6 +172,12 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [modelId, setModelId] = useState<string>(DEFAULT_AI_MODEL);
+  const [creditsPerReply, setCreditsPerReply] = useState<number | null>(null);
+  const [liveCitations, setLiveCitations] = useState<Citation[]>([]);
+  const [liveCredits, setLiveCredits] = useState<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const citationsRef = useRef<Citation[]>([]);
+  const creditsRef = useRef<number | null>(null);
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const stepsRef = useRef<AgentStep[]>([]);
   /** Guards the composer while a turn is in flight. */
@@ -217,6 +240,13 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
     }
   }, []);
 
+  // What a reply costs in this deployment, shown on the model picker.
+  useEffect(() => {
+    void getAiChatCredits()
+      .then((credits) => setCreditsPerReply(credits > 0 ? credits : null))
+      .catch(() => setCreditsPerReply(null));
+  }, []);
+
   const selectConversation = useCallback(
     async (conversation: AiConversation | null) => {
       setActiveId(conversation?.id ?? null);
@@ -228,12 +258,19 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
       try {
         const rows = await listAiMessages(conversation.id);
         setMessages(
-          rows.map((m) => ({
-            id: nextId("h"),
-            role: m.role,
-            text: m.content,
-            created_at: m.created_at,
-          })),
+          rows.map((m) => {
+            const meta: AiMessageMeta = m.metadata ?? {};
+            return {
+              id: nextId("h"),
+              role: m.role,
+              text: m.content,
+              created_at: m.created_at,
+              messageId: m.id,
+              ...(meta.citations ? { citations: meta.citations } : {}),
+              ...(meta.credits ? { credits: meta.credits } : {}),
+              ...(meta.rating ? { rating: meta.rating } : {}),
+            };
+          }),
         );
         scrollToBottom();
       } catch {
@@ -321,9 +358,11 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const send = useCallback(async (override?: string) => {
+  const send = useCallback(
+    async (override?: string, options?: { appendUser?: boolean }) => {
     const text = (override ?? draft).trim();
     if (!text || sendingRef.current) return;
+    const appendUser = options?.appendUser !== false;
     sendingRef.current = true;
 
     try {
@@ -340,15 +379,21 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
       }
 
       const conversation = conversations.find((c) => c.id === conversationId);
-      setDraft("");
+      if (appendUser) setDraft("");
       setStreaming(true);
       stepsRef.current = [];
       setSteps([]);
+      citationsRef.current = [];
+      creditsRef.current = null;
+      setLiveCitations([]);
+      setLiveCredits(null);
       setError(null);
-      setMessages((prev) => [
-        ...prev,
-        { id: nextId("u"), role: "user", text, created_at: new Date().toISOString() },
-      ]);
+      if (appendUser) {
+        setMessages((prev) => [
+          ...prev,
+          { id: nextId("u"), role: "user", text, created_at: new Date().toISOString() },
+        ]);
+      }
       scrollToBottom();
 
       const bumpToTop = () =>
@@ -362,7 +407,19 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
             .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
         );
 
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       await streamAiReply(conversationId, text, {
+        signal: controller.signal,
+        onCitations: (items) => {
+          citationsRef.current = items;
+          setLiveCitations(items);
+        },
+        onUsage: ({ credits }) => {
+          creditsRef.current = credits;
+          setLiveCredits(credits);
+        },
         onDelta: (delta) => {
           setMessages((prev) => {
             const existing = prev.find((m) => m.id === "live");
@@ -379,10 +436,20 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
         },
         onFinal: (finalText) => {
           const ran = stepsRef.current;
+          const sources = citationsRef.current;
+          const price = creditsRef.current;
           setMessages((prev) =>
             prev.map((m) =>
               m.id === "live"
-                ? { ...m, id: nextId("a"), text: finalText, streaming: false, steps: ran }
+                ? {
+                    ...m,
+                    id: nextId("a"),
+                    text: finalText,
+                    streaming: false,
+                    steps: ran,
+                    ...(sources.length > 0 ? { citations: sources } : {}),
+                    ...(price ? { credits: price } : {}),
+                  }
                 : m,
             ),
           );
@@ -411,6 +478,7 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
       });
     } finally {
       // The composer never stays locked on a turn that ended.
+      abortRef.current = null;
       sendingRef.current = false;
       setStreaming(false);
     }
@@ -424,7 +492,51 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
     surveyContext,
     workspaceId,
     modelId,
-  ]);
+  ],
+  );
+
+  /** Stop the turn in flight; keep whatever prose arrived. */
+  const stopTurn = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    sendingRef.current = false;
+    setStreaming(false);
+    setSteps([]);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === "live"
+          ? { ...m, streaming: false, text: m.text.trim() ? m.text : "Stopped." }
+          : m,
+      ),
+    );
+  }, []);
+
+  /** Ask the same question again, replacing the answer that failed to satisfy. */
+  const regenerate = useCallback(() => {
+    if (sendingRef.current) return;
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (!lastUser) return;
+    setMessages((prev) => {
+      const next = [...prev];
+      while (next.length > 0 && next[next.length - 1]!.role === "assistant") next.pop();
+      return next;
+    });
+    void send(lastUser.text, { appendUser: false });
+  }, [messages, send]);
+
+  /** Record how the answer landed; the server stores it on the message. */
+  const rate = useCallback((message: ChatMessage, value: 1 | -1) => {
+    const next = message.rating === value ? 0 : value;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === message.id ? { ...m, rating: next === 0 ? undefined : next } : m,
+      ),
+    );
+    if (!message.messageId) return;
+    void rateAiMessage(message.messageId, next).catch(() => {
+      /* a rating is not worth an error banner */
+    });
+  }, []);
 
   const startRename = useCallback((conversation: AiConversation) => {
     setRenamingId(conversation.id);
@@ -598,7 +710,11 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
           </div>
           <label
             className="hidden h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 pl-2.5 pr-1.5 font-mono text-[11px] font-medium text-muted-foreground hover:bg-muted/70 sm:inline-flex"
-            title={MODEL_PICKER_TITLE}
+            title={
+              creditsPerReply
+                ? `${MODEL_PICKER_TITLE} Each reply costs ${creditsPerReply} credits.`
+                : MODEL_PICKER_TITLE
+            }
           >
             <span className="web3-live-dot" aria-hidden="true" />
             <select
@@ -614,6 +730,11 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
               ))}
             </select>
             <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+            {creditsPerReply ? (
+              <span className="shrink-0 text-[10px] text-muted-foreground/80">
+                {creditsPerReply} cr
+              </span>
+            ) : null}
             <span className="sr-only">{aiModelLabel(modelId)}</span>
           </label>
         </header>
@@ -809,6 +930,99 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
                           message.streaming &&
                           steps.length > 0 && <AgentStepList steps={steps} live />
                         )}
+
+                        {/* Sources: the rows, run or file the answer was built from. */}
+                        {message.role === "assistant" && (
+                          <>
+                            {message.streaming && typeof liveCredits === "number" ? (
+                              <div className="mt-1 text-[10px] text-muted-foreground/80">
+                                {liveCredits} credit{liveCredits === 1 ? "" : "s"}
+                              </div>
+                            ) : null}
+                            {(message.streaming ? liveCitations : message.citations)?.length ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                                <span className="font-medium">Sources</span>
+                                {(message.streaming ? liveCitations : message.citations ?? []).map(
+                                  (citation, index) => {
+                                    const view = citation.view;
+                                    return (
+                                      <button
+                                        key={`${citation.kind}-${citation.id ?? citation.label}-${index}`}
+                                        type="button"
+                                        disabled={!view || !onNavigate}
+                                        onClick={() => {
+                                          if (view && onNavigate && isWorkspaceView(view)) {
+                                            onNavigate(view);
+                                          }
+                                        }}
+                                        title={citation.table ? `From ${citation.table}` : undefined}
+                                        className="rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-foreground disabled:hover:border-border/60 disabled:hover:bg-muted/40"
+                                      >
+                                        {citation.label}
+                                      </button>
+                                    );
+                                  },
+                                )}
+                              </div>
+                            ) : null}
+
+                            {!message.streaming &&
+                            (typeof message.credits === "number" || message.role === "assistant") ? (
+                              <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground/80">
+                                {typeof message.credits === "number" ? (
+                                  <span>
+                                    {message.credits} credit{message.credits === 1 ? "" : "s"}
+                                  </span>
+                                ) : null}
+                                {message.messageId ? (
+                                  <span className="ml-auto flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => rate(message, 1)}
+                                      aria-label="Good answer"
+                                      aria-pressed={message.rating === 1}
+                                      className="rounded p-1 transition-colors hover:bg-muted hover:text-foreground"
+                                    >
+                                      <ThumbsUp
+                                        className={cn(
+                                          "size-3.5",
+                                          message.rating === 1 && "text-success",
+                                        )}
+                                      />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => rate(message, -1)}
+                                      aria-label="Bad answer"
+                                      aria-pressed={message.rating === -1}
+                                      className="rounded p-1 transition-colors hover:bg-muted hover:text-foreground"
+                                    >
+                                      <ThumbsDown
+                                        className={cn(
+                                          "size-3.5",
+                                          message.rating === -1 && "text-destructive",
+                                        )}
+                                      />
+                                    </button>
+                                  </span>
+                                ) : null}
+                                {message.role === "assistant" &&
+                                !message.streaming &&
+                                !streaming &&
+                                index === messages.length - 1 ? (
+                                  <button
+                                    type="button"
+                                    onClick={regenerate}
+                                    className="flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
+                                  >
+                                    <RefreshCw className="size-3" />
+                                    Regenerate
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -956,15 +1170,28 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
               className="h-9 flex-1 border-0 bg-transparent px-2 shadow-none focus-visible:ring-0"
               aria-label="Message SiteSurveyor"
             />
-            <Button
-              type="submit"
-              size="icon"
-              className="size-9 shrink-0"
-              disabled={!draft.trim() || streaming}
-              aria-label="Send message"
-            >
-              <SendHorizontal className="size-4" />
-            </Button>
+            {streaming ? (
+              <Button
+                type="button"
+                size="icon"
+                className="size-9 shrink-0"
+                onClick={stopTurn}
+                aria-label="Stop generating"
+                title="Stop"
+              >
+                <Square className="size-3.5 fill-current" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                className="size-9 shrink-0"
+                disabled={!draft.trim()}
+                aria-label="Send message"
+              >
+                <SendHorizontal className="size-4" />
+              </Button>
+            )}
           </form>
         </div>
       </section>
