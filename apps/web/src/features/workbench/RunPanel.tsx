@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { aoiFromShapefile } from "@/lib/surveys/shapefile";
 import { useWorkbenchStore } from "./workbench-store";
 import { aoiFromGeoJson, aoiGeoJson } from "./aoiGeoJson";
+import GeodeticPanel from "./GeodeticPanel";
 import { clampHalfDeg, polygonRingFromGeoJson, ringAoi } from "./vectors";
 
 /** An emptied number input is missing, not zero. */
@@ -412,6 +413,10 @@ export default function RunPanel() {
               <Download className="h-3 w-3" /> Fetch missing
             </button>
           </div>
+        </PanelSection>
+
+        <PanelSection title="Geodetic data" summary="satellite-measured">
+          <GeodeticPanel />
         </PanelSection>
       </div>
 

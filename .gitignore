@@ -121,6 +121,8 @@ apps/engine/reports/
 
 # Engine local run artifacts (maps, tables, dossiers the engines write)
 apps/engine/outputs/
+# Geodetic work caches: downloaded COG tiles and geoid grids live here.
+apps/engine/geodetic/
 
 # Engine satellite layer cache (fetched DE Africa rasters, per AOI)
 apps/engine/data/raw/

@@ -153,6 +153,26 @@ export interface ScriptFile {
   mtime: number;
 }
 
+/** A geodetic source the engine implements (satellite measurement, not imagery). */
+export interface GeodeticSource {
+  id: string;
+  label: string;
+  provider: string;
+  resolution: string;
+  revisit: string;
+  cross_checks: string;
+}
+
+/** `/geodetic` — satellite readings for the engine's current AOI. */
+export interface GeodeticResponse {
+  aoi: { lat: number; lon: number; half_deg: number };
+  /** The overlays the engine recognised in the request. */
+  overlays: GeodeticSource[];
+  /** Requested ids the engine does not implement. */
+  unknown: string[];
+  readings: Record<string, unknown>[];
+}
+
 export class EngineApi {
   private readonly baseUrl: string;
   private readonly token?: string;
@@ -281,6 +301,17 @@ export class EngineApi {
   /** Saved console snippets: real .py files in the workspace, not in outputs/. */
   scripts(): Promise<ScriptFile[]> {
     return this.get<ScriptFile[]>("/scripts");
+  }
+
+  /**
+   * Satellite geodetic readings for the current AOI.
+   *
+   * Same engine code path as a survey run's overlays, so the sandbox sidebar and the
+   * report cannot show different numbers for one AOI.
+   */
+  geodetic(overlays: readonly string[]): Promise<GeodeticResponse> {
+    const query = overlays.length ? `?overlays=${encodeURIComponent(overlays.join(","))}` : "";
+    return this.get<GeodeticResponse>(`/geodetic${query}`);
   }
 
   async readScript(name: string): Promise<string> {

@@ -32,6 +32,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 import src.config as cfg
+import src.geodetic as geodetic
 from main import CATEGORY_REQUIRED_FILES, check_data_present
 from src.api import inventory, tiles
 from src.api.jobs import JobBusy, JobManager
@@ -841,6 +842,28 @@ def create_app() -> FastAPI:
         if target.resolve().parent != Path(cfg.OUT).resolve() or not target.is_file():
             raise HTTPException(status_code=404, detail="unknown file")
         return FileResponse(target, filename=name)
+
+    @app.get("/geodetic")
+    def geodetic_readings(overlays: str = "") -> dict[str, Any]:
+        """Satellite geodetic readings for the current AOI.
+
+        The sandbox sidebar asks for these directly, the same way a survey run does:
+        ``src.geodetic`` is the one implementation, so the panel and the report can
+        never show different numbers for the same AOI. Never fails the request — an
+        overlay that cannot be fetched comes back as a reading that says why.
+        """
+        _apply()
+        requested = [part.strip() for part in overlays.split(",") if part.strip()]
+        known = [name for name in requested if name in geodetic.GEODETIC_OVERLAYS]
+        unknown = [name for name in requested if name not in geodetic.GEODETIC_OVERLAYS]
+        result: dict[str, Any] = {}
+        geodetic.attach(result, {"geodetic": ",".join(known)})
+        return {
+            "aoi": {"lat": cfg.TARGET_LAT, "lon": cfg.TARGET_LON, "half_deg": cfg.HALF_DEG},
+            "overlays": [{"id": name, **geodetic.GEODETIC_OVERLAYS[name]} for name in known],
+            "unknown": unknown,
+            "readings": result.get("geodetic", []),
+        }
 
     # ---------------------------------------------------------- console scripts
 

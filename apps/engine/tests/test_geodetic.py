@@ -128,6 +128,15 @@ def test_dem_crosscheck_reading_aggregates_mean_abs_delta():
     assert big is not None and big["consistent_with_imagery"] is False
 
 
+def test_cog_mirror_url_nests_the_tile_in_its_own_folder():
+    """The public bucket is <tile>/<tile>.tif; the flat key answers 404."""
+    tile = "Copernicus_DSM_COG_10_S20_00_E029_00_DEM.tif"
+    url = geodetic.cog_mirror_url(tile)
+    stem = tile.removesuffix(".tif")
+    assert url.endswith(f"/{stem}/{tile}")
+    assert "copernicus-dem-30m" in url
+
+
 def test_cog_tile_names_and_bbox_enumeration():
     assert geodetic.cog_tile_name(-19.5, 29.8) == "Copernicus_DSM_COG_10_S20_00_E029_00_DEM.tif"
     assert geodetic.cog_tile_name(47.2, 6.7) == "Copernicus_DSM_COG_10_N47_00_E006_00_DEM.tif"
@@ -369,6 +378,20 @@ def test_free_air_trend_fits_a_plane():
     # Increasing east and south: south-east, i.e. between 90 and 180 degrees.
     assert 120 < trend["gradient_azimuth_deg"] < 180
     assert geodetic.free_air_trend(samples[:2]) is None
+
+
+def test_copdem_without_a_local_dem_says_so_instead_of_disappearing(monkeypatch):
+    _cfg_bbox(monkeypatch)
+    monkeypatch.setattr(geodetic, "cog_tiles_for_bbox", lambda bbox: ["tile.tif"])
+    monkeypatch.setattr(geodetic, "fetch_cog_tile", lambda name, cache: __import__("pathlib").Path("/dev/null"))
+    monkeypatch.setattr(geodetic, "_sample_raster", lambda path, lat, lon: 1200.0)
+    monkeypatch.setattr(geodetic, "sample_dem", lambda lat, lon: None)
+
+    result: dict = {"candidates": {}}
+    geodetic.attach(result, {"geodetic": "cop-dem-12"})
+    reading = result["geodetic"][0]
+    assert reading["metric"] == "fetch_status"
+    assert "fetch its layers first" in reading["note"]
 
 
 def test_goco06s_reading_is_geodetic_and_never_judged(monkeypatch, tmp_path):

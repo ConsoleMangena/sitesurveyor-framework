@@ -454,13 +454,23 @@ def cog_tiles_for_bbox(bbox: tuple[float, float, float, float]) -> list[str]:
     return names
 
 
+def cog_mirror_url(name: str) -> str:
+    """Where the public mirror keeps a tile: each one sits in a folder of its own.
+
+    ``<mirror>/<stem>/<tile>.tif`` — not ``<mirror>/<tile>``, which answers 404 and
+    quietly turned the DEM cross-check into a permanent "unavailable".
+    """
+    stem = name[:-4] if name.lower().endswith(".tif") else name
+    return f"{_COG_MIRROR.rstrip('/')}/{stem}/{name}"
+
+
 def fetch_cog_tile(name: str, cache_dir: Path) -> Path:
     """Download one COG tile from the public mirror into the state cache."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / name
     if target.exists():
         return target
-    url = f"{_COG_MIRROR.rstrip('/')}/{name}"
+    url = cog_mirror_url(name)
     try:
         response = requests.get(url, timeout=60)
     except requests.RequestException as exc:
@@ -584,6 +594,19 @@ def _copdem_reading(bbox: tuple[float, float, float, float]) -> dict[str, Any] |
             run_m = sample_dem(lat, lon)
             if cog_m is not None and run_m is not None:
                 deltas.append(cog_m - run_m)
+    if not deltas:
+        # A tile that arrives but finds no local DEM is not a disagreement, and not
+        # nothing either: the operator needs to know the AOI has no elevation yet.
+        return {
+            "kind": "geodetic",
+            "source": "cop-dem-12",
+            "metric": "fetch_status",
+            "value": None,
+            "unit": None,
+            "consistent_with_imagery": None,
+            "note": "no comparison yet: this AOI has no run DEM — fetch its layers first, "
+            "then check again",
+        }
     return dem_crosscheck_reading(deltas, _ELEV_TOLERANCE_M)
 
 
