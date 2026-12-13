@@ -46,6 +46,15 @@ function imageFixture(name: string): FileArtifact {
   return { name, kind: "image", size_bytes: 1024, mtime: 0 };
 }
 
+/** The editor opens empty, so a test that runs supplies its own code. */
+function typeCode(code = "print('from the test')") {
+  const editor = screen.getByRole("textbox", {
+    name: "Python code to run in the engine",
+  }) as HTMLTextAreaElement;
+  fireEvent.change(editor, { target: { value: code } });
+  return editor;
+}
+
 describe("ConsoleTab", () => {
   beforeEach(() => {
     useWorkbenchStore.setState({
@@ -58,8 +67,11 @@ describe("ConsoleTab", () => {
 
   it("renders the editor with the engine-environment hint", () => {
     render(<ConsoleTab />);
-    expect(screen.getByRole("textbox", { name: "Python code to run in the engine" })).toBeTruthy();
-    // The contract appears in the header hint and in the default snippet.
+    const editor = screen.getByRole("textbox", {
+      name: "Python code to run in the engine",
+    }) as HTMLTextAreaElement;
+    // No starter code: the editor opens empty, the contract lives in the header hint.
+    expect(editor.value).toBe("");
     expect(screen.getAllByText(/import src\.config as cfg/).length).toBeGreaterThanOrEqual(1);
   });
 
@@ -85,6 +97,7 @@ describe("ConsoleTab", () => {
     useWorkbenchStore.setState({ api: mockApi(exec), log: ["an older line"] });
 
     render(<ConsoleTab />);
+    typeCode();
     fireEvent.click(screen.getByRole("button", { name: /Run/ }));
 
     // The engine streams into the shared log after the run starts.
@@ -107,6 +120,7 @@ describe("ConsoleTab", () => {
     useWorkbenchStore.setState({ api: mockApi(exec), log: ["an older line"], job: null });
 
     render(<ConsoleTab />);
+    typeCode();
     fireEvent.click(screen.getByRole("button", { name: /Run/ }));
 
     await vi.waitFor(() => expect(exec).toHaveBeenCalled());
@@ -121,6 +135,7 @@ describe("ConsoleTab", () => {
     const exec = vi.fn().mockResolvedValue(jobFixture());
     useWorkbenchStore.setState({ api: mockApi(exec), job: null, log: [] });
     render(<ConsoleTab />);
+    typeCode();
 
     fireEvent.click(screen.getByRole("button", { name: /Run/ }));
     await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(1));
@@ -166,6 +181,7 @@ describe("ConsoleTab", () => {
     useWorkbenchStore.setState({ api: mockApi(exec, { files }), job: null, log: [] });
 
     render(<ConsoleTab />);
+    typeCode();
     fireEvent.click(screen.getByRole("button", { name: /Run/ }));
     await vi.waitFor(() => expect(exec).toHaveBeenCalled());
     useWorkbenchStore.setState({
@@ -216,6 +232,8 @@ describe("ConsoleTab", () => {
     useWorkbenchStore.setState({ api: mockApi(vi.fn(), { saveScript }), job: null, log: [] });
     render(<ConsoleTab />);
 
+    typeCode("import src.config as cfg\nprint(cfg.OUT)");
+
     fireEvent.click(screen.getByRole("button", { name: /Scripts/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Save as/ }));
     const input = screen.getByLabelText("Script name to save");
@@ -231,6 +249,8 @@ describe("ConsoleTab", () => {
     const saveScript = vi.fn().mockRejectedValue(new Error("/scripts/x.py → HTTP 404"));
     useWorkbenchStore.setState({ api: mockApi(vi.fn(), { saveScript }), job: null, log: [] });
     render(<ConsoleTab />);
+
+    typeCode("import src.config as cfg\nprint(cfg.OUT)");
 
     fireEvent.click(screen.getByRole("button", { name: /Scripts/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Save as/ }));
@@ -248,6 +268,7 @@ describe("ConsoleTab", () => {
     useWorkbenchStore.setState({ api: mockApi(exec), log: ["before"] });
 
     render(<ConsoleTab />);
+    typeCode();
     fireEvent.click(screen.getByRole("button", { name: /Run/ }));
     await vi.waitFor(() => expect(exec).toHaveBeenCalled());
     useWorkbenchStore.setState({ log: ["before", "output line"] });

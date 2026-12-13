@@ -38,112 +38,6 @@ import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import type { ScriptFile } from "./engineApi";
 import type { FileArtifact } from "./types";
 
-const DEFAULT_SNIPPET = `# The engine environment: import it exactly as the pipelines do.
-import src.config as cfg
-
-print(f"AOI {cfg.AOI_SLUG or 'default'} at ({cfg.TARGET_LAT:.5f}, {cfg.TARGET_LON:.5f})")
-print(f"Outputs dir: {cfg.OUT}")
-
-# Write rasters, maps or tables to cfg.OUT and they appear in the
-# layer tree and the artifact list when this run finishes. For example:
-# (cfg.OUT / "my_note.txt").write_text("written from the console")
-`;
-
-const SNIPPETS: { label: string; code: string }[] = [
-  {
-    label: "Inspect the AOI",
-    code: `import src.config as cfg
-
-print(f"AOI {cfg.AOI_SLUG or 'default'}")
-print(f"centre   {cfg.TARGET_LAT:.5f}, {cfg.TARGET_LON:.5f}")
-print(f"half     {cfg.HALF_DEG} deg (~{cfg.HALF_DEG * 111:.1f} km)")
-print(f"crs      EPSG:{cfg.EPSG} (UTM {cfg.UTM_ZONE}, {cfg.CELL:.0f} m cell)")
-print(f"raw       {cfg.RAW}")
-print(f"outputs   {cfg.OUT}")`,
-  },
-  {
-    label: "Raster statistics",
-    code: `import numpy as np
-import rasterio
-import src.config as cfg
-
-for path in sorted(cfg.RAW.glob("*.tif"))[:6]:
-    with rasterio.open(path) as src:
-        band = src.read(1, masked=True)
-    values = band.compressed()
-    print(
-        f"{path.name:24s} min {values.min():>10.3f}  "
-        f"max {values.max():>10.3f}  mean {values.mean():>10.3f}"
-    )`,
-  },
-  {
-    label: "Run an engine (example)",
-    code: `# The sandbox has no preset categories -- run whichever engine your
-# analysis needs, with your own weights if you set them first:
-#   import src.config as cfg
-#   cfg.set_weights({"water": {"lineament_density": 0.4}})
-from src.engines.water import run_water_survey
-
-run_water_survey()`,
-  },
-  {
-    label: "Write an artifact",
-    code: `import src.config as cfg
-
-out = cfg.OUT / "console_note.txt"
-out.write_text(f"written from the console at {cfg.TARGET_LAT}, {cfg.TARGET_LON}\\n", encoding="utf-8")
-print("wrote", out)`,
-  },
-  {
-    label: "Sensitivity of the last run",
-    code: `import json
-import src.config as cfg
-
-# weighted_overlay stashes its +/-50% perturbation report; the engines also
-# publish it in their summaries. Read the newest summary that has one.
-for name in ("summary.json", "mineral_summary.json", "soil_summary.json", "hazard_summary.json"):
-    path = cfg.OUT / name
-    if not path.exists():
-        continue
-    data = json.loads(path.read_text(encoding="utf-8"))
-    sens = data.get("sensitivity")
-    if sens:
-        print(name, "rank stability min/mean:",
-              sens.get("rank_stability_min"), sens.get("rank_stability_mean"))
-        for key, entry in sens.get("rank_stability", {}).items():
-            print(f"  {key}: up {entry.get('up')} down {entry.get('down')}")
-        break
-else:
-    print("no sensitivity recorded yet -- run a survey first")`,
-  },
-  {
-    label: "Record a field outcome",
-    code: `from src.utils.ledger import record_outcome, validation_summary
-
-# After a field visit: was the predicted feature actually there?
-record = record_outcome(
-    "water", -19.5, 29.85, True,
-    kind="borehole_yield", predicted=True, source="console",
-)
-print("recorded", record["id"])
-print(validation_summary("water"))`,
-  },
-  {
-    label: "NDVI trend",
-    code: `from src.utils.timeseries import run_ndvi_timeseries
-
-result = run_ndvi_timeseries([2019, 2021, 2023, 2025])
-print(result["target"])`,
-  },
-  {
-    label: "Coverage check (DEA vs STAC)",
-    code: `import src.config as cfg
-from src.providers.stac import check_coverage
-
-print(check_coverage(cfg.TARGET_LAT, cfg.TARGET_LON, cfg.HALF_DEG))`,
-  },
-];
-
 const SCRIPTS_KEY = "wb:console-scripts";
 const SCRIPTS_MIGRATED_KEY = "wb:console-scripts-migrated";
 const HISTORY_KEY = "wb:console-history";
@@ -322,7 +216,7 @@ export default function ConsoleTab() {
   const startJob = useWorkbenchStore((s) => s.startJob);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
 
-  const [code, setCode] = useState(DEFAULT_SNIPPET);
+  const [code, setCode] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState(300);
   const [runs, setRuns] = useState<ConsoleRun[]>([]);
   const [copied, setCopied] = useState(false);
@@ -1084,20 +978,6 @@ export default function ConsoleTab() {
                     </div>
                   ))
                 )}
-                <div className="my-1 border-t border-border" />
-                <p className="px-2 py-1 text-[10px] uppercase tracking-wider text-muted-foreground">Insert a snippet</p>
-                {SNIPPETS.map((snippet) => (
-                  <MenuItem
-                    key={snippet.label}
-                    onSelect={() => {
-                      setCode(snippet.code);
-                      close();
-                      editorRef.current?.focus();
-                    }}
-                  >
-                    {snippet.label}
-                  </MenuItem>
-                ))}
                 {history.length ? (
                   <>
                     <div className="my-1 border-t border-border" />
