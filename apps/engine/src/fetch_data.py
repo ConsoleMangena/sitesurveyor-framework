@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 # Import config FIRST to ensure PROJ_LIB and PROJ_DATA are configured before rasterio
 import src.config as cfg
+from src import artifacts
 
 import numpy as np
 import rasterio
@@ -200,6 +201,18 @@ def fetch(name: str, coverage: str, stamp: str | None = None, projected: bool = 
                         return out
             except Exception as exc:
                 print(f"[cache] {name:12s} cached file unreadable, re-fetching: {type(exc).__name__}: {exc}")
+
+    # Nothing cached, but the archive may already hold this exact box from an
+    # earlier container or an earlier session: restore beats re-downloading.
+    if cache and artifacts.restore(cfg.RAW, "raw", names=[out.name]):
+        if out.exists() and out.stat().st_size > 0:
+            try:
+                with rasterio.open(out) as ds:
+                    if ds.width > 0 and ds.height > 0:
+                        print(f"[cache] {name:12s} restored from the archive")
+                        return out
+            except Exception as exc:  # noqa: BLE001 - a bad copy is simply re-fetched
+                print(f"[cache] {name:12s} restored copy unreadable, fetching: {type(exc).__name__}: {exc}")
 
     url = _url(coverage, cfg.BBOX_WGS84, stamp, projected, target_crs, bands=bands)
     success = _download(url, out, retries, optional)
@@ -697,6 +710,12 @@ def fetch_all(
     # uses clay/SOC for erodibility and reports pH/clay/SOC per candidate).
     if want is None or "soilgrids" in want:
         results["soilgrids"] = fetch_soilgrids(cache=use_cache)
+
+    # The disk is a cache: keep what we just fetched where it outlives this
+    # container, so the next run of this box starts warm.
+    archived = [path.name for path in results.values() if path is not None]
+    if archived:
+        artifacts.mirror(cfg.RAW, "raw", names=archived)
 
     return results
 

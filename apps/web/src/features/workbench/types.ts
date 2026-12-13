@@ -10,6 +10,8 @@ export interface EngineAoi {
   half_deg: number;
   bbox_wgs84: [number, number, number, number];
   slug: string;
+  /** Names this AOI's folder and its archive path; the engine's own hash. */
+  cache_key?: string;
   utm_zone: number;
   epsg: number;
   cell_m: number;
@@ -161,6 +163,32 @@ export interface FileArtifact {
   kind: "document" | "image" | "table" | "gis" | "raster" | "other";
   size_bytes: number;
   mtime: number;
+}
+
+/**
+ * A file that lives in the workspace's Storage archive.
+ *
+ * The disk is a cache in front of it: these are the files that survive a
+ * redeploy, and the ones the panel can pull back into a folder on demand.
+ */
+export interface ArchivedFile {
+  /** Bucket-relative key: `<workspace>/<kind>/<site>/<key>/<name>`. */
+  path: string;
+  name: string;
+  kind: "raw" | "output" | "deliverable";
+  site_slug: string | null;
+  cache_key: string | null;
+  bytes: number;
+  content_type: string | null;
+  /** The DE Africa coverage that produced it, when it came from one. */
+  coverage: string | null;
+  created_at: string | null;
+}
+
+export interface ArchiveListing {
+  /** False on a desktop sidecar: its disk *is* the archive. */
+  enabled: boolean;
+  items: ArchivedFile[];
 }
 
 /** One row of the workspace file manager: a folder or a file the engine holds. */

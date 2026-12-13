@@ -74,6 +74,48 @@ railway up "$STAGE" --path-as-root -s engine-api --ci
 railway up "$STAGE" --path-as-root -s engine-worker --ci
 ```
 
+## Where fetched data lives — Supabase Storage
+
+The engine's disk is a cache. Its archive is the `workspace-artifacts` bucket,
+one path per workspace:
+
+```text
+workspace-artifacts/<workspace_id>/<kind>/<site_slug>/<cache_key>/<file>
+```
+
+`kind` is `raw` (a fetched DE Africa coverage), `output` (a dossier, a stats
+table, a report) or `deliverable`. `public.workspace_artifacts` is the index:
+path, size, provenance — the `.src` sidecar's coverage id — and which workspace
+owns it.
+
+- A fetch asks the archive before it calls DE Africa, so a container that was
+  just redeployed starts warm instead of paying for the same box again.
+- After a fetch or a survey run, what was produced is uploaded with its
+  provenance.
+- Raw coverages expire after 30 days (`artifacts.RAW_TTL_DAYS`, pruned once as
+  the API starts up). Outputs and deliverables never expire: a raster can be
+  fetched again, a signed dossier cannot be reproduced from nothing.
+- The Sandbox's Files panel has a **Storage archive** group that lists what the
+  workspace holds in Storage and can put a file back where `cfg.RAW` or
+  `cfg.OUT` points.
+- A file that exists only on a desktop can be pushed up with the same panel's
+  upload icon. That needs write policies a signed-in member may use, which
+  `20270107000000_artifact_member_push.sql` grants — scoped to their own
+  workspace prefix and nothing else. A desktop sidecar has no service role, so
+  without that grant the files that make a laptop worth using would never leave
+  it.
+
+This needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on the engine; both are
+already set on `engine-api`. A desktop sidecar has neither, so its workspace is
+`local` and its disk is the archive — nothing is uploaded, and nothing changes
+under an existing install.
+
+Every request names the workspace it is about. The web app sends
+`X-Workspace-Id` (from the signed-in user), and the engine confirms the
+membership in `workspace_members` before believing it. Folders, `/ws`, jobs and
+the archive all follow that answer: one account cannot list another's rasters,
+and a fetch writes into the workspace the browser was showing.
+
 ## Hostnames and DNS
 
 [`DNS.md`](DNS.md) records the records that matter and why the apex was not moved

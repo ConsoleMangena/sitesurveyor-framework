@@ -8,6 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setEngineWorkspace } from "@/lib/activeWorkspace";
 import { EngineApi, connectEngine, describeEngineError, isLoopbackHost } from "./engineApi";
 
 const target = { lat: -19.5, lon: 29.85, half_deg: 0, client: "", address: "" };
@@ -242,4 +243,37 @@ describe("the engine a web deployment points at", () => {
     expect(isLoopbackHost("eo-engine.example.com")).toBe(false);
   });
 
+});
+
+describe("which workspace a request is about", () => {
+  afterEach(() => {
+    setEngineWorkspace(null);
+    vi.unstubAllGlobals();
+  });
+
+  function sentHeaders(): Headers {
+    const stub = vi.mocked(fetch);
+    const [, init] = stub.mock.calls[0] as [string, RequestInit];
+    return new Headers(init.headers);
+  }
+
+  it("names the workspace the app is showing", async () => {
+    setEngineWorkspace("11111111-1111-4111-8111-111111111111");
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(200, { ok: true })));
+    const api = new EngineApi(undefined, { baseUrl: "http://engine.test", token: "t" });
+
+    await api.status();
+
+    expect(sentHeaders().get("X-Workspace-Id")).toBe("11111111-1111-4111-8111-111111111111");
+  });
+
+  it("stays quiet when no workspace is known", async () => {
+    setEngineWorkspace(null);
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(200, { ok: true })));
+    const api = new EngineApi(undefined, { baseUrl: "http://engine.test", token: "t" });
+
+    await api.status();
+
+    expect(sentHeaders().get("X-Workspace-Id")).toBeNull();
+  });
 });

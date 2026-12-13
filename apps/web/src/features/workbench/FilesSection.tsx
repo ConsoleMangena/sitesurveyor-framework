@@ -24,6 +24,7 @@ import {
   Map,
   Mountain,
   RotateCw,
+  UploadCloud,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,9 @@ import {
 } from "./fileList";
 import type { FileArtifact } from "./types";
 import { isVectorFileName, parseVectorText } from "./vectors";
+import ArchiveSection from "./ArchiveSection";
+import { engineWorkspaceId } from "@/lib/activeWorkspace";
+import { pushArtifact } from "@/lib/repositories/artifacts";
 import { useWorkbenchStore } from "./workbench-store";
 
 function KindIcon({ kind }: { kind: FileArtifact["kind"] }) {
@@ -53,6 +57,8 @@ export default function FilesSection() {
   const api = useWorkbenchStore((s) => s.api);
   const job = useWorkbenchStore((s) => s.job);
   const dirs = useWorkbenchStore((s) => s.health?.dirs);
+  const aoi = useWorkbenchStore((s) => s.health?.aoi);
+  const workspaceId = engineWorkspaceId();
   const appendLog = useWorkbenchStore((s) => s.appendLog);
   const addVector = useWorkbenchStore((s) => s.addVector);
   const reloadLayers = useWorkbenchStore((s) => s.reloadLayers);
@@ -69,6 +75,9 @@ export default function FilesSection() {
   const [saving, setSaving] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [revealing, setRevealing] = useState<string | null>(null);
+  const [keeping, setKeeping] = useState<string | null>(null);
+  // Bumped after a push so the archive list below re-reads the index.
+  const [archiveKey, setArchiveKey] = useState(0);
   const previousJob = useRef<string | null>(null);
 
   const load = useCallback(async () => {
@@ -190,6 +199,44 @@ export default function FilesSection() {
     }
   };
 
+  /**
+   * Keep a file that is only on this disk in the workspace's archive.
+   *
+   * A hosted engine archives its own fetches and runs. A desktop sidecar cannot
+   * — it has no service role and no platform — so this is the one way a file
+   * made on a laptop survives that laptop. The bytes go up with the user's own
+   * token, under a path the bucket policy ties to their workspace.
+   */
+  const keepInStorage = async (name: string) => {
+    if (!api || !workspaceId) return;
+    if (!aoi?.slug || !aoi.cache_key) {
+      appendLog("!! set an AOI before keeping a file — the archive path is per site");
+      return;
+    }
+    setKeeping(name);
+    try {
+      const response = await fetch(api.fileUrl(name));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      const stored = await pushArtifact({
+        workspaceId,
+        blob,
+        name,
+        kind: "output",
+        siteSlug: aoi.slug,
+        cacheKey: aoi.cache_key,
+      });
+      appendLog(`kept ${stored.name} in Storage (${formatBytes(stored.bytes)})`);
+      setArchiveKey((current) => current + 1);
+    } catch (failure) {
+      appendLog(
+        `!! could not keep ${name} in Storage: ${failure instanceof Error ? failure.message : String(failure)}`,
+      );
+    } finally {
+      setKeeping(null);
+    }
+  };
+
   const folders: { label: string; expression: string; path: string | undefined }[] = [
     { label: "outputs", expression: "cfg.OUT", path: dirs?.out },
     { label: "raw", expression: "cfg.RAW", path: dirs?.raw },
@@ -307,6 +354,22 @@ export default function FilesSection() {
                           <Copy className="h-3 w-3" />
                         )}
                       </button>
+                      {workspaceId && aoi?.cache_key ? (
+                        <button
+                          type="button"
+                          aria-label={`Keep ${file.name} in Storage`}
+                          title="Upload this file to the workspace's archive — it outlives this machine"
+                          disabled={keeping === file.name}
+                          onClick={() => void keepInStorage(file.name)}
+                          className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                        >
+                          {keeping === file.name ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <UploadCloud className="h-3 w-3" />
+                          )}
+                        </button>
+                      ) : null}
                       {isRasterFileName(file.name) ? (
                         <button
                           type="button"
@@ -356,6 +419,16 @@ export default function FilesSection() {
               ))
             )}
           </div>
+
+          {/* What survives the container: the same panel, the other half of
+              the story — files that live in Storage rather than on this disk. */}
+          <ArchiveSection
+            api={api}
+            workspaceId={workspaceId}
+            reloadKey={archiveKey}
+            onRestored={() => void load()}
+            onNote={appendLog}
+          />
         </>
       ) : null}
     </section>

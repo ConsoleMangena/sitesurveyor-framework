@@ -17,6 +17,7 @@
  * says the engine is unavailable instead of pretending.
  */
 
+import { engineWorkspaceId } from "@/lib/activeWorkspace";
 import { invokeShell, isTauri, loadEvent } from "@/lib/desktop/tauri";
 import type {
   CoverageInfo,
@@ -341,6 +342,13 @@ export class EngineApi {
     const headers = new Headers(init?.headers);
     const token = await this.credential();
     if (token) headers.set("Authorization", `Bearer ${token}`);
+    // Which workspace's folders this request is about. The engine checks the
+    // membership itself; sending it keeps a multi-workspace account from
+    // fetching into one workspace and reading from another.
+    const workspaceId = engineWorkspaceId();
+    if (workspaceId && !headers.has("X-Workspace-Id")) {
+      headers.set("X-Workspace-Id", workspaceId);
+    }
     return fetch(url, { ...init, headers });
   }
 
@@ -421,6 +429,12 @@ export class EngineApi {
   files(): Promise<FileArtifact[]> {
     return this.get<FileArtifact[]>("/files");
   }
+
+  /** Bring one archived file back into the folder the engine reads. */
+  restoreArtifact(path: string): Promise<{ name: string; path: string; bytes: number }> {
+    return this.post<{ name: string; path: string; bytes: number }>("/artifacts/restore", { path });
+  }
+
 
   async identify(layerIds: string[], lat: number, lon: number): Promise<import("./types").IdentifyResult[]> {
     const query = `layers=${encodeURIComponent(layerIds.join(","))}&lat=${lat}&lon=${lon}`;

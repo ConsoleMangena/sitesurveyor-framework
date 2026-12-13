@@ -16,6 +16,8 @@ import uuid
 from collections.abc import Callable, Generator
 from typing import Any
 
+from src.api import tenancy
+
 MAX_EVENTS = 5000
 
 
@@ -31,6 +33,11 @@ class Job:
         self.events: list[dict[str, Any]] = []
         self.dropped: int = 0
         self.cond = threading.Condition()
+        # Jobs outlive the request that submitted them, and the worker thread
+        # has no request context -- so the workspace travels with the job. A
+        # fetch submitted for one workspace must write into that workspace's
+        # folders even while another tenant's request is being served.
+        self.workspace: str = tenancy.current()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -102,6 +109,7 @@ class JobManager:
         job.status = "running"
         job.started = time.time()
         job.emit({"type": "status", "status": "running"})
+        workspace_token = tenancy.bind(job.workspace)
 
         # stdout AND stderr: engines print to both, and a stack trace is the
         # most valuable line in the log when a run fails.
@@ -119,6 +127,7 @@ class JobManager:
             job.emit({"type": "status", "status": "error", "error": str(exc)})
         finally:
             job.finished = time.time()
+            tenancy.restore(workspace_token)
 
     # -- public API ----------------------------------------------------
 
@@ -143,8 +152,13 @@ class JobManager:
             return self._jobs.get(job_id)
 
     def list(self) -> list[dict[str, Any]]:
+        """This workspace's jobs: another tenant's titles are not ours to list."""
+        workspace = tenancy.current()
         with self._lock:
-            return [j.to_dict() for j in self._jobs.values()]
+            return [j.to_dict() for j in self._jobs.values() if j.workspace == workspace]
+
+    def owns(self, job: Job) -> bool:
+        return job.workspace == tenancy.current()
 
     def sse(self, job: Job, start_at: int = 0) -> Generator[str, None, None]:
         """Yield `data: {...}\n\n` frames for the job's events until it ends."""

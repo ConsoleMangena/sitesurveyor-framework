@@ -28,16 +28,17 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+import src.artifacts as artifacts
 import src.config as cfg
 import src.console_env as console_env
 import src.geodetic as geodetic
 import src.secrets_store as secrets_store
 from main import CATEGORY_REQUIRED_FILES, check_data_present
 from src.api import auth as engine_auth
-from src.api import inventory, tiles, workspace
+from src.api import inventory, tenancy, tiles, workspace
 from src.api.jobs import JobBusy, JobManager
 from src.api.kernel import ConsoleKernel
 from src.fetch_data import ensure_raw, fetch_all
@@ -83,38 +84,119 @@ def _credential(request: Request) -> str:
     return provided or request.headers.get("x-engine-token", "")
 
 
-def _require_engine_token(request: Request) -> None:
-    """Optional bearer auth for hosted deployments.
+_NO_CLAIMS = object()
 
-    Unset (the desktop default) the sidecar is loopback-only and open, as
-    before. Hosted, two credentials open it: the operator's shared token, or a
-    signed-in user's Supabase access token -- the web app sends the second, so
-    no visitor is ever asked to paste the first. Every route but /health needs
-    one of them; `/health` stays open so a load balancer and the workbench can
-    tell liveness from permission. Localhost binding is still the deployment's
-    job -- a token is not a network perimeter.
+
+def _authenticate(request: Request) -> dict[str, Any] | None:
+    """Verified claims for this request, or None for the operator / a sidecar.
+
+    Unset credential (the desktop default) means the sidecar is loopback-only
+    and open, as before. Hosted, two credentials open it: the operator's shared
+    token, or a signed-in user's Supabase access token -- the web app sends the
+    second, so no visitor is ever asked to paste the first. Every route but
+    /health needs one of them; `/health` stays open so a load balancer and the
+    workbench can tell liveness from permission. Localhost binding is still the
+    deployment's job -- a token is not a network perimeter.
+
+    Returns None for the two credential-less cases (sidecar, operator token):
+    neither names a user, so neither scopes to a workspace.
     """
-    if request.url.path.rstrip("/") in ("/health", ""):
-        return
     operator = os.getenv("ENGINE_API_TOKEN", "").strip()
     # Whether a credential is *required* is deliberately independent of whether
     # one could be checked: a local sidecar that happens to know SUPABASE_URL
     # must not start demanding tokens.
     if not operator and not engine_auth.secret_configured():
-        return
+        return None
 
     provided = _credential(request)
     if provided and operator and secrets.compare_digest(provided, operator):
-        return
+        return None
     claims = engine_auth.verify(provided) if provided else None
     if claims:
         # Recorded so a future audit log has somebody to name.
         request.state.user_id = claims.get("sub")
         request.state.user_email = claims.get("email")
-        return
+        return claims
     raise HTTPException(
         status_code=401, detail="engine token or signed-in user required"
     )
+
+
+def _claims(request: Request) -> dict[str, Any] | None:
+    """This request's claims, verified once.
+
+    The workspace middleware needs them before routing and the handler
+    dependency needs them again; verifying a Supabase token twice per request
+    would be two JWKS round trips on a cold cache.
+    """
+    cached = getattr(request.state, "engine_claims", _NO_CLAIMS)
+    if cached is not _NO_CLAIMS:
+        return cached
+    claims = _authenticate(request)
+    request.state.engine_claims = claims
+    return claims
+
+
+def _require_engine_token(request: Request) -> None:
+    """Optional bearer auth for hosted deployments.
+
+    `/health` stays open so a load balancer and the workbench can tell liveness
+    from permission. Everything else is checked once, by the workspace
+    middleware, and this dependency only refuses when nothing opened the door.
+    """
+    if request.url.path.rstrip("/") in ("/health", ""):
+        return
+    _claims(request)
+
+
+class WorkspaceMiddleware:
+    """Give every request the working directories of its own workspace.
+
+    A hosted engine serves many tenants from one container, so "the disk" is
+    not an answer: each request resolves its workspace -- from the membership
+    rows, never from the header alone -- and `src.config` reads that answer
+    through `state_dirs()`. A desktop sidecar resolves to `local` and keeps its
+    historical directories, so nothing moves under an existing install.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        request = Request(scope, receive)
+        if scope["type"] == "http" and request.url.path.rstrip("/") in ("/health", ""):
+            await self.app(scope, receive, send)
+            return
+
+        try:
+            claims = _claims(request)
+        except HTTPException as refused:
+            await JSONResponse(
+                {"detail": refused.detail}, status_code=refused.status_code
+            )(scope, receive, send)
+            return
+
+        token = None
+        if claims is not None:
+            try:
+                workspace_id = tenancy.choose(claims, tenancy.requested(request))
+            except tenancy.WorkspaceRefused as refused:
+                await JSONResponse(
+                    {"detail": refused.detail}, status_code=refused.status
+                )(scope, receive, send)
+                return
+            token = tenancy.bind(workspace_id)
+            # Handlers and /ws report it, and the files they touch follow it.
+            scope.setdefault("state", {})["workspace_id"] = workspace_id
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            if token is not None:
+                tenancy.restore(token)
 
 
 # ---------------------------------------------------------------- models
@@ -221,6 +303,12 @@ class ScriptPayload(BaseModel):
     """
 
     code: str = Field(max_length=2_000_000)
+
+
+class ArtifactPayload(BaseModel):
+    """One row of the archive index, as the panel sends it back."""
+
+    path: str = Field(min_length=1, max_length=1024)
 
 
 class ExecPayload(BaseModel):
@@ -358,6 +446,17 @@ def create_app() -> FastAPI:
     secrets_store.load()
     manager = JobManager()
     kernel = ConsoleKernel()
+
+    def _own_job(job_id: str) -> Any:
+        """A job, if it is this workspace's. Unknown and foreign look alike.
+
+        Answering 403 for somebody else's id would confirm that it exists; the
+        log of another tenant's survey is not a thing to acknowledge.
+        """
+        job = manager.get(job_id)
+        if job is None or not manager.owns(job):
+            raise HTTPException(status_code=404, detail="unknown job")
+        return job
     # The app's stored context: captured at creation (so fixture/test patched
     # dirs are honoured), replaced wholesale by /target and by option-bearing
     # /fetch and /run calls, and applied per-thread by every handler.
@@ -399,6 +498,9 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         manager.start()
+        # Housekeeping belongs at startup: the container is awake, no survey is
+        # waiting on it, and a running one is the wrong time to delete rasters.
+        artifacts.prune_in_background()
         faulthandler.cancel_dump_traceback_later()
         print(f"ENGINE_API_READY port={os.environ.get('ENGINE_API_PORT', '')}", flush=True)
         yield
@@ -413,6 +515,9 @@ def create_app() -> FastAPI:
         for origin in os.getenv("ENGINE_CORS_ORIGINS", "*").split(",")
         if origin.strip()
     ] or ["*"]
+    # Added first, so CORS ends up outermost and a refusal from the workspace
+    # middleware still carries the headers the browser needs to read it.
+    app.add_middleware(WorkspaceMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
@@ -433,6 +538,9 @@ def create_app() -> FastAPI:
             "half_deg": cfg.HALF_DEG,
             "bbox_wgs84": list(cfg.BBOX_WGS84),
             "slug": cfg.AOI_SLUG,
+            # Written here so a client can name an archive object the same way
+            # the engine does: <workspace>/<kind>/<slug>/<cache_key>/<file>.
+            "cache_key": cfg.SiteContext.current().cache_key,
             "utm_zone": cfg.UTM_ZONE,
             "epsg": cfg.EPSG,
             "cell_m": cfg.CELL,
@@ -682,6 +790,9 @@ def create_app() -> FastAPI:
             "categories": categories,
             "has_api_key": bool(cfg.API_KEY),
             "outputs": sorted(p.name for p in Path(cfg.OUT).glob("*")) if Path(cfg.OUT).exists() else [],
+            # Which working directory answered, so a hosted deployment can be
+            # audited from outside: two accounts must never show the same one.
+            "workspace": tenancy.current(),
         }
 
     @app.get("/weights")
@@ -762,6 +873,10 @@ def create_app() -> FastAPI:
         def _run_with_context() -> None:
             with ctx.activate():
                 fn()
+                # The outputs of a run are the thing worth keeping; the raw
+                # archive already happened at fetch time. A failed run archives
+                # nothing -- half a dossier is worse than none.
+                artifacts.mirror(cfg.OUT, "output")
 
         try:
             job = manager.submit(kind, title, _run_with_context)
@@ -943,16 +1058,12 @@ def create_app() -> FastAPI:
 
     @app.get("/jobs/{job_id}")
     def job_detail(job_id: str) -> dict[str, Any]:
-        job = manager.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="unknown job")
+        job = _own_job(job_id)
         return job.to_dict()
 
     @app.get("/jobs/{job_id}/events")
     def job_events(job_id: str, frm: int = Query(default=0, alias="from")) -> StreamingResponse:
-        job = manager.get(job_id)
-        if job is None:
-            raise HTTPException(status_code=404, detail="unknown job")
+        job = _own_job(job_id)
         return StreamingResponse(
             manager.sse(job, start_at=max(0, frm)),
             media_type="text/event-stream",
@@ -1107,6 +1218,40 @@ def create_app() -> FastAPI:
             "unknown": unknown,
             "readings": result.get("geodetic", []),
         }
+
+    # ------------------------------------------------------------- the archive
+
+    @app.get("/artifacts")
+    def artifact_list(kind: str = "", site: str = "", limit: int = 200) -> dict[str, Any]:
+        """What this workspace holds in Storage, not only on this disk."""
+        return {
+            "enabled": artifacts.enabled(),
+            "items": artifacts.listing(
+                kind=kind.strip() or None,
+                site_slug=site.strip() or None,
+                limit=limit,
+            ),
+        }
+
+    @app.post("/artifacts/restore")
+    def artifact_restore(payload: ArtifactPayload) -> dict[str, Any]:
+        """Bring one archived file back into the workspace's folders."""
+        path = artifacts.restore_object(payload.path)
+        if path is None:
+            raise HTTPException(status_code=404, detail="not in this workspace's archive")
+        return {"name": path.name, "path": str(path), "bytes": Path(path).stat().st_size}
+
+    @app.get("/artifacts/download")
+    def artifact_download(path: str = Query(min_length=1)) -> Response:
+        body = artifacts.object_bytes(path)
+        if body is None:
+            raise HTTPException(status_code=404, detail="not in this workspace's archive")
+        name = path.rsplit("/", 1)[-1] or "artifact"
+        return Response(
+            content=body,
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
 
     # ---------------------------------------------------------- console scripts
 

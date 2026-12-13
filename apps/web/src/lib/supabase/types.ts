@@ -3827,6 +3827,69 @@ export type Database = {
           },
         ]
       }
+      workspace_artifacts: {
+        Row: {
+          bucket: string
+          bytes: number
+          cache_key: string | null
+          checksum: string | null
+          content_type: string | null
+          coverage: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          path: string
+          site_slug: string | null
+          stamp: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucket?: string
+          bytes?: number
+          cache_key?: string | null
+          checksum?: string | null
+          content_type?: string | null
+          coverage?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          path: string
+          site_slug?: string | null
+          stamp?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          bucket?: string
+          bytes?: number
+          cache_key?: string | null
+          checksum?: string | null
+          content_type?: string | null
+          coverage?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          path?: string
+          site_slug?: string | null
+          stamp?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_artifacts_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       workspace_eo_tokens: {
         Row: {
           deafrica_token: string | null

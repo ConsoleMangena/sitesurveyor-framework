@@ -433,8 +433,47 @@ _DEFAULT_WEIGHTS: dict[str, dict[str, float]] = {}
 
 
 def _state_dict() -> dict:
-    state = _STATE_VAR.get()
-    return state if state else _DEFAULT_STATE
+    state = _STATE_VAR.get() or _DEFAULT_STATE
+    followed = _follow_workspace(state)
+    if followed is not state:
+        # Kept, not recomputed per attribute read: this context is now working
+        # in that workspace until something binds another.
+        _STATE_VAR.set(followed)
+    return followed
+
+
+def _follow_workspace(state: dict) -> dict:
+    """Re-point a state's folders at the workspace this context is bound to.
+
+    A hosted engine serves several workspaces from one process, and the live
+    state was derived for whichever one loaded it last. Directories are the only
+    part that must move: the AOI, the weights and the client identity are the
+    analyst's, not the tenant's. Returns `state` itself when nothing changes, so
+    the common case stays a plain lookup.
+    """
+    from src.api import tenancy
+
+    workspace = tenancy.current()
+    if state.get("WORKSPACE") == workspace:
+        return state
+
+    directories = state_dirs()
+    moved = dict(state)
+    moved.update(directories)
+    moved["WORKSPACE"] = workspace
+    # The site's own folders sit inside the base, so they move with it --
+    # otherwise this workspace's survey would write into the last one's box.
+    previous_state_dir = state.get("STATE_DIR")
+    raw = state.get("RAW")
+    if isinstance(raw, Path):
+        moved["RAW"] = directories["RAW_BASE"] / raw.name
+    out = state.get("OUT")
+    if isinstance(out, Path):
+        try:
+            moved["OUT"] = directories["STATE_DIR"] / out.relative_to(previous_state_dir)
+        except (ValueError, TypeError):
+            moved["OUT"] = out  # a caller-chosen directory stays where it was put
+    return moved
 
 
 def _mutable_state() -> dict:
@@ -509,10 +548,36 @@ for _state_name in _STATE_NAMES:
 del _state_name
 
 
-def _fallback_previous() -> dict:
+#: Where the engine keeps per-workspace working directories. A hosted engine
+#: serves several tenants from one container, and they must not read each
+#: other's rasters; a desktop sidecar keeps `local` at the historical roots so
+#: existing data and the Files panel do not move under it.
+WORKSPACES_ROOT = STATE_DIR / "workspaces"
+
+
+def state_dirs() -> dict:
+    """This workspace's data, raw, external and output directories."""
+    from src.api import tenancy
+
+    workspace = tenancy.current()
+    if not workspace or workspace == tenancy.LOCAL_WORKSPACE:
+        return {
+            "STATE_DIR": STATE_DIR, "DATA_DIR": DATA_DIR,
+            "RAW_BASE": RAW_BASE, "EXTERNAL": EXTERNAL, "OUT": STATE_DIR / "outputs",
+        }
+    root = WORKSPACES_ROOT / workspace
     return {
-        "ROOT": ROOT, "STATE_DIR": STATE_DIR, "DATA_DIR": DATA_DIR,
-        "RAW_BASE": RAW_BASE, "EXTERNAL": EXTERNAL, "OUT": STATE_DIR / "outputs",
+        "STATE_DIR": root, "DATA_DIR": root / "data",
+        "RAW_BASE": root / "data" / "raw", "EXTERNAL": root / "data" / "external",
+        "OUT": root / "outputs",
+    }
+
+
+def _fallback_previous() -> dict:
+    from src.api import tenancy
+
+    return {
+        "ROOT": ROOT, **state_dirs(), "WORKSPACE": tenancy.current(),
         "CELL": 30.0, "MAP_DPI": MAP_DPI,
         "ACTIVE_SOURCES": {k: v["default"] for k, v in DATA_SOURCES.items()},
         "ACTIVE_COMPOSITE": dict(DEFAULT_COMPOSITE),
@@ -596,11 +661,11 @@ def _derive_state(
     geometry = repr((bbox, cell, epsg_code, ring)).encode("ascii")
     cache_key = hashlib.sha256(geometry).hexdigest()[:20]
 
-    raw_base = Path(prev.get("RAW_BASE") or RAW_BASE)
+    raw_base = Path(prev.get("RAW_BASE") or state_dirs()["RAW_BASE"])
     raw = Path(raw_dir) if raw_dir is not None else raw_base / f"{slug}_{cache_key}"
     raw.mkdir(parents=True, exist_ok=True)
 
-    state_dir = Path(prev.get("STATE_DIR") or STATE_DIR)
+    state_dir = Path(prev.get("STATE_DIR") or state_dirs()["STATE_DIR"])
     if out_dir is not None:
         out = Path(out_dir)
     elif job_id or isolate_outputs:

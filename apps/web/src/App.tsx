@@ -8,6 +8,7 @@ import RecoveryRedirect from "./components/auth/RecoveryRedirect";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { PublicWebOnly } from "./components/shared/PublicWebOnly";
 import WorkspaceRouter from "./components/WorkspaceRouter";
+import { setEngineWorkspace } from "./lib/activeWorkspace";
 import PageLoader from "./components/PageLoader";
 import GlobalLoader from "./components/GlobalLoader";
 import OfflineStatusBanner from "./components/OfflineStatusBanner";
@@ -189,6 +190,12 @@ export default function App() {
     useAuthStore();
   const isLoading = useAuthStore((s) => s.isLoading);
   const user = useAuthStore((s) => s.user);
+
+  // Every engine call names the workspace it is about; the engine checks the
+  // membership, so this only says where the work belongs.
+  useEffect(() => {
+    setEngineWorkspace(user?.workspaceId);
+  }, [user?.workspaceId]);
 
   const syncUser = useCallback(async () => {
     try {
