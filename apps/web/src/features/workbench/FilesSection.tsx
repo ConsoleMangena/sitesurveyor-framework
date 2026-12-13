@@ -1,0 +1,254 @@
+/**
+ * The sandbox's folder view: what the engine has written, under the layer tree.
+ *
+ * Layers are inputs; this is the other half of the workspace — the outputs folder
+ * the console, the survey runs and the exports write into. It exists so a file the
+ * analyst just made can be reached without leaving the sandbox: every row can copy
+ * the Python expression that refers to it (`cfg.OUT / "ndvi.png"`), which is the
+ * form the console actually takes, and the three workspace folders are one click
+ * away for the same reason.
+ */
+
+import {
+  ClipboardCheck,
+  Copy,
+  Download,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  FolderOpen,
+  Loader2,
+  Map,
+  Mountain,
+  RotateCw,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
+import { KIND_LABELS, consoleReference, formatBytes, groupFiles } from "./fileList";
+import type { FileArtifact } from "./types";
+import { useWorkbenchStore } from "./workbench-store";
+
+function KindIcon({ kind }: { kind: FileArtifact["kind"] }) {
+  const className = "h-3 w-3 shrink-0 text-muted-foreground";
+  if (kind === "image") return <FileImage className={className} />;
+  if (kind === "table") return <FileSpreadsheet className={className} />;
+  if (kind === "gis") return <Map className={className} />;
+  if (kind === "raster") return <Mountain className={className} />;
+  if (kind === "document") return <FileText className={className} />;
+  return <FolderOpen className={className} />;
+}
+
+export default function FilesSection() {
+  const api = useWorkbenchStore((s) => s.api);
+  const job = useWorkbenchStore((s) => s.job);
+  const dirs = useWorkbenchStore((s) => s.health?.dirs);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
+
+  const [files, setFiles] = useState<FileArtifact[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(true);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const previousJob = useRef<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!api) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setFiles(await api.files());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setBusy(false);
+    }
+  }, [api]);
+
+  // A run or an export just finished: the folder changed under us.
+  const jobStatus = job?.status ?? null;
+  useEffect(() => {
+    const finished = jobStatus === "done" || jobStatus === "error";
+    const wasRunning = previousJob.current === "running" || previousJob.current === "queued";
+    previousJob.current = jobStatus;
+    if (!finished || !wasRunning) return;
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [jobStatus, load]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  const groups = useMemo(() => groupFiles(files), [files]);
+  const totalBytes = files.reduce((sum, file) => sum + Math.max(0, file.size_bytes), 0);
+
+  const copy = async (text: string, marker: string, note: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(marker);
+      window.setTimeout(() => setCopied((current) => (current === marker ? null : current)), 1500);
+      appendLog(note);
+    } catch (failure) {
+      appendLog(`!! could not copy: ${failure instanceof Error ? failure.message : String(failure)}`);
+    }
+  };
+
+  const save = async (name: string) => {
+    if (!api) return;
+    setSaving(name);
+    try {
+      const response = await fetch(api.fileUrl(name));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      if (canSaveNatively()) {
+        await saveBlobNatively(blob, name);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = name;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch (failure) {
+      appendLog(`!! could not save ${name}: ${failure instanceof Error ? failure.message : String(failure)}`);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const folders: { label: string; expression: string; path: string | undefined }[] = [
+    { label: "outputs", expression: "cfg.OUT", path: dirs?.out },
+    { label: "raw", expression: "cfg.RAW", path: dirs?.raw },
+    { label: "external", expression: "cfg.EXTERNAL", path: dirs?.external },
+  ];
+
+  return (
+    <section className="shrink-0 border-t border-border">
+      <div className="flex items-baseline gap-2 px-3 pt-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+        >
+          Files
+        </button>
+        <span className="ms-auto font-mono text-[10px] tabular-nums text-muted-foreground">
+          {files.length === 0 ? "empty" : `${files.length} · ${formatBytes(totalBytes)}`}
+        </span>
+        <button
+          type="button"
+          aria-label="Refresh files"
+          title="Reload the outputs folder from the engine"
+          onClick={() => void load()}
+          className="rounded border border-border p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCw className="h-3 w-3" />}
+        </button>
+      </div>
+
+      {open ? (
+        <>
+          <div className="flex flex-wrap gap-1 px-3 py-1.5">
+            {folders.map((folder) => (
+              <button
+                key={folder.expression}
+                type="button"
+                title={folder.path ? `${folder.expression} — ${folder.path}` : folder.expression}
+                aria-label={`Copy ${folder.expression}`}
+                onClick={() => {
+                  void copy(folder.expression, folder.expression, `copied ${folder.expression} — paste it in the console`);
+                }}
+                className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                {copied === folder.expression ? (
+                  <ClipboardCheck className="h-3 w-3 text-green-600 dark:text-green-400" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                {folder.expression}
+              </button>
+            ))}
+          </div>
+
+          <div className="max-h-60 overflow-y-auto pb-2">
+            {error ? (
+              <p role="alert" className="px-3 py-1 text-[10px] text-red-600 dark:text-red-400">
+                {error}
+              </p>
+            ) : groups.length === 0 ? (
+              <p className="px-3 py-2 text-[10px] leading-snug text-muted-foreground">
+                Nothing in the outputs folder yet — a console run, a survey or an export writes
+                here. Reference a file as <code className="font-mono">cfg.OUT / &quot;name&quot;</code>.
+              </p>
+            ) : (
+              groups.map((group) => (
+                <div key={group.kind}>
+                  <p className="px-3 pb-0.5 pt-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {KIND_LABELS[group.kind]}
+                  </p>
+                  {group.files.map((file) => (
+                    <div
+                      key={file.name}
+                      className="group flex items-center gap-1 px-3 py-0.5 hover:bg-accent/40"
+                    >
+                      <KindIcon kind={file.kind} />
+                      <span
+                        className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground"
+                        title={consoleReference(file.name)}
+                      >
+                        {file.name}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                        {formatBytes(file.size_bytes)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Copy console reference for ${file.name}`}
+                        title={`Copy ${consoleReference(file.name)}`}
+                        onClick={() => {
+                          void copy(
+                            consoleReference(file.name),
+                            file.name,
+                            `copied ${consoleReference(file.name)} — paste it in the console`,
+                          );
+                        }}
+                        className={cn(
+                          "shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground",
+                          copied === file.name && "text-green-600 dark:text-green-400",
+                        )}
+                      >
+                        {copied === file.name ? (
+                          <ClipboardCheck className="h-3 w-3" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Save ${file.name}`}
+                        title={`Save ${file.name} to this machine`}
+                        onClick={() => void save(file.name)}
+                        className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        {saving === file.name ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Download className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}

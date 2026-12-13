@@ -1,0 +1,136 @@
+/**
+ * The sandbox's folder view: the outputs folder under the layer tree, with the
+ * Python expression for each file one click away, so a file made in the console
+ * can be used in the console again without hunting for its path.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import FilesSection from "./FilesSection";
+import { consoleReference, formatBytes, groupFiles } from "./fileList";
+import type { EngineApi } from "./engineApi";
+import type { FileArtifact } from "./types";
+import { useWorkbenchStore } from "./workbench-store";
+
+const FILES: FileArtifact[] = [
+  { name: "ndvi.png", kind: "image", size_bytes: 20_480, mtime: 1 },
+  { name: "aoi.geojson", kind: "gis", size_bytes: 512, mtime: 1 },
+  { name: "stats.csv", kind: "table", size_bytes: 2_048, mtime: 1 },
+  { name: "elevation.tif", kind: "raster", size_bytes: 3 * 1024 * 1024, mtime: 1 },
+];
+
+function apiWith(files: ReturnType<typeof vi.fn>): EngineApi {
+  return {
+    files,
+    fileUrl: (name: string) => `/files/${name}`,
+  } as unknown as EngineApi;
+}
+
+describe("FilesSection", () => {
+  beforeEach(() => {
+    useWorkbenchStore.setState({
+      api: null,
+      health: null,
+      job: null,
+      log: [],
+    });
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+  });
+
+  it("lists the outputs folder grouped by kind, with sizes", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    render(<FilesSection />);
+
+    await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
+    expect(files).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Images")).toBeTruthy();
+    expect(screen.getByText("GIS")).toBeTruthy();
+    expect(screen.getByText("20 KB")).toBeTruthy();
+    expect(screen.getByText("3.0 MB")).toBeTruthy();
+    // Count and total, so the folder is measured without opening anything.
+    expect(screen.getByText(/4 · 3\.0 MB/)).toBeTruthy();
+  });
+
+  it("copies the console expression for a file", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    render(<FilesSection />);
+
+    await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Copy console reference for ndvi.png" }));
+
+    await waitFor(() =>
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('cfg.OUT / "ndvi.png"'),
+    );
+    expect(useWorkbenchStore.getState().log.join("\n")).toContain('cfg.OUT / "ndvi.png"');
+  });
+
+  it("copies the folder expressions, so the workspace is reachable too", async () => {
+    const files = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({
+      api: apiWith(files),
+      health: {
+        dirs: { out: "C:/ws/outputs", raw: "C:/ws/raw", external: "C:/ws/external" },
+      } as never,
+    });
+    render(<FilesSection />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy cfg.OUT" }));
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith("cfg.OUT"));
+    // The full path stays in the tooltip: the expression is what the console takes.
+    expect(screen.getByRole("button", { name: "Copy cfg.OUT" }).getAttribute("title")).toContain(
+      "C:/ws/outputs",
+    );
+  });
+
+  it("explains the empty folder instead of showing nothing", async () => {
+    const files = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    render(<FilesSection />);
+
+    await waitFor(() => expect(screen.getByText(/Nothing in the outputs folder yet/)).toBeTruthy());
+    expect(screen.getByText(/empty/)).toBeTruthy();
+  });
+
+  it("says when the folder could not be read", async () => {
+    const files = vi.fn().mockRejectedValue(new Error("/files → HTTP 503"));
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    render(<FilesSection />);
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("HTTP 503"));
+  });
+
+  it("reloads when a run finishes", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({
+      api: apiWith(files),
+      job: { id: "j1", status: "running" } as never,
+    });
+    render(<FilesSection />);
+    await waitFor(() => expect(files).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      useWorkbenchStore.setState({ job: { id: "j1", status: "done" } as never });
+    });
+    await waitFor(() => expect(files).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("fileList", () => {
+  it("orders groups the way the panel shows them", () => {
+    expect(groupFiles(FILES).map((group) => group.kind)).toEqual(["image", "table", "gis", "raster"]);
+  });
+
+  it("writes the console expression the sandbox takes", () => {
+    expect(consoleReference("stats.csv")).toBe('cfg.OUT / "stats.csv"');
+  });
+
+  it("keeps sizes readable and never negative", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(900)).toBe("900 B");
+    expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe("5.00 GB");
+    expect(formatBytes(-1)).toBe("—");
+  });
+});

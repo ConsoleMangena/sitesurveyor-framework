@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { isTauri, loadWindow } from "@/lib/desktop/tauri";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import ConsoleTab from "./ConsoleTab";
+import FilesSection from "./FilesSection";
 import LayerTree from "./LayerTree";
 import LogConsole from "./LogConsole";
 import RunPanel from "./RunPanel";
@@ -657,9 +658,14 @@ export default function WorkbenchPage() {
             <>
               <aside
                 style={{ width: leftWidth }}
-                className="shrink-0 overflow-hidden border-e border-border bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:shadow-2xl"
+                className="flex shrink-0 flex-col overflow-hidden border-e border-border bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:shadow-2xl"
               >
-                <LayerTree />
+                <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <LayerTree />
+                  </div>
+                  <FilesSection />
+                </div>
               </aside>
               <SidebarSplitter side="left" width={leftWidth} onResize={(width) => resizeSidebar("left", width)} />
             </>
