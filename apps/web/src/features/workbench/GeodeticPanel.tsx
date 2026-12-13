@@ -94,12 +94,9 @@ export default function GeodeticPanel() {
 
   return (
     <div className="space-y-2">
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        <span className="mr-1 rounded bg-primary/10 px-1 py-px text-[9px] font-semibold uppercase tracking-wider text-primary">
-          Geodetic
-        </span>
-        Measured by satellite for this AOI — gravity, elevation and water height, not imagery.
-      </p>
+      <span className="inline-block rounded bg-primary/10 px-1 py-px text-[9px] font-semibold uppercase tracking-wider text-primary">
+        Geodetic
+      </span>
 
       <div className="flex flex-wrap gap-1">
         {GEODETIC_OVERLAYS.map((overlay) => {
@@ -132,11 +129,6 @@ export default function GeodeticPanel() {
         {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Radar className="h-3 w-3" />}
         Check the AOI
       </button>
-      <p className="text-[10px] leading-snug text-muted-foreground">
-        Cop-DEM needs no credential · ICESat-2 needs a free SlideRule API key
-        (SITESURVEYOR_SLIDERULE_API_KEY) · SWOT needs EARTHDATA_TOKEN · GOCO06s needs a
-        provisioned free-air grid.
-      </p>
 
       {error ? (
         <p className="rounded border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[10px] leading-snug text-amber-300">

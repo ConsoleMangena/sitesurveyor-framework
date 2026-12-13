@@ -58,7 +58,9 @@ describe("GeodeticPanel", () => {
   it("offers every geodetic source and says what the numbers are", () => {
     render(<GeodeticPanel />);
     expect(screen.getByText("Geodetic")).toBeTruthy();
-    expect(screen.getByText(/not imagery/)).toBeTruthy();
+    // Labels and controls only: the panel explains nothing in prose.
+    expect(screen.queryByText(/not imagery/)).toBeNull();
+    expect(screen.queryByText(/Cop-DEM needs/)).toBeNull();
     // One toggle per catalogue entry; the accessible name is the full label.
     for (const label of [
       "SWOT surface water",

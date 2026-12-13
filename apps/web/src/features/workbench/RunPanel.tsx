@@ -175,11 +175,7 @@ function AoiForm() {
           Reset to the AOI on the map
         </button>
       ) : null}
-      {aoiPolygon ? (
-        <p className="text-[10px] text-muted-foreground">
-          Ring AOI — {aoiPolygon.length} corners; the box is the ring&apos;s own extent.
-        </p>
-      ) : (
+      {aoiPolygon ? null : (
         <label className="block">
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
             Box half-size (degrees)
@@ -246,11 +242,7 @@ function SourcePicker() {
   const hasApiKey = useWorkbenchStore((s) => s.hasApiKey);
 
   if (!registry) {
-    return (
-      <p className="text-[11px] text-muted-foreground">
-        Data-source registry unavailable from this engine — defaults apply.
-      </p>
-    );
+    return <p className="text-[10px] text-amber-600 dark:text-amber-400">Registry unavailable.</p>;
   }
 
   const selectClass =
@@ -266,7 +258,7 @@ function SourcePicker() {
     <div className="space-y-1.5">
       {!hasApiKey ? (
         <p className="rounded bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-700 dark:text-amber-400">
-          No DE Africa key — set it in Workspace Settings.
+          No DE Africa key — set it in Settings.
         </p>
       ) : null}
       {(["dem", "landcover", "optical"] as const).map((key) => {
