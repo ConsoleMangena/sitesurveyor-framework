@@ -1094,14 +1094,33 @@ def create_app() -> FastAPI:
             )
         return tables
 
+    #: The three engine folders a file can live in, and what the panel calls
+    #: them. `raw` is what a fetch downloaded, which is the folder an analyst
+    #: wants next to the outputs rather than one File-manager click away.
+    FILE_DIRS = {"out": "OUT", "raw": "RAW", "external": "EXTERNAL"}
+
+    def _file_dir(directory: str) -> Path:
+        key = (directory or "out").strip().lower()
+        if key not in FILE_DIRS:
+            raise HTTPException(status_code=400, detail=f"unknown folder: {directory}")
+        # Read the attribute each time: these follow the active workspace, so a
+        # dict built once at startup would pin the wrong disk.
+        return Path(getattr(cfg, FILE_DIRS[key]))
+
     @app.get("/files")
-    def files() -> list[dict[str, Any]]:
+    def files(directory: str = Query(default="out", alias="dir")) -> list[dict[str, Any]]:
         _apply()
         out: list[dict[str, Any]] = []
-        if not Path(cfg.OUT).exists():
+        folder = _file_dir(directory)
+        if not folder.exists():
             return out
-        for path in sorted(Path(cfg.OUT).iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        for path in sorted(folder.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
             if not path.is_file():
+                continue
+            # Provenance sidecars are what the engine reads to know which
+            # coverage a raster came from; they are not files an analyst works
+            # with, and listing them buries the rasters they describe.
+            if path.suffix in (".src", ".scenes"):
                 continue
             out.append(
                 {
@@ -1114,10 +1133,11 @@ def create_app() -> FastAPI:
         return out
 
     @app.get("/files/{name}")
-    def file_download(name: str) -> FileResponse:
+    def file_download(name: str, directory: str = Query(default="out", alias="dir")) -> FileResponse:
         _apply()
-        target = Path(cfg.OUT) / name
-        if target.resolve().parent != Path(cfg.OUT).resolve() or not target.is_file():
+        folder = _file_dir(directory)
+        target = folder / name
+        if target.resolve().parent != folder.resolve() or not target.is_file():
             raise HTTPException(status_code=404, detail="unknown file")
         return FileResponse(target, filename=name)
 

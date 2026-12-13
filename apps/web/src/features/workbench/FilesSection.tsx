@@ -8,24 +8,8 @@
  * form the console actually takes.
  */
 
-import {
-  ChevronDown,
-  ClipboardCheck,
-  Copy,
-  Download,
-  Eye,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FolderOpen,
-  Layers,
-  Loader2,
-  Map,
-  Mountain,
-  RotateCw,
-  UploadCloud,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, FolderOpen, Loader2, RotateCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import {
@@ -35,22 +19,13 @@ import {
   groupFiles,
   isRasterFileName,
 } from "./fileList";
-import type { FileArtifact } from "./types";
+import type { FileArtifact, FileDirectory } from "./types";
 import { isVectorFileName, parseVectorText } from "./vectors";
 import ArchiveSection from "./ArchiveSection";
+import FileRow from "./FileRow";
 import { engineWorkspaceId } from "@/lib/activeWorkspace";
 import { pushArtifact } from "@/lib/repositories/artifacts";
 import { useWorkbenchStore } from "./workbench-store";
-
-function KindIcon({ kind }: { kind: FileArtifact["kind"] }) {
-  const className = "h-3 w-3 shrink-0 text-muted-foreground";
-  if (kind === "image") return <FileImage className={className} />;
-  if (kind === "table") return <FileSpreadsheet className={className} />;
-  if (kind === "gis") return <Map className={className} />;
-  if (kind === "raster") return <Mountain className={className} />;
-  if (kind === "document") return <FileText className={className} />;
-  return <FolderOpen className={className} />;
-}
 
 export default function FilesSection() {
   const api = useWorkbenchStore((s) => s.api);
@@ -64,7 +39,12 @@ export default function FilesSection() {
   const openFileManager = useWorkbenchStore((s) => s.openFileManager);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
 
-  const [files, setFiles] = useState<FileArtifact[]>([]);
+  const [produced, setProduced] = useState<FileArtifact[]>([]);
+  // What a fetch downloaded: the DEM, land cover, optical and rainfall the
+  // engines actually read. It lives in `cfg.RAW`, which used to be reachable
+  // only through the file manager — the analyst had to hunt for the inputs a
+  // survey just used.
+  const [fetched, setFetched] = useState<FileArtifact[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Folded like the layer groups: the sidebar opens as a table of contents.
@@ -83,7 +63,12 @@ export default function FilesSection() {
     setBusy(true);
     setError(null);
     try {
-      setFiles(await api.files());
+      const [outputs, inputs] = await Promise.all([
+        api.files("out"),
+        api.files("raw").catch(() => [] as FileArtifact[]),
+      ]);
+      setProduced(outputs);
+      setFetched(inputs);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -107,8 +92,10 @@ export default function FilesSection() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const groups = useMemo(() => groupFiles(files), [files]);
-  const totalBytes = files.reduce((sum, file) => sum + Math.max(0, file.size_bytes), 0);
+  const totalBytes = [...produced, ...fetched].reduce(
+    (sum, file) => sum + Math.max(0, file.size_bytes),
+    0,
+  );
 
   const copy = async (text: string, marker: string, note: string) => {
     try {
@@ -121,11 +108,11 @@ export default function FilesSection() {
     }
   };
 
-  const save = async (name: string) => {
+  const save = async (name: string, directory: FileDirectory, key: string) => {
     if (!api) return;
-    setSaving(name);
+    setSaving(key);
     try {
-      const response = await fetch(api.fileUrl(name));
+      const response = await fetch(api.fileUrl(name, directory));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const blob = await response.blob();
       if (canSaveNatively()) {
@@ -150,11 +137,11 @@ export default function FilesSection() {
    * layer the picker in Your vectors adds — the folder is a source of layers,
    * not only of files to copy into the console.
    */
-  const addToLayers = async (name: string) => {
+  const addToLayers = async (name: string, directory: FileDirectory, key: string) => {
     if (!api) return;
-    setAdding(name);
+    setAdding(key);
     try {
-      const response = await fetch(api.fileUrl(name));
+      const response = await fetch(api.fileUrl(name, directory));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const vector = parseVectorText(await response.text(), name);
       addVector(vector);
@@ -174,8 +161,8 @@ export default function FilesSection() {
    * again, puts the layer on the map and points the tree at its row. Nothing is
    * copied: one file, one layer.
    */
-  const showInLayers = async (name: string) => {
-    setRevealing(name);
+  const showInLayers = async (name: string, key: string) => {
+    setRevealing(key);
     try {
       await reloadLayers();
       const layer = useWorkbenchStore
@@ -205,22 +192,22 @@ export default function FilesSection() {
    * made on a laptop survives that laptop. The bytes go up with the user's own
    * token, under a path the bucket policy ties to their workspace.
    */
-  const keepInStorage = async (name: string) => {
+  const keepInStorage = async (name: string, directory: FileDirectory, key: string) => {
     if (!api || !workspaceId) return;
     if (!aoi?.slug || !aoi.cache_key) {
       appendLog("!! set an AOI before keeping a file — the archive path is per site");
       return;
     }
-    setKeeping(name);
+    setKeeping(key);
     try {
-      const response = await fetch(api.fileUrl(name));
+      const response = await fetch(api.fileUrl(name, directory));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const blob = await response.blob();
       const stored = await pushArtifact({
         workspaceId,
         blob,
         name,
-        kind: "output",
+        kind: directory === "raw" ? "raw" : "output",
         siteSlug: aoi.slug,
         cacheKey: aoi.cache_key,
       });
@@ -247,7 +234,9 @@ export default function FilesSection() {
           <ChevronDown className={cn("h-3 w-3 shrink-0 transition-transform", !open && "-rotate-90")} />
           <span className="truncate">Files</span>
           <span className="ms-1 font-mono text-[9px] tabular-nums opacity-70">
-            {files.length === 0 ? "empty" : `${files.length} · ${formatBytes(totalBytes)}`}
+            {produced.length + fetched.length === 0
+              ? "empty"
+              : `${produced.length + fetched.length} · ${formatBytes(totalBytes)}`}
           </span>
         </button>
         <button
@@ -277,112 +266,56 @@ export default function FilesSection() {
               <p role="alert" className="px-3 py-1 text-[10px] text-red-600 dark:text-red-400">
                 {error}
               </p>
-            ) : groups.length === 0 ? null : (
-              groups.map((group) => (
-                <div key={group.kind}>
-                  <p className="px-3 pb-0.5 pt-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    {KIND_LABELS[group.kind]}
-                  </p>
-                  {group.files.map((file) => (
-                    <div
-                      key={file.name}
-                      className="group flex items-center gap-1 px-3 py-0.5 hover:bg-accent/40"
-                    >
-                      <KindIcon kind={file.kind} />
-                      <span
-                        className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground"
-                        title={consoleReference(file.name)}
-                      >
-                        {file.name}
-                      </span>
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
-                        {formatBytes(file.size_bytes)}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Copy console reference for ${file.name}`}
-                        title={`Copy ${consoleReference(file.name)}`}
-                        onClick={() => {
-                          void copy(
-                            consoleReference(file.name),
-                            file.name,
-                            `copied ${consoleReference(file.name)} — paste it in the console`,
+            ) : produced.length + fetched.length === 0 ? null : (
+              [
+                { directory: "out" as const, label: "Outputs", list: produced },
+                { directory: "raw" as const, label: "Fetched data", list: fetched },
+              ].map(({ directory, label, list }) =>
+                list.length === 0 ? null : (
+                  <div key={directory}>
+                    <p className="px-3 pb-0.5 pt-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {label}
+                      <span className="ms-1 font-mono tabular-nums opacity-60">{list.length}</span>
+                    </p>
+                    {groupFiles(list).map((group) => (
+                      <div key={`${directory}-${group.kind}`}>
+                        <p className="px-3 pb-0.5 text-[9px] uppercase tracking-wider text-muted-foreground/60">
+                          {KIND_LABELS[group.kind]}
+                        </p>
+                        {group.files.map((file) => {
+                          const key = `${directory}:${file.name}`;
+                          return (
+                            <FileRow
+                              key={key}
+                              file={file}
+                              directory={directory}
+                              canKeep={Boolean(workspaceId && aoi?.cache_key)}
+                              canShowInLayers={directory === "out" && isRasterFileName(file.name)}
+                              canAddToLayers={isVectorFileName(file.name)}
+                              copied={copied === key}
+                              keeping={keeping === key}
+                              revealing={revealing === key}
+                              adding={adding === key}
+                              saving={saving === key}
+                              onCopy={() => {
+                                void copy(
+                                  consoleReference(file.name, directory),
+                                  key,
+                                  `copied ${consoleReference(file.name, directory)} — paste it in the console`,
+                                );
+                              }}
+                              onKeep={() => void keepInStorage(file.name, directory, key)}
+                              onShowInLayers={() => void showInLayers(file.name, key)}
+                              onAddToLayers={() => void addToLayers(file.name, directory, key)}
+                              onSave={() => void save(file.name, directory, key)}
+                            />
                           );
-                        }}
-                        className={cn(
-                          "shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground",
-                          copied === file.name && "text-green-600 dark:text-green-400",
-                        )}
-                      >
-                        {copied === file.name ? (
-                          <ClipboardCheck className="h-3 w-3" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
-                      {workspaceId && aoi?.cache_key ? (
-                        <button
-                          type="button"
-                          aria-label={`Keep ${file.name} in Storage`}
-                          title="Upload this file to the workspace's archive — it outlives this machine"
-                          disabled={keeping === file.name}
-                          onClick={() => void keepInStorage(file.name)}
-                          className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-                        >
-                          {keeping === file.name ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <UploadCloud className="h-3 w-3" />
-                          )}
-                        </button>
-                      ) : null}
-                      {isRasterFileName(file.name) ? (
-                        <button
-                          type="button"
-                          aria-label={`Show ${file.name} in layers`}
-                          title={`Show ${file.name} in the layer tree — it is already a layer`}
-                          onClick={() => void showInLayers(file.name)}
-                          className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          {revealing === file.name ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Eye className="h-3 w-3" />
-                          )}
-                        </button>
-                      ) : null}
-                      {isVectorFileName(file.name) ? (
-                        <button
-                          type="button"
-                          aria-label={`Add ${file.name} to layers`}
-                          title={`Add ${file.name} to the layers on the map`}
-                          onClick={() => void addToLayers(file.name)}
-                          className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          {adding === file.name ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Layers className="h-3 w-3" />
-                          )}
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        aria-label={`Save ${file.name}`}
-                        title={`Save ${file.name} to this machine`}
-                        onClick={() => void save(file.name)}
-                        className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        {saving === file.name ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Download className="h-3 w-3" />
-                        )}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ))
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                ),
+              )
             )}
           </div>
 

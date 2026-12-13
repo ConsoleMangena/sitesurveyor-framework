@@ -191,6 +191,15 @@ export interface ArchiveListing {
   items: ArchivedFile[];
 }
 
+/**
+ * An engine folder the panel can list.
+ *
+ * `out` is what the workbench produced; `raw` is what a fetch downloaded — the
+ * DEM, land cover, optical and rainfall a survey actually read. Both are worth
+ * seeing without opening the file manager.
+ */
+export type FileDirectory = "out" | "raw";
+
 /** One row of the workspace file manager: a folder or a file the engine holds. */
 export interface WorkspaceEntry {
   name: string;

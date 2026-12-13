@@ -3,7 +3,7 @@
  * so that file exports a component and nothing else (React Fast Refresh rule).
  */
 
-import type { FileArtifact, WorkspaceEntry } from "./types";
+import type { FileArtifact, FileDirectory, WorkspaceEntry } from "./types";
 
 export const KIND_ORDER: FileArtifact["kind"][] = [
   "image",
@@ -42,8 +42,9 @@ export function isRasterFileName(name: string): boolean {
 }
 
 /** The expression the console takes for a file in the outputs folder. */
-export function consoleReference(name: string): string {
-  return `cfg.OUT / "${name}"`;
+export function consoleReference(name: string, directory: FileDirectory = "out"): string {
+  const root = directory === "raw" ? "cfg.RAW" : "cfg.OUT";
+  return `${root} / "${name}"`;
 }
 
 /** A modified time as the file manager shows it: sortable, unambiguous, compact. */

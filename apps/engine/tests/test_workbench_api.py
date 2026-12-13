@@ -250,6 +250,28 @@ def test_files_endpoints_guard_traversal(client):
     assert response.status_code == 404
 
 
+def test_files_lists_the_folder_asked_for(client):
+    """`raw` is what a fetch downloaded: the inputs a survey actually read."""
+    # A provenance sidecar is not a file the analyst works with.
+    (cfg.RAW / "dem.src").write_text("dem_cog_30m", encoding="utf-8")
+    raw = client.get("/files?dir=raw").json()
+
+    assert [f["name"] for f in raw] == ["dem.tif"]
+    # The default is unchanged, so an existing caller keeps its meaning.
+    assert client.get("/files").json() == []
+
+
+def test_files_refuses_an_unknown_folder(client):
+    assert client.get("/files?dir=secrets").status_code == 400
+    assert client.get("/files?dir=../../etc").status_code == 400
+
+
+def test_a_file_is_only_downloaded_from_its_own_folder(client):
+    assert client.get("/files/dem.tif?dir=raw").status_code == 200
+    # The same name in the wrong folder is not a file the caller asked for.
+    assert client.get("/files/dem.tif?dir=out").status_code == 404
+
+
 def test_dossier_job_completes(client):
     submit = client.post("/dossier")
     assert submit.status_code == 200

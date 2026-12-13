@@ -22,6 +22,7 @@ import { invokeShell, isTauri, loadEvent } from "@/lib/desktop/tauri";
 import type {
   CoverageInfo,
   EngineHealth,
+  FileDirectory,
   EngineStatus,
   FileArtifact,
   JobInfo,
@@ -426,8 +427,12 @@ export class EngineApi {
     return this.get<SiteTable[]>("/sites");
   }
 
-  files(): Promise<FileArtifact[]> {
-    return this.get<FileArtifact[]>("/files");
+  /**
+   * The files in one engine folder. `out` is what the workbench produced,
+   * `raw` is what a fetch downloaded — the inputs a survey actually read.
+   */
+  files(directory: FileDirectory = "out"): Promise<FileArtifact[]> {
+    return this.get<FileArtifact[]>(`/files?dir=${encodeURIComponent(directory)}`);
   }
 
   /** Bring one archived file back into the folder the engine reads. */
@@ -643,8 +648,9 @@ export class EngineApi {
     return this.get(`/outcomes${query}`);
   }
 
-  fileUrl(name: string): string {
-    return this.withToken(`${this.baseUrl}/files/${encodeURIComponent(name)}`);
+  fileUrl(name: string, directory: FileDirectory = "out"): string {
+    const folder = directory === "out" ? "" : `?dir=${encodeURIComponent(directory)}`;
+    return this.withToken(`${this.baseUrl}/files/${encodeURIComponent(name)}${folder}`);
   }
 
   /**

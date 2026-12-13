@@ -21,14 +21,23 @@ const FILES: FileArtifact[] = [
   { name: "elevation.tif", kind: "raster", size_bytes: 3 * 1024 * 1024, mtime: 1 },
 ];
 
+/**
+ * The panel reads two folders now: the outputs, and the data a fetch left in
+ * `cfg.RAW`. `files` here is the outputs list, so the assertions below still
+ * describe what the workbench produced; `fetched` is the raw folder.
+ */
 function apiWith(
   files: ReturnType<typeof vi.fn>,
   layers: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue([]),
+  fetched: FileArtifact[] = [],
 ): EngineApi {
   return {
-    files,
+    files: vi.fn(async (directory: string) =>
+      directory === "raw" ? fetched : await files(),
+    ),
     layers,
-    fileUrl: (name: string) => `/files/${name}`,
+    fileUrl: (name: string, directory = "out") =>
+      `/files/${name}${directory === "out" ? "" : `?dir=${directory}`}`,
   } as unknown as EngineApi;
 }
 
@@ -268,5 +277,20 @@ describe("fileList", () => {
     expect(formatBytes(900)).toBe("900 B");
     expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe("5.00 GB");
     expect(formatBytes(-1)).toBe("—");
+  });
+
+  it("lists what a fetch downloaded, under the folder it came from", async () => {
+    const files = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({
+      api: apiWith(files, undefined, [
+        { name: "dem.tif", kind: "raster", size_bytes: 4_096, mtime: 1 },
+      ]),
+    });
+    renderOpen();
+
+    expect(await screen.findByText("Fetched data")).toBeInTheDocument();
+    expect(screen.getByText("dem.tif")).toBeInTheDocument();
+    // The reference points at the folder the file is actually in.
+    expect(screen.getByTitle('cfg.RAW / "dem.tif"')).toBeInTheDocument();
   });
 });
