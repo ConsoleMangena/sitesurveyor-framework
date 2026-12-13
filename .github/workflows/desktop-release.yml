@@ -15,6 +15,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # One target at a time. Each job merges its own entry into the release's
+      # latest.json, deleting and re-uploading that asset; two jobs doing that
+      # at once is how an Intel Mac ended up with no updater entry at all.
+      max-parallel: 1
       matrix:
         include:
           - os: windows-latest
@@ -78,3 +82,28 @@ jobs:
           releaseBody: "Signed desktop installers for Windows, macOS and Linux. In-app updates are verified against the bundled public key."
           releaseDraft: false
           prerelease: false
+  updater:
+    name: Verify latest.json covers every target
+    needs: desktop
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      # The four builds above touch the same manifest one after another. This
+      # reads it back, so a release that installs but never updates is red
+      # here instead of silent on somebody's Intel Mac.
+      - name: Check the updater manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern latest.json --output latest.json --clobber
+          python3 - <<'PY'
+          import json
+          import sys
+
+          manifest = json.load(open("latest.json"))
+          wanted = ["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"]
+          missing = [key for key in wanted if key not in manifest["platforms"]]
+          if missing:
+              sys.exit(f"latest.json is missing: {', '.join(missing)}")
+          print(f"latest.json {manifest['version']} covers {', '.join(wanted)}")
+          PY
