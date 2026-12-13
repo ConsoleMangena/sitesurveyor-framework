@@ -76,8 +76,17 @@ export default function GeodeticPanel() {
       );
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : String(failure);
-      setError(message);
-      appendLog(`!! geodetic check failed: ${message}`);
+      // The sidecar runs the code it started with: an engine older than this build
+      // answers 404 for a route the app knows about. Say which one it is.
+      const outOfDate = /HTTP 404/.test(message);
+      setError(
+        outOfDate
+          ? "This engine build predates the geodetic endpoint — the sidecar runs the code it started with. Restart the app to reload the engine, then check again."
+          : message,
+      );
+      appendLog(
+        `!! geodetic check failed: ${message}${outOfDate ? " (engine out of date — restart the app)" : ""}`,
+      );
     } finally {
       setBusy(false);
     }

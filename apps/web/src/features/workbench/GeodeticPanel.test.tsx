@@ -131,6 +131,22 @@ describe("GeodeticPanel", () => {
       expect(useWorkbenchStore.getState().log.join("\n")).toContain("geodetic check failed");
     });
   });
+
+  it("recognises an engine older than the app and says to restart it", async () => {
+    // The sidecar runs the code it started with, so a new route is a 404 on an old one.
+    const geodetic = vi
+      .fn()
+      .mockRejectedValue(new Error("/geodetic?overlays=icesat2%2Ccop-dem-12 → HTTP 404 — Not Found"));
+    useWorkbenchStore.setState({ api: apiWith(geodetic) });
+    render(<GeodeticPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Check the AOI/ }));
+    await waitFor(() => {
+      expect(screen.getByText(/engine build predates the geodetic endpoint/)).toBeTruthy();
+      expect(screen.getByText(/Restart the app to reload the engine/)).toBeTruthy();
+    });
+    expect(useWorkbenchStore.getState().log.join("\n")).toContain("engine out of date — restart the app");
+  });
 });
 
 describe("parseGeodeticReadings / groupReadings", () => {
