@@ -71,6 +71,22 @@ describe("FilesSection", () => {
     vi.unstubAllGlobals();
   });
 
+  it("starts folded, with the header as the way in", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    render(<FilesSection />);
+
+    const header = screen.getByRole("button", { name: /^Files/ });
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => expect(files).toHaveBeenCalled());
+    // Counted while closed, so the header still says how much is in there.
+    expect(screen.getByText(/4 · 3\.0 MB/)).toBeTruthy();
+    expect(screen.queryByText("ndvi.png")).toBeNull();
+
+    fireEvent.click(header);
+    await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
+  });
+
   it("lists the outputs folder grouped by kind, with sizes", async () => {
     const files = vi.fn().mockResolvedValue(FILES);
     useWorkbenchStore.setState({ api: apiWith(files) });

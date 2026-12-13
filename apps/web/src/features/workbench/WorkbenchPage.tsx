@@ -663,12 +663,9 @@ export default function WorkbenchPage() {
                 style={{ width: leftWidth }}
                 className="flex shrink-0 flex-col overflow-hidden border-e border-border bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-[2850] max-md:shadow-2xl"
               >
-                <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <LayerTree />
-                  </div>
+                <LayerTree>
                   <FilesSection />
-                </div>
+                </LayerTree>
               </aside>
               <SidebarSplitter side="left" width={leftWidth} onResize={(width) => resizeSidebar("left", width)} />
             </>

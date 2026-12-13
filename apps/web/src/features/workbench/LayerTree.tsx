@@ -591,7 +591,7 @@ function EmptyState() {
   );
 }
 
-export default function LayerTree() {
+export default function LayerTree({ children }: { children?: React.ReactNode }) {
   const layers = useWorkbenchStore((s) => s.layers);
   const revealLayerId = useWorkbenchStore((s) => s.revealLayerId);
   const refresh = useWorkbenchStore((s) => s.refresh);
@@ -694,9 +694,10 @@ export default function LayerTree() {
             <LayerGroup key={group} group={group} layers={groupLayers} revealId={revealLayerId} />
           ))
         )}
-      </div>
 
-      <VectorSection />
+        <VectorSection />
+        {children}
+      </div>
     </div>
   );
 }
