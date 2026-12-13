@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 import src.config as cfg
 import src.geodetic as geodetic
 from main import CATEGORY_REQUIRED_FILES, check_data_present
-from src.api import inventory, tiles
+from src.api import inventory, tiles, workspace
 from src.api.jobs import JobBusy, JobManager
 from src.api.kernel import ConsoleKernel
 from src.fetch_data import ensure_raw, fetch_all
@@ -103,6 +103,19 @@ class RunPayload(BaseModel):
     sources: dict[str, str] | None = None
     composite: dict | None = None
     constraints: dict[str, list[str]] | None = None
+
+
+class NewFolderPayload(BaseModel):
+    """Where the file manager should create a folder, relative to the workspace."""
+
+    path: str = Field(min_length=1)
+
+
+class RenamePayload(BaseModel):
+    """An entry to rename, and the single new name it takes."""
+
+    path: str = Field(min_length=1)
+    name: str = Field(min_length=1)
 
 
 class WeightsPayload(BaseModel):
@@ -843,6 +856,57 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="unknown file")
         return FileResponse(target, filename=name)
 
+    # ------------------------------------------------------- workspace files
+    #
+    # `/files` is the flat artifact list the console and the exports use. The
+    # `/ws` group is the folder tree behind the file manager: the same folders,
+    # entered and edited rather than listed. Every path is relative to the
+    # workspace and resolved by src.api.workspace, which refuses escapes.
+
+    def _workspace_call(action, *args, **kwargs):  # type: ignore[no-untyped-def]
+        try:
+            return action(*args, **kwargs)
+        except workspace.WorkspaceError as refusal:
+            raise HTTPException(status_code=refusal.status, detail=refusal.detail) from refusal
+
+    @app.get("/ws")
+    def ws_listing(path: str = "") -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.listing, path)
+
+    @app.get("/ws/download")
+    def ws_download(path: str) -> FileResponse:
+        _apply()
+        target = _workspace_call(workspace.resolve, path)
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"no such file: {path}")
+        return FileResponse(target, filename=target.name)
+
+    @app.post("/ws/folder")
+    def ws_new_folder(payload: NewFolderPayload) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.make_folder, payload.path)
+
+    @app.post("/ws/rename")
+    def ws_rename(payload: RenamePayload) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.rename, payload.path, payload.name)
+
+    @app.delete("/ws")
+    def ws_delete(path: str, recursive: bool = False) -> dict[str, Any]:
+        _apply()
+        return _workspace_call(workspace.delete, path, recursive)
+
+    @app.post("/ws/upload")
+    async def ws_upload(path: str = Query(default=""), file: UploadFile = File(...)) -> dict[str, Any]:
+        _apply()
+        if not path:
+            raise HTTPException(status_code=400, detail="choose the folder to upload into")
+        try:
+            return _workspace_call(workspace.save_upload, path, file.filename or "", file.file)
+        finally:
+            await file.close()
+
     @app.get("/geodetic")
     def geodetic_readings(overlays: str = "") -> dict[str, Any]:
         """Satellite geodetic readings for the current AOI.
@@ -962,15 +1026,7 @@ def _sample(path: Path, lat: float, lon: float) -> float | None:
 
 
 def _file_kind(path: Path) -> str:
-    suffix = path.suffix.lower()
-    if suffix in {".pdf", ".md", ".txt", ".json"}:
-        return "document"
-    if suffix == ".png":
-        return "image"
-    if suffix == ".csv":
-        return "table"
-    if suffix in {".kml", ".kmz", ".geojson"}:
-        return "gis"
-    if suffix in {".tif", ".tiff"}:
-        return "raster"
-    return "other"
+    """Artifact kind for the flat list; the workspace owns the table."""
+    return workspace.file_kind(path)
+
+
