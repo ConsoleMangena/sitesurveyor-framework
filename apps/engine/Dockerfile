@@ -40,10 +40,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy dependency manifest and install Python wheels
-COPY requirements.txt .
+# One image, two Railway services: the worker polls survey_runs, while the
+# API listens so the browser Sandbox can reach it. They differ only by this
+# build arg -- Railway passes a service's variables as build args, so the API
+# service sets INSTALL_WORKBENCH_API=true and gets fastapi/uvicorn, while the
+# worker image stays lean (its 512 MB tier was already the ceiling).
+ARG INSTALL_WORKBENCH_API=false
+
+# Copy dependency manifests and install Python wheels
+COPY requirements.txt requirements-workbench.txt ./
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements.txt && \
+    if [ "$INSTALL_WORKBENCH_API" = "true" ]; then \
+      pip install --no-cache-dir -r requirements-workbench.txt; \
+    fi
 
 # Copy application source code and configurations
 COPY src/ ./src/
@@ -58,7 +68,10 @@ RUN mkdir -p /app/state/data/raw /app/state/data/external /app/state/outputs && 
 # surfaces only as a restarting service that never claims a job, with the traceback buried
 # in runtime logs; this turns it into a build failure that names the missing piece. The
 # entrypoint runs exactly this module, so checking it is what proves the image can work.
-RUN python -c "import worker; print('worker imports clean')"
+RUN python -c "import worker; print('worker imports clean')" && \
+    if [ "$INSTALL_WORKBENCH_API" = "true" ]; then \
+      python -c "import src.api.app; print('api imports clean')"; \
+    fi
 
 # No EXPOSE and no health check: this service listens on nothing. Render watches whether
 # the process stays up, and a job that stops being claimed is the real failure signal --
