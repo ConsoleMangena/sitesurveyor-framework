@@ -74,6 +74,12 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if trimmed.contains('\0') {
         return Err("a path may not contain a null byte".to_string());
     }
+    // A Windows drive path (`C:/...`) is absolute there but a plain relative
+    // path on unix; refuse it on every platform so the check is portable.
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        return Err(format!("'{relative}' is not a workspace path"));
+    }
 
     let mut resolved = PathBuf::from(root);
     for component in Path::new(&trimmed).components() {
