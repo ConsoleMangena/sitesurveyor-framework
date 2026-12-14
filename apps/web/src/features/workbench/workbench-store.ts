@@ -67,6 +67,9 @@ export type Connection = "connecting" | "ready" | "offline" | "refused";
  */
 const announced501 = new Set<string>();
 
+/// Cancels the previous job's SSE chain when a new job starts.
+let activeJobCancel: (() => void) | null = null;
+
 /** Sentinel for "the engine's capabilities say this route does not exist". */
 const CAPABILITY_ABSENT = "endpoint absent from engine capabilities";
 
@@ -616,7 +619,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   startJob: async (submit, title, options = {}) => {
     const api = get().api;
-    if (!api || get().job?.status === "running" || get().startingJob) return;
+    const currentStatus = get().job?.status;
+    if (
+      !api ||
+      get().startingJob ||
+      currentStatus === "running" ||
+      currentStatus === "queued"
+    )
+      return;
     // Fetching, surveying and dossiers all read the AOI. With none set they
     // would ask the provider about the engine's default place (or, worse, about
     // 0,0), and report its "no data" as a failure. Say the real thing instead.
@@ -632,7 +642,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       // it here would hide the run's own output from the console pane.
       get().appendLog(`${title} — job ${job.id}`);
       set({ job });
-      api.subscribeJob(job.id, {
+      activeJobCancel?.();
+      activeJobCancel = api.subscribeJob(job.id, {
         onEvent: (event) => {
           if (event.type === "log") get().appendLog(event.line);
           if (event.type === "status")

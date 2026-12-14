@@ -228,3 +228,30 @@ describe("the engine the desktop hands the page", () => {
     expect(invokeShell).not.toHaveBeenCalled();
   });
 });
+
+describe("workspace in the URLs something else fetches", () => {
+  afterEach(() => {
+    setEngineWorkspace(null);
+  });
+
+  const api = () =>
+    new EngineApi(undefined, { baseUrl: "http://engine.test", token: "t o k" });
+
+  it("carries the workspace and the token exactly once encoded", () => {
+    setEngineWorkspace("team-a");
+    const tile = api().tileUrl("dem", "viridis", "aoi");
+    expect(tile).toContain("workspace=team-a");
+    // "t o k" must survive as t%20o%20k, not t%2520o%2520k (double-encoded).
+    expect(tile).toContain("token=t%20o%20k");
+    expect(tile).not.toContain("%2520");
+    expect(api().fileUrl("stats.csv")).toContain("workspace=team-a");
+    expect(api().workspaceDownloadUrl("out/map.png")).toContain("workspace=team-a");
+  });
+
+  it("omits the workspace for the default workspace", () => {
+    setEngineWorkspace("default");
+    expect(api().tileUrl("dem", "viridis", "aoi")).not.toContain("workspace=");
+    setEngineWorkspace(null);
+    expect(api().workspaceDownloadUrl("out/map.png")).not.toContain("workspace=");
+  });
+});

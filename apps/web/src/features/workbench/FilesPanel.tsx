@@ -215,6 +215,7 @@ function PromotePanel() {
 export default function FilesPanel() {
   const files = useWorkbenchStore((s) => s.files);
   const api = useWorkbenchStore((s) => s.api);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
   const [saving, setSaving] = useState<string | null>(null);
 
   const save = async (name: string) => {
@@ -232,6 +233,8 @@ export default function FilesPanel() {
         anchor.click();
         URL.revokeObjectURL(url);
       }
+    } catch (failure) {
+      appendLog(`!! could not save ${name}: ${failure instanceof Error ? failure.message : String(failure)}`);
     } finally {
       setSaving(null);
     }

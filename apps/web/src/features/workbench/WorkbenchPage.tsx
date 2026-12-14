@@ -249,18 +249,23 @@ export default function WorkbenchPage() {
   // Panel widths are the operator's: dragged to fit the map, remembered here.
   const [leftWidth, setLeftWidth] = useState(() => readSidebarWidth("left"));
   const [rightWidth, setRightWidth] = useState(() => readSidebarWidth("right"));
-  const resizeSidebar = (side: SidebarSide, width: number) => {
-    let next = clampSidebarWidth(side, width);
-    // Keep the map usable: both panels plus splitters may not eat the window.
+  // Keep the map usable: both panels plus splitters may not eat the window.
+  const clampWithBudget = (side: SidebarSide, width: number) => {
     const budget = window.innerWidth - 320 - 12;
     const other = side === "left" ? (rightOpen ? rightWidth : 0) : (leftOpen ? leftWidth : 0);
-    next = Math.min(next, Math.max(SIDEBAR_LIMITS[side].min, budget - other));
+    return Math.min(
+      clampSidebarWidth(side, width),
+      Math.max(SIDEBAR_LIMITS[side].min, budget - other),
+    );
+  };
+  const resizeSidebar = (side: SidebarSide, width: number) => {
+    const next = clampWithBudget(side, width);
     if (side === "left") setLeftWidth(next);
     else setRightWidth(next);
   };
   // Persisted only when the drag ends, not on every pointermove pixel.
   const commitSidebarWidth = (side: SidebarSide, width: number) => {
-    saveSidebarWidth(side, clampSidebarWidth(side, width));
+    saveSidebarWidth(side, clampWithBudget(side, width));
   };
   const [zoom, setZoom] = useState(12);
   const [tab, setTab] = useState<BottomTab>("log");

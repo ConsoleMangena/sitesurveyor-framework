@@ -64,7 +64,10 @@ export default function SidebarSplitter({
       tabIndex={0}
       title={`Drag to resize the ${side === "left" ? "layer" : "sandbox"} panel — double-click to reset`}
       onPointerDown={onPointerDown}
-      onDoubleClick={() => onResize(SIDEBAR_LIMITS[side].initial)}
+      onDoubleClick={() => {
+        onResize(SIDEBAR_LIMITS[side].initial);
+        onCommit?.(SIDEBAR_LIMITS[side].initial);
+      }}
       onKeyDown={(event) => {
         const step = event.shiftKey ? 32 : 12;
         // The keys move the handle, not the panel: on the right side a step
@@ -72,15 +75,20 @@ export default function SidebarSplitter({
         const direction = side === "left" ? 1 : -1;
         if (event.key === "ArrowLeft") {
           event.preventDefault();
-          onResize(clampSidebarWidth(side, width - step * direction));
+          const next = clampSidebarWidth(side, width - step * direction);
+          onResize(next);
+          onCommit?.(next);
         }
         if (event.key === "ArrowRight") {
           event.preventDefault();
-          onResize(clampSidebarWidth(side, width + step * direction));
+          const next = clampSidebarWidth(side, width + step * direction);
+          onResize(next);
+          onCommit?.(next);
         }
         if (event.key === "Home") {
           event.preventDefault();
           onResize(SIDEBAR_LIMITS[side].initial);
+          onCommit?.(SIDEBAR_LIMITS[side].initial);
         }
       }}
       className="group relative z-10 hidden w-1.5 shrink-0 cursor-col-resize touch-none bg-transparent hover:bg-border focus-visible:bg-primary/40 focus-visible:outline-none md:block"

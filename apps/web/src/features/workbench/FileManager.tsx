@@ -276,6 +276,7 @@ export default function FileManager() {
       await api.renameWorkspaceEntry(renaming.path, name);
       appendLog(`renamed: ${renaming.path} → ${name}`);
       setRenaming(null);
+      setSelected(null);
       await load(path);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -296,6 +297,7 @@ export default function FileManager() {
       await api.deleteWorkspaceEntry(entry.path, entry.type === "dir");
       appendLog(`deleted: ${entry.path}`);
       setArmed(null);
+      setSelected(null);
       await load(path);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -442,7 +444,10 @@ export default function FileManager() {
                   multiple
                   aria-label="Upload files into this folder"
                   className="hidden"
-                  onChange={(event) => void upload(event.target.files)}
+                  onChange={(event) => {
+                    void upload(event.target.files);
+                    event.target.value = "";
+                  }}
                 />
               </label>
               <button
@@ -452,7 +457,11 @@ export default function FileManager() {
                 onClick={() => {
                   const order: WorkspaceSortKey[] = ["name", "size", "mtime"];
                   const next = order[(order.indexOf(sortKey) + 1) % order.length];
-                  if (next === sortKey) return;
+                  if (next === sortKey) {
+                    // Same key again: flip the direction instead of ignoring.
+                    setSortDirection((direction) => (direction === "asc" ? "desc" : "asc"));
+                    return;
+                  }
                   setSortKey(next);
                   setSortDirection("asc");
                 }}

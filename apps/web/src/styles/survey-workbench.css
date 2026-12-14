@@ -1403,9 +1403,9 @@
   color: var(--sw-text-2);
 }
 
-.sw-console .sw-band--high { background: rgb(63 185 80 / 0.22); color: var(--sw-band-high-fg); }
-.sw-console .sw-band--mid  { background: rgb(210 153 34 / 0.22); color: var(--sw-band-mid-fg); }
-.sw-console .sw-band--low  { background: rgb(224 82 82 / 0.20); color: var(--sw-band-low-fg); }
+.sw-console .sw-band--high { background: color-mix(in srgb, var(--sw-band-high-fg) 22%, transparent); color: var(--sw-band-high-fg); }
+.sw-console .sw-band--mid  { background: color-mix(in srgb, var(--sw-band-mid-fg) 22%, transparent); color: var(--sw-band-mid-fg); }
+.sw-console .sw-band--low  { background: color-mix(in srgb, var(--sw-band-low-fg) 20%, transparent); color: var(--sw-band-low-fg); }
 .sw-console .sw-band--none { background: var(--muted); color: var(--sw-dim); }
 
 /* ── Forms inside the skinned surfaces: inputs inherit the palette's
@@ -1620,9 +1620,9 @@
 }
 
 .sw-setup__alert {
-  border: 1px solid rgb(224 82 82 / 0.4);
+  border: 1px solid color-mix(in srgb, var(--destructive) 40%, transparent);
   border-radius: 3px;
-  background: rgb(224 82 82 / 0.1);
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
   color: var(--sw-danger-fg);
   padding: 10px 12px;
   font-size: 12px;

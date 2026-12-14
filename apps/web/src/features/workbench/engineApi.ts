@@ -731,44 +731,69 @@ export class EngineApi {
     return response.blob();
   }
 
+  /**
+   * Watch a job's event stream. Returns a cancel function: the re-subscribe
+   * chain (2 s retry on a dropped stream) otherwise outlives the caller.
+   * `onDone` fires only on a terminal status (done/error) or when the engine
+   * is unreachable — a still-running job is never reported as finished.
+   */
   subscribeJob(
     jobId: string,
     handlers: {
       onEvent: (event: import("./types").JobEvent) => void;
       onDone: (error: string | null) => void;
     },
-  ): void {
-    const query = new URLSearchParams();
-    const token = this.urlToken();
-    if (token) query.set("token", encodeURIComponent(token));
-    const workspace = engineWorkspaceId();
-    if (workspace && workspace !== "default") query.set("workspace", workspace);
-    const queryString = query.toString();
-    const source = new EventSource(
-      `${this.baseUrl}/jobs/${jobId}/events${queryString ? `?${queryString}` : ""}`,
-    );
-    source.onmessage = (message) => {
-      try {
-        handlers.onEvent(
-          JSON.parse(message.data) as import("./types").JobEvent,
-        );
-      } catch {
-        // Keep the stream alive on a malformed frame.
-      }
+  ): () => void {
+    let source: EventSource | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const open = () => {
+      if (cancelled) return;
+      const query = new URLSearchParams();
+      const token = this.urlToken();
+      // URLSearchParams encodes once; encoding by hand would double it.
+      if (token) query.set("token", token);
+      const workspace = engineWorkspaceId();
+      if (workspace && workspace !== "default") query.set("workspace", workspace);
+      const queryString = query.toString();
+      source = new EventSource(
+        `${this.baseUrl}/jobs/${jobId}/events${queryString ? `?${queryString}` : ""}`,
+      );
+      source.onmessage = (message) => {
+        try {
+          handlers.onEvent(
+            JSON.parse(message.data) as import("./types").JobEvent,
+          );
+        } catch {
+          // Keep the stream alive on a malformed frame.
+        }
+      };
+      source.onerror = () => {
+        source?.close();
+        source = null;
+        void this.get<JobInfo>(`/jobs/${jobId}`)
+          .then((job) => {
+            if (cancelled) return;
+            if (job.status === "done" || job.status === "error") {
+              handlers.onDone(job.status === "error" ? job.error : null);
+            } else {
+              // Transient drop mid-job: keep watching instead of reporting a
+              // false finish.
+              timer = setTimeout(open, 2000);
+            }
+          })
+          .catch(() => {
+            if (!cancelled) handlers.onDone("connection lost");
+          });
+      };
     };
-    source.onerror = () => {
-      source.close();
-      void this.get<JobInfo>(`/jobs/${jobId}`)
-        .then((job) => {
-          if (job.status === "done" || job.status === "error") {
-            handlers.onDone(job.status === "error" ? job.error : null);
-          } else {
-            // Transient drop mid-job: keep watching instead of reporting a
-            // false finish.
-            setTimeout(() => this.subscribeJob(jobId, handlers), 2000);
-          }
-        })
-        .catch(() => handlers.onDone("connection lost"));
+    open();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      source?.close();
     };
   }
 }

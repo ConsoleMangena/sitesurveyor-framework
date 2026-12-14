@@ -11,9 +11,15 @@ export default function LogConsole() {
   const log = useWorkbenchStore((s) => s.log);
   const job = useWorkbenchStore((s) => s.job);
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "nearest" });
+    // Follow the stream only when the operator is already near the bottom;
+    // reading earlier output must not be yanked away.
+    const el = scrollRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 48) {
+      endRef.current?.scrollIntoView({ block: "nearest" });
+    }
   }, [log]);
 
   return (
@@ -27,6 +33,7 @@ export default function LogConsole() {
             <span
               className={cn(
                 "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                job.status === "queued" && "bg-muted text-muted-foreground",
                 job.status === "running" && "bg-blue-500/10 text-blue-600 dark:text-blue-400",
                 job.status === "done" && "bg-green-500/10 text-green-600 dark:text-green-400",
                 job.status === "error" && "bg-red-500/10 text-red-600 dark:text-red-400",
@@ -38,7 +45,7 @@ export default function LogConsole() {
           <span className="text-[10px] text-muted-foreground">{log.length} lines</span>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto bg-muted/30 px-3 py-2">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto bg-muted/30 px-3 py-2">
         {log.length === 0 ? (
           <p className="py-6 text-center text-xs text-muted-foreground">
             Run a fetch, survey or dossier and the engine's output streams here.

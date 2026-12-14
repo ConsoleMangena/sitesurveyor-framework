@@ -359,7 +359,13 @@ describe("FileManager", () => {
         mtime: 1,
       },
     ]);
-    const mixed = { ...PREVIEWS, entries: [...OUTPUTS.entries, ...PREVIEWS.entries] };
+    const mixed = {
+      ...PREVIEWS,
+      entries: [
+        ...OUTPUTS.entries,
+        ...PREVIEWS.entries.map((entry) => ({ ...entry, path: `previews/${entry.path}` })),
+      ],
+    };
     useWorkbenchStore.setState({
       api: apiWith({ workspace: vi.fn().mockResolvedValue(mixed), layers }),
       fileManagerPath: "outputs",
@@ -369,7 +375,7 @@ describe("FileManager", () => {
     await waitFor(() => expect(screen.getByText("map.png")).toBeTruthy());
     fireEvent.click(screen.getByText("map.png"));
     const image = screen.getByRole("img", { name: "map.png" });
-    expect(image.getAttribute("src")).toBe("/ws/download?path=outputs%2Fmap.png");
+    expect(image.getAttribute("src")).toBe("/ws/download?path=previews%2Foutputs%2Fmap.png");
 
     fireEvent.click(screen.getByText("ndvi.tif"));
     fireEvent.click(screen.getByRole("button", { name: "Show in layers" }));

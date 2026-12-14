@@ -93,7 +93,6 @@ function AoiForm() {
         setLat(parsed.lat);
         setLon(parsed.lon);
         if (parsed.halfDeg !== null) setHalfDeg(parsed.halfDeg);
-        setAoiPolygon(parsed.ring);
         await applyTarget({
           lat: parsed.lat,
           lon: parsed.lon,
@@ -101,6 +100,9 @@ function AoiForm() {
           client,
           polygon: parsed.ring,
         });
+        // Adopt the ring only once the engine accepted it; on a 422 the draft
+        // stays in the field for editing.
+        setAoiPolygon(parsed.ring);
       } else {
         await applyTarget({
           lat, lon, half_deg: halfDeg, client,
