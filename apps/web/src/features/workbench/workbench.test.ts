@@ -146,6 +146,10 @@ describe("workbench store", () => {
     store.appendLog("first");
     store.appendLog("second");
     expect(useWorkbenchStore.getState().log).toEqual(["first", "second"]);
+    // consecutive duplicates collapse into one line with a repeat count
+    useWorkbenchStore.getState().appendLog("second");
+    useWorkbenchStore.getState().appendLog("second");
+    expect(useWorkbenchStore.getState().log).toEqual(["first", "second ×3"]);
   });
 
   it("flies to a requested site and clears the request", () => {

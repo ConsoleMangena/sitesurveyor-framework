@@ -203,7 +203,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   vectors: [],
 
   appendLog: (line) =>
-    set((state) => ({ log: [...state.log.slice(-(LOG_LIMIT - 1)), line] })),
+    set((state) => {
+      // A refresh can repeat the same note (an endpoint the engine build does
+      // not carry yet, say); collapse consecutive duplicates into one line
+      // with a repeat count instead of flooding the console.
+      const last = state.log[state.log.length - 1];
+      if (last !== undefined && last.replace(/ ×\d+$/, "") === line) {
+        const count = Number(last.match(/ ×(\d+)$/)?.[1] ?? 1) + 1;
+        return {
+          log: [...state.log.slice(0, -1).slice(-(LOG_LIMIT - 1)), `${line} ×${count}`],
+        };
+      }
+      return { log: [...state.log.slice(-(LOG_LIMIT - 1)), line] };
+    }),
 
   styleFor: (id) =>
     get().styles[id] ?? { visible: false, opacity: 1, cmap: "viridis" },
