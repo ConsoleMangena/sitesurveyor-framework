@@ -434,10 +434,12 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         },
       },
     ]),
-    // Dark mode: app-token chrome first (it wins style conflicts), then oneDark
-    // for the syntax colors only.
-    ...(dark ? [darkChrome, oneDark] : [lightTheme]),
   ];
+  // The theme goes through the `theme` prop, not `extensions`: @uiw puts a
+  // default 'light' theme ahead of any extension themes (and earlier
+  // extensions win style conflicts), so a theme inside `extensions` would
+  // always lose. In dark mode the app-token chrome comes first and oneDark
+  // only contributes its syntax colors.
 
   if (connection !== "ready" || !api) {
     return (
@@ -683,6 +685,7 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
               value={activeTab.text}
               height="100%"
               aria-label="Rust source"
+              theme={dark ? [darkChrome, oneDark] : lightTheme}
               extensions={extensions}
               editable={busy === null}
               onChange={(value) => {
