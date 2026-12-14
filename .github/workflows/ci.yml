@@ -189,7 +189,7 @@ jobs:
       # deploy time.
       - name: Build the container
         working-directory: .
-        run: docker build -t sitesurveyor-engine:ci apps/engine-rs
+        run: docker build -f apps/engine-rs/Dockerfile -t sitesurveyor-engine:ci .
 
   functions:
     name: Edge Function tests (Deno)

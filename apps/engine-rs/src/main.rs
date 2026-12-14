@@ -22,6 +22,7 @@
 //! | `RUST_LOG` | tracing filter, default `info` |
 
 mod api;
+mod auth;
 mod catalogue;
 mod geo;
 mod state;

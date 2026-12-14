@@ -104,7 +104,7 @@ export const ENGINE_MODE_KEY = "wb:engine-mode";
  * carries the deployed engine here instead — otherwise a signed-in desktop has
  * no way to reach its own workspace at all.
  */
-export const DEPLOYED_ENGINE_URL = "https://engine-api-production-2f700d43.up.railway.app";
+export const DEPLOYED_ENGINE_URL = "https://engine-rs-production-d4ad4309.up.railway.app";
 
 export function storedEngineMode(): EngineMode {
   try {

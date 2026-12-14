@@ -11,6 +11,7 @@ use std::sync::RwLock;
 
 use serde_json::{Map, Value};
 
+use crate::auth::Verifier;
 use crate::geo::Aoi;
 
 /// Where an operator placed the workspace, and how requests are trusted.
@@ -23,6 +24,10 @@ pub struct Config {
     pub cors_origin: String,
     /// Ground sample distance of the survey grid, in metres.
     pub cell_m: f64,
+    /// The Supabase project whose sessions this engine trusts, and the audience
+    /// those sessions are issued for.
+    pub supabase_url: String,
+    pub jwt_audience: String,
 }
 
 impl Config {
@@ -46,12 +51,25 @@ impl Config {
             .map(|raw| raw.trim().to_string())
             .filter(|raw| !raw.is_empty())
             .unwrap_or_else(|| "*".to_string());
+        let supabase_url = std::env::var("ENGINE_SUPABASE_URL")
+            .ok()
+            .map(|raw| raw.trim().to_string())
+            .filter(|raw| !raw.is_empty())
+            .unwrap_or_else(|| "https://synjfveewyoyuwytaasr.supabase.co".to_string());
+        let jwt_audience = std::env::var("ENGINE_JWT_AUDIENCE")
+            .ok()
+            .map(|raw| raw.trim().to_string())
+            .filter(|raw| !raw.is_empty())
+            .unwrap_or_else(|| "authenticated".to_string());
+
         Ok(Self {
             port,
             root,
             token,
             cors_origin,
             cell_m: 30.0,
+            supabase_url,
+            jwt_audience,
         })
     }
 }
@@ -61,6 +79,7 @@ pub struct AppState {
     pub config: Config,
     pub aoi: RwLock<Aoi>,
     pub weights: RwLock<Value>,
+    pub verifier: Verifier,
 }
 
 impl AppState {
@@ -76,10 +95,12 @@ impl AppState {
         let weights =
             read_json(&config.weights_path()).unwrap_or_else(crate::catalogue::default_weights);
 
+        let verifier = Verifier::new(&config.supabase_url, &config.jwt_audience);
         Ok(Self {
             config,
             aoi: RwLock::new(aoi),
             weights: RwLock::new(weights),
+            verifier,
         })
     }
 

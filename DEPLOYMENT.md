@@ -57,6 +57,8 @@ configuration from environment variables only, and it has exactly one credential
 | `ENGINE_PORT` | `8642` | port to bind |
 | `ENGINE_STATE_DIR` | `./state` | workspace root: `data/raw`, `data/external`, `outputs`, `config`, `scripts` |
 | `ENGINE_API_TOKEN` | unset | shared secret; when set, every route but `/health` needs `Authorization: Bearer <token>` or `?token=` |
+| `ENGINE_SUPABASE_URL` | the project in `apps/web/.env` | the Supabase project whose sessions the engine also accepts |
+| `ENGINE_JWT_AUDIENCE` | `authenticated` | the audience a session token must carry |
 | `ENGINE_CORS_ORIGIN` | `*` | the origin a browser Sandbox is served from |
 | `RUST_LOG` | `info` | tracing filter |
 

@@ -202,14 +202,26 @@ async fn require_token(
                 .map(|value| value.split('&').next().unwrap_or(value).to_string())
         });
 
-    match presented {
-        Some(token) if token == expected => Ok(next.run(request).await),
-        Some(_) => Err(ApiError::unauthorized(
-            "this engine did not accept that token; check ENGINE_API_TOKEN",
-        )),
-        None => Err(ApiError::unauthorized(
-            "this engine needs a bearer token (ENGINE_API_TOKEN)",
-        )),
+    let presented = match presented {
+        Some(token) => token,
+        None => {
+            return Err(ApiError::unauthorized(
+                "this engine needs a bearer token: a session token, or ENGINE_API_TOKEN",
+            ))
+        }
+    };
+
+    // The operator's secret first: it is a constant comparison and needs no
+    // network. Then the caller's own Supabase session, which is what a browser
+    // has and what the engine verifies against the project's published keys.
+    if presented == expected {
+        return Ok(next.run(request).await);
+    }
+    match state.verifier.verify(&presented).await {
+        Ok(_claims) => Ok(next.run(request).await),
+        Err(rejection) => Err(ApiError::unauthorized(format!(
+            "this engine did not accept that token: {rejection}"
+        ))),
     }
 }
 

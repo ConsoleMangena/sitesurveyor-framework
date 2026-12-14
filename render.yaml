@@ -40,7 +40,7 @@ services:
       # The value below is the retired Python service on Railway — point it at
       # your own `apps/engine-rs` deployment.
       - key: VITE_ENGINE_URL
-        value: https://engine-api-production-2f700d43.up.railway.app
+        value: https://engine-rs-production-d4ad4309.up.railway.app
       # Where the app believes it is served from: the desktop shell finishes its
       # auth flows on this origin.
       - key: VITE_PUBLIC_APP_URL

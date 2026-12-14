@@ -19,12 +19,16 @@ It binds `0.0.0.0:8642` and prints `ENGINE_READY port=8642` once it is
 listening. The web app probes `127.0.0.1:8642`, so a local engine is picked up
 by itself when the Sandbox opens on this machine.
 
-Containers:
+Container (built from the repository root, which is what a deploy uploads):
 
 ```bash
-docker build -t sitesurveyor-engine apps/engine-rs
+docker build -f apps/engine-rs/Dockerfile -t sitesurveyor-engine .
 docker run -p 8642:8642 -e ENGINE_API_TOKEN=… -v sitesurveyor-state:/state sitesurveyor-engine
 ```
+
+On Railway the service sets `RAILWAY_DOCKERFILE_PATH=apps/engine-rs/Dockerfile` and
+mounts its volume at `/state`; `railway.json` next to this file carries the health
+check and restart policy.
 
 ## Configuration
 
@@ -33,11 +37,20 @@ docker run -p 8642:8642 -e ENGINE_API_TOKEN=… -v sitesurveyor-state:/state sit
 | `ENGINE_PORT` | `8642` | port to bind |
 | `ENGINE_STATE_DIR` | `./state` | workspace root: `data/raw`, `data/external`, `outputs`, `config`, `scripts` |
 | `ENGINE_API_TOKEN` | unset | shared secret. When set, every route but `/health` needs `Authorization: Bearer <token>` or `?token=` (tiles and downloads are fetched by `<img>`, which cannot set a header) |
+| `ENGINE_SUPABASE_URL` | `https://synjfveewyoyuwytaasr.supabase.co` | the project whose session tokens are accepted as well, verified against its published JWKS (ES256) |
+| `ENGINE_JWT_AUDIENCE` | `authenticated` | the audience a session token must carry |
 | `ENGINE_CORS_ORIGIN` | `*` | the origin a browser Sandbox is served from |
 | `RUST_LOG` | `info` | tracing filter |
 
 With no token the engine assumes it is on an analyst's own machine, where the
 filesystem boundary *is* the tenancy. A deployment always sets one.
+
+A request may present either credential: the shared secret, or a signed-in
+user's Supabase access token — the engine verifies its signature, expiry,
+audience and issuer against the project's JWKS, so a browser Sandbox never asks
+a visitor to hold the operator's secret. The token does not yet choose a
+workspace: every valid session reaches the same state directory, which is the
+step to take before one engine serves several tenants.
 
 ## What it answers
 
