@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FileCode2, Loader2, Play, Save } from "lucide-react";
+import CodeMirror from "@uiw/react-codemirror";
+import { rust } from "@codemirror/lang-rust";
+import { oneDark } from "@codemirror/theme-one-dark";
+import { EditorView, keymap } from "@codemirror/view";
+import { indentWithTab } from "@codemirror/commands";
 
 import { Button } from "@/components/ui/button";
+import { useThemeMode } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { runScript } from "./engineApi";
@@ -35,8 +41,7 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<"save" | "run" | "new" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const gutterRef = useRef<HTMLDivElement>(null);
+  const { theme } = useThemeMode();
 
   const listScripts = useCallback(async () => {
     if (!api) return;
@@ -128,8 +133,6 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     }
   }, [selected, dirty, appendLog, onShowLog]);
 
-  const lineCount = useMemo(() => text.split("\n").length, [text]);
-
   if (connection !== "ready" || !api) {
     return (
       <p className="p-4 text-xs text-muted-foreground">
@@ -170,32 +173,31 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
           {message ?? (selected ? `scripts/${selected}` : "pick or create a script")}
         </span>
       </div>
-      <div className="flex min-h-0 flex-1">
-        <div
-          ref={gutterRef}
-          aria-hidden="true"
-          className="w-9 shrink-0 select-none overflow-hidden border-r border-border bg-muted/30 py-2 text-right font-mono text-[11px] leading-relaxed text-muted-foreground"
-        >
-          {Array.from({ length: lineCount }, (_, i) => (
-            <div key={i} className="pr-1.5">{i + 1}</div>
-          ))}
-        </div>
-        <textarea
-          ref={textareaRef}
-          aria-label="Rust source"
-          spellCheck={false}
+      <div className="min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-scroller]:overflow-auto [&_.cm-scroller]:font-mono [&_.cm-scroller]:text-[11px] [&_.cm-scroller]:leading-relaxed">
+        <CodeMirror
           value={text}
-          disabled={!selected}
-          onChange={(event) => {
-            setText(event.target.value);
+          height="100%"
+          aria-label="Rust source"
+          extensions={[
+            rust(),
+            EditorView.lineWrapping,
+            keymap.of([
+              indentWithTab,
+              {
+                key: "Mod-s",
+                run: () => {
+                  void save();
+                  return true;
+                },
+              },
+            ]),
+          ]}
+          theme={theme === "dark" ? oneDark : undefined}
+          editable={selected !== null}
+          onChange={(value) => {
+            setText(value);
             setDirty(true);
           }}
-          onScroll={() => {
-            if (gutterRef.current && textareaRef.current) {
-              gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-            }
-          }}
-          className="min-h-0 flex-1 resize-none overflow-auto whitespace-pre bg-background p-2 font-mono text-[11px] leading-relaxed text-foreground outline-none"
           placeholder={selected ? "" : "Create a script to start writing Rust…"}
         />
       </div>
