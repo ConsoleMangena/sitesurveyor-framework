@@ -41,10 +41,9 @@ export function isRasterFileName(name: string): boolean {
   return lower.endsWith(".tif") || lower.endsWith(".tiff") || lower.endsWith(".geotiff");
 }
 
-/** The expression the console takes for a file in the outputs folder. */
-export function consoleReference(name: string, directory: FileDirectory = "out"): string {
-  const root = directory === "raw" ? "cfg.RAW" : "cfg.OUT";
-  return `${root} / "${name}"`;
+/** The workspace path for a file in one of the engine's folders. */
+export function filePath(name: string, directory: FileDirectory = "out"): string {
+  return `${directory === "raw" ? "raw" : "outputs"}/${name}`;
 }
 
 /** A modified time as the file manager shows it: sortable, unambiguous, compact. */
@@ -76,17 +75,13 @@ export function sortEntries(
 }
 
 /**
- * The expression the console takes for a file anywhere in the workspace. The
- * three engine folders have a name in `cfg`; scripts do not, so they keep their
- * workspace path rather than a fake constant.
+ * The workspace path of an entry, which is what the API and the file manager
+ * take. The root is the workspace itself, so `outputs/2024/ndvi.tif` is already
+ * the whole answer — there is nothing to translate it into.
  */
-export function workspaceConsoleReference(path: string): string | null {
-  const [root, ...rest] = path.split("/").filter(Boolean);
-  const tail = rest.join("/");
-  if (!tail) return null;
-  const constant = root === "outputs" ? "cfg.OUT" : root === "raw" ? "cfg.RAW" : root === "external" ? "cfg.EXTERNAL" : null;
-  if (!constant) return null;
-  return `${constant} / "${tail}"`;
+export function workspacePath(path: string): string | null {
+  const trimmed = path.replace(/^\/+|\/+$/g, "");
+  return trimmed ? trimmed : null;
 }
 
 /** Files grouped by kind, in the order the panel shows them, each sorted by name. */

@@ -1,24 +1,23 @@
 /**
  * Client for the Earth Observation engine.
  *
- * The engine is a service over HTTP (`apps/engine-rs`), reached the same way
- * from both hosts:
- *  - Hosted: the workspace's deployed engine, named by the build or typed in.
- *  - This machine: an engine already listening on a loopback port, for an
- *    analyst running one beside the app. Nothing is spawned for them.
+ * The engine is a service over HTTP (`apps/engine-rs`), and it runs in a Docker
+ * container on the analyst's own machine: the desktop shell starts that
+ * container and tells this client which loopback port it answers on and what
+ * token it was given. A browser has no container and no shell, which is why the
+ * Sandbox page does not exist there.
  *
  * Credentials, in the order the class applies them:
- *  - an explicit token, which on the desktop is the operator's shared secret;
+ *  - the container's token, handed over by the shell (the Sandbox's own case);
  *  - otherwise the caller's session (`tokenSource`), which is a Supabase access
- *    token the engine verifies itself. That is what a browser uses, so no
- *    visitor is ever asked to hold the operator's secret.
+ *    token the engine verifies against the project's published keys.
  *
  * With neither, everything reports `null` and the workbench says the engine is
  * unavailable instead of pretending.
  */
 
 import { engineWorkspaceId } from "@/lib/activeWorkspace";
-import { isTauri } from "@/lib/desktop/tauri";
+import { invokeShell, isTauri } from "@/lib/desktop/tauri";
 import type {
   CoverageInfo,
   EngineHealth,
@@ -62,10 +61,15 @@ export function describeEngineError(detail: unknown): string {
       const { loc, msg } = item as ValidationDetail;
       const field = Array.isArray(loc)
         ? loc
-            .filter((part) => typeof part !== "string" || !["body", "query", "path"].includes(part))
+            .filter(
+              (part) =>
+                typeof part !== "string" ||
+                !["body", "query", "path"].includes(part),
+            )
             .join(".")
         : "";
-      const message = typeof msg === "string" ? msg.replace(/^Input /, "") : "is invalid";
+      const message =
+        typeof msg === "string" ? msg.replace(/^Input /, "") : "is invalid";
       return field ? `${field}: ${message}` : message;
     })
     .filter(Boolean);
@@ -79,51 +83,6 @@ export interface EngineConnection {
   token?: string;
 }
 
-export const HOSTED_ENGINE_URL_KEY = "wb:engine-url";
-export const HOSTED_ENGINE_TOKEN_KEY = "wb:engine-token";
-
-/**
- * Which backend the Sandbox works against.
- *
- * `cloud` is the deployed engine: the workspace's folders, its saved tokens,
- * and a survey that keeps running when the laptop closes. `local` is an engine
- * already listening on this machine: no account needed, nothing leaves the
- * disk. `auto` prefers the cloud one when there is a deployment to talk to and
- * a network to reach it, and otherwise takes what answered here — which is what
- * a desktop should do by itself.
- */
-export type EngineMode = "auto" | "cloud" | "local";
-
-export const ENGINE_MODE_KEY = "wb:engine-mode";
-
-/**
- * The engine this build talks to when nothing else is configured.
- *
- * The web bundle gets `VITE_ENGINE_URL` at build time. A desktop install is
- * built on the analyst's machine with no deployment variables to read, so it
- * carries the deployed engine here instead — otherwise a signed-in desktop has
- * no way to reach its own workspace at all.
- */
-export const DEPLOYED_ENGINE_URL = "https://engine-rs-production-d4ad4309.up.railway.app";
-
-export function storedEngineMode(): EngineMode {
-  try {
-    const value = localStorage.getItem(ENGINE_MODE_KEY);
-    if (value === "cloud" || value === "local" || value === "auto") return value;
-  } catch {
-    // Storage unavailable: the default is the right answer anyway.
-  }
-  return "auto";
-}
-
-export function storeEngineMode(mode: EngineMode): void {
-  try {
-    localStorage.setItem(ENGINE_MODE_KEY, mode);
-  } catch {
-    // Nothing to persist to; the in-memory choice still applies this session.
-  }
-}
-
 /**
  * Where a request's credential comes from when the caller did not supply one.
  *
@@ -135,137 +94,53 @@ export function storeEngineMode(mode: EngineMode): void {
 export type EngineTokenSource = () => Promise<string | null>;
 
 /**
- * The engine URL the deployment ships with, if the build sets one.
+ * What the desktop shell says about the engine it runs.
  *
- * A web deployment points its users at a hosted engine with `VITE_ENGINE_URL`.
- * A desktop install has no deployment variables to read, so it carries the
- * deployed engine here instead. The token is never baked into a bundle: it is
- * an operator-typed value kept in this browser.
+ * The Sandbox is a desktop feature: the shell pulls the image, starts the
+ * container on this machine and hands the page a port and a token. There is no
+ * hosted engine and no fallback to one.
  */
-export function defaultHostedEngineUrl(): string | null {
-  const raw = (import.meta.env.VITE_ENGINE_URL as string | undefined)?.trim();
-  if (raw) return raw.replace(/\/$/, "");
-  return isTauri() ? DEPLOYED_ENGINE_URL : null;
+export interface EngineHostStatus {
+  docker: boolean;
+  running: boolean;
+  port: number | null;
+  token: string | null;
+  image: string;
+  error: string | null;
 }
 
-function hostedFromStorage(): EngineConnection | null {
-  let storedUrl = "";
-  let storedToken = "";
-  try {
-    storedUrl = localStorage.getItem(HOSTED_ENGINE_URL_KEY)?.trim() ?? "";
-    // A browser signs in; it does not hold the operator's shared secret. Any
-    // token an earlier build left here is dropped rather than sent again.
-    if (isTauri()) {
-      storedToken = localStorage.getItem(HOSTED_ENGINE_TOKEN_KEY)?.trim() ?? "";
-    } else {
-      localStorage.removeItem(HOSTED_ENGINE_TOKEN_KEY);
-    }
-  } catch {
-    // Storage unavailable (private mode): the build's default still applies.
-  }
-  const baseUrl = storedUrl || defaultHostedEngineUrl();
-  if (!baseUrl) return null;
-  return {
-    baseUrl: baseUrl.replace(/\/$/, ""),
-    token: storedToken || undefined,
-  };
+/** What the shell knows, without starting anything. Null outside the shell. */
+export async function desktopEngineStatus(): Promise<EngineHostStatus | null> {
+  if (!isTauri()) return null;
+  return invokeShell<EngineHostStatus>("engine_status").catch(() => null);
 }
 
 /**
- * Where a developer's own engine listens when the app runs on this machine.
+ * Ask the shell to have the engine running, and return where it answers.
  *
- * The engine's default port is 8642; 8771 is what the project's own dev
- * scripts use, and 8000 is the conventional port someone starts a service on by
- * hand. Probing them means a local sandbox connects by itself instead of asking
- * for a URL that is the same every time.
- */
-export const LOOPBACK_ENGINE_URLS = ["http://127.0.0.1:8642", "http://127.0.0.1:8771", "http://127.0.0.1:8000"] as const;
-
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-
-/** Whether a hostname means "this machine", where probing is worth doing. */
-export function isLoopbackHost(hostname: string): boolean {
-  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
-}
-
-/** True when a probe of this machine's ports can mean anything. */
-function browsingFromThisMachine(): boolean {
-  if (isTauri()) return true;
-  try {
-    return isLoopbackHost(window.location.hostname);
-  } catch {
-    return false;
-  }
-}
-
-/** The first engine answering `/health` on this machine, if any. */
-async function loopbackEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
-  if (!browsingFromThisMachine()) return null;
-
-  // A probe must not hold the connect screen: nothing listening answers with a
-  // refused connection at once, and a hung port is cut off after 1.5 s.
-  const probes = LOOPBACK_ENGINE_URLS.map(async (baseUrl) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
-    try {
-      const response = await fetch(`${baseUrl}/health`, { signal: controller.signal });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return baseUrl;
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-
-  const settled = await Promise.allSettled(probes);
-  // Keep the documented order: the first candidate that answered wins.
-  const found = settled
-    .map((result, index) => (result.status === "fulfilled" ? index : -1))
-    .filter((index) => index >= 0)
-    .sort((a, b) => a - b)[0];
-  if (found === undefined) return null;
-
-  const baseUrl = LOOPBACK_ENGINE_URLS[found];
-  onLog(`engine: a local engine answered at ${baseUrl}`);
-  return { baseUrl };
-}
-
-/**
- * Resolve the engine.
- *
- * The order depends on `mode`. A signed-in install wants the cloud engine: its
- * workspace's folders, its archive in Storage, the tokens that workspace saved.
- * An analyst who chose this machine wants whatever engine is listening here.
- * Without a choice, the deployment comes first and a loopback engine is the
- * fallback, which is what lets a developer's engine be picked up by itself.
+ * The shell pulls the image when it is missing, starts the container on a free
+ * loopback port with a token kept beside its workspace, and waits for `/health`
+ * — so the first call is slow (a pull) and later ones are quick. A shell
+ * without Docker throws with the sentence the page shows; a browser has no
+ * shell and no engine, and returns null rather than pretending.
  */
 export async function connectEngine(
   onLog: (line: string) => void,
-  options: { mode?: EngineMode } = {},
 ): Promise<EngineConnection | null> {
-  const mode = options.mode ?? storedEngineMode();
-  const online = typeof navigator === "undefined" || navigator.onLine !== false;
-
-  if (mode !== "local" && online) {
-    const hosted = hostedFromStorage();
-    if (hosted) {
-      onLog(`engine: ${hosted.baseUrl} — online workspace`);
-      return hosted;
-    }
+  if (!isTauri()) return null;
+  const status = await invokeShell<EngineHostStatus>("engine_start");
+  if (!status) {
+    throw new Error(
+      "the desktop shell did not answer; restart the app and try again",
+    );
   }
-
-  const local = await loopbackEngine(onLog);
-  if (local) return local;
-
-  // Offline, or nothing is listening here: the deployment is still the only
-  // engine a browser has, and often the one that recovers first on a desktop.
-  if (mode !== "local") {
-    const hosted = hostedFromStorage();
-    if (hosted) {
-      onLog(`engine: ${hosted.baseUrl} — online workspace`);
-      return hosted;
-    }
+  if (!status.running || !status.port) {
+    throw new Error(status.error ?? "the engine container did not start");
   }
-  return null;
+  onLog(
+    `engine: ${status.image} · 127.0.0.1:${status.port} · the container on this machine`,
+  );
+  return { port: status.port, token: status.token ?? undefined };
 }
 
 export interface TileOptions {
@@ -285,23 +160,6 @@ export type EngineSecretKey = "sliderule_api_key" | "earthdata_token";
 
 export interface SecretsReport {
   secrets: Record<string, SecretStatus>;
-}
-
-/** The AOI on the map, sent with a console run so `aoi` is bound in the snippet. */
-export interface ConsoleSite {
-  lat: number;
-  lon: number;
-  half_deg: number;
-  client?: string | null;
-  address?: string | null;
-  polygon?: Array<[number, number]> | null;
-}
-
-/** One saved console snippet, as the engine's /scripts list reports it. */
-export interface ScriptFile {
-  name: string;
-  size_bytes: number;
-  mtime: number;
 }
 
 /** A geodetic source the engine implements (satellite measurement, not imagery). */
@@ -339,24 +197,12 @@ export class EngineApi {
       tokenSource?: EngineTokenSource;
     } = {},
   ) {
-    this.baseUrl = (options.baseUrl ?? `http://127.0.0.1:${port ?? 0}`).replace(/\/$/, "");
+    this.baseUrl = (options.baseUrl ?? `http://127.0.0.1:${port ?? 0}`).replace(
+      /\/$/,
+      "",
+    );
     this.token = options.token || undefined;
     this.tokenSource = options.tokenSource;
-  }
-
-  /**
-   * Whether this connection leaves this machine.
-   *
-   * The two backends look identical on screen and behave nothing alike — one
-   * archives into the workspace, one writes to the disk in front of you — so
-   * the status bar names which one answered.
-   */
-  get isRemote(): boolean {
-    try {
-      return !isLoopbackHost(new URL(this.baseUrl).hostname);
-    } catch {
-      return true;
-    }
   }
 
   private async credential(): Promise<string | undefined> {
@@ -407,7 +253,9 @@ export class EngineApi {
       // A body that is not JSON says nothing more than the status does.
     }
     const reason = detail || response.statusText;
-    return new Error(`${path} → HTTP ${response.status}${reason ? ` — ${reason}` : ""}`);
+    return new Error(
+      `${path} → HTTP ${response.status}${reason ? ` — ${reason}` : ""}`,
+    );
   }
 
   private async get<T>(path: string): Promise<T> {
@@ -443,10 +291,15 @@ export class EngineApi {
   }
 
   coverage(lat: number, lon: number, halfDeg = 0.12): Promise<CoverageInfo> {
-    return this.get<CoverageInfo>(`/coverage?lat=${lat}&lon=${lon}&half_deg=${halfDeg}`);
+    return this.get<CoverageInfo>(
+      `/coverage?lat=${lat}&lon=${lon}&half_deg=${halfDeg}`,
+    );
   }
 
-  constraints(): Promise<{ options: Record<string, string[]>; active: Record<string, string[]> }> {
+  constraints(): Promise<{
+    options: Record<string, string[]>;
+    active: Record<string, string[]>;
+  }> {
     return this.get("/constraints");
   }
 
@@ -464,7 +317,9 @@ export class EngineApi {
 
   stats(layerId: string, band?: string): Promise<LayerStats> {
     const query = band ? `?band=${encodeURIComponent(band)}` : "";
-    return this.get<LayerStats>(`/layers/${encodeURIComponent(layerId)}/stats${query}`);
+    return this.get<LayerStats>(
+      `/layers/${encodeURIComponent(layerId)}/stats${query}`,
+    );
   }
 
   sites(): Promise<SiteTable[]> {
@@ -476,25 +331,43 @@ export class EngineApi {
    * `raw` is what a fetch downloaded — the inputs a survey actually read.
    */
   files(directory: FileDirectory = "out"): Promise<FileArtifact[]> {
-    return this.get<FileArtifact[]>(`/files?dir=${encodeURIComponent(directory)}`);
+    return this.get<FileArtifact[]>(
+      `/files?dir=${encodeURIComponent(directory)}`,
+    );
   }
 
   /** Bring one archived file back into the folder the engine reads. */
-  restoreArtifact(path: string): Promise<{ name: string; path: string; bytes: number }> {
-    return this.post<{ name: string; path: string; bytes: number }>("/artifacts/restore", { path });
+  restoreArtifact(
+    path: string,
+  ): Promise<{ name: string; path: string; bytes: number }> {
+    return this.post<{ name: string; path: string; bytes: number }>(
+      "/artifacts/restore",
+      { path },
+    );
   }
 
-
-  async identify(layerIds: string[], lat: number, lon: number): Promise<import("./types").IdentifyResult[]> {
+  async identify(
+    layerIds: string[],
+    lat: number,
+    lon: number,
+  ): Promise<import("./types").IdentifyResult[]> {
     const query = `layers=${encodeURIComponent(layerIds.join(","))}&lat=${lat}&lon=${lon}`;
     return this.get<import("./types").IdentifyResult[]>(`/identify?${query}`);
   }
 
-  fetch(mode: "missing" | "all", force = false, options?: RunOptions): Promise<JobInfo> {
+  fetch(
+    mode: "missing" | "all",
+    force = false,
+    options?: RunOptions,
+  ): Promise<JobInfo> {
     return this.post<JobInfo>("/fetch", { mode, force, ...options });
   }
 
-  run(categories: string[], weights: WeightSets, options?: RunOptions): Promise<JobInfo> {
+  run(
+    categories: string[],
+    weights: WeightSets,
+    options?: RunOptions,
+  ): Promise<JobInfo> {
     return this.post<JobInfo>("/run", { categories, weights, ...options });
   }
 
@@ -504,19 +377,6 @@ export class EngineApi {
 
   dossier(): Promise<JobInfo> {
     return this.post<JobInfo>("/dossier");
-  }
-
-  /**
-   * Run a snippet. `site` is the AOI on the map: the engine applies it and binds
-   * `aoi`/`geometry` in the snippet, so code processes the drawn area.
-   */
-  exec(code: string, timeoutSeconds = 300, stateful = false, site: ConsoleSite | null = null): Promise<JobInfo> {
-    return this.post<JobInfo>("/exec", {
-      code,
-      timeout_seconds: timeoutSeconds,
-      stateful,
-      ...(site ? { site } : {}),
-    });
   }
 
   /**
@@ -530,17 +390,10 @@ export class EngineApi {
   }
 
   /** Save (or clear, with an empty string) one or both geodetic credentials. */
-  setSecrets(payload: Partial<Record<EngineSecretKey, string>>): Promise<SecretsReport> {
+  setSecrets(
+    payload: Partial<Record<EngineSecretKey, string>>,
+  ): Promise<SecretsReport> {
     return this.post<SecretsReport>("/settings/secrets", payload);
-  }
-
-  restartConsole(): Promise<{ status: string }> {
-    return this.post<{ status: string }>("/console/restart");
-  }
-
-  /** Saved console snippets: real .py files in the workspace, not in outputs/. */
-  scripts(): Promise<ScriptFile[]> {
-    return this.get<ScriptFile[]>("/scripts");
   }
 
   /**
@@ -550,39 +403,25 @@ export class EngineApi {
    * report cannot show different numbers for one AOI.
    */
   geodetic(overlays: readonly string[]): Promise<GeodeticResponse> {
-    const query = overlays.length ? `?overlays=${encodeURIComponent(overlays.join(","))}` : "";
+    const query = overlays.length
+      ? `?overlays=${encodeURIComponent(overlays.join(","))}`
+      : "";
     return this.get<GeodeticResponse>(`/geodetic${query}`);
-  }
-
-  async readScript(name: string): Promise<string> {
-    const payload = await this.get<{ code: string }>(`/scripts/${encodeURIComponent(name)}`);
-    return payload.code;
-  }
-
-  async saveScript(name: string, code: string): Promise<void> {
-    const path = `/scripts/${encodeURIComponent(name)}`;
-    const response = await this._fetch(`${this.baseUrl}${path}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-    if (!response.ok) throw await this.failure(path, response);
-  }
-
-  async deleteScript(name: string): Promise<void> {
-    const path = `/scripts/${encodeURIComponent(name)}`;
-    const response = await this._fetch(`${this.baseUrl}${path}`, { method: "DELETE" });
-    if (!response.ok) throw await this.failure(path, response);
   }
 
   /** Install the user-set DE Africa token on this engine (never echoed back). */
   setToken(token: string): Promise<{ configured: boolean; source: string }> {
-    return this.post<{ configured: boolean; source: string }>("/settings/token", { token });
+    return this.post<{ configured: boolean; source: string }>(
+      "/settings/token",
+      { token },
+    );
   }
 
   /** `/ws` — one folder of the sandbox workspace, as the file manager browses it. */
   workspace(path = ""): Promise<import("./types").WorkspaceListing> {
-    return this.get<import("./types").WorkspaceListing>(`/ws?path=${encodeURIComponent(path)}`);
+    return this.get<import("./types").WorkspaceListing>(
+      `/ws?path=${encodeURIComponent(path)}`,
+    );
   }
 
   /**
@@ -604,11 +443,16 @@ export class EngineApi {
     return this.post("/ws/rename", { path, name });
   }
 
-  async deleteWorkspaceEntry(path: string, recursive = false): Promise<unknown> {
+  async deleteWorkspaceEntry(
+    path: string,
+    recursive = false,
+  ): Promise<unknown> {
     const query = new URLSearchParams({ path });
     if (recursive) query.set("recursive", "true");
     const target = `/ws?${query.toString()}`;
-    const response = await this._fetch(`${this.baseUrl}${target}`, { method: "DELETE" });
+    const response = await this._fetch(`${this.baseUrl}${target}`, {
+      method: "DELETE",
+    });
     if (!response.ok) throw await this.failure(target, response);
     return response.json();
   }
@@ -617,7 +461,10 @@ export class EngineApi {
     const form = new FormData();
     form.append("file", file);
     const target = `/ws/upload?path=${encodeURIComponent(path)}`;
-    const response = await this._fetch(`${this.baseUrl}${target}`, { method: "POST", body: form });
+    const response = await this._fetch(`${this.baseUrl}${target}`, {
+      method: "POST",
+      body: form,
+    });
     if (!response.ok) throw await this.failure(target, response);
     return response.json();
   }
@@ -634,7 +481,9 @@ export class EngineApi {
 
   /** A file's text, for the editor and the preview pane. */
   readWorkspaceText(path: string): Promise<import("./types").WorkspaceText> {
-    return this.get<import("./types").WorkspaceText>(`/ws/text?path=${encodeURIComponent(path)}`);
+    return this.get<import("./types").WorkspaceText>(
+      `/ws/text?path=${encodeURIComponent(path)}`,
+    );
   }
 
   /** Make a new text file in the folder named by its path. */
@@ -665,21 +514,30 @@ export class EngineApi {
   }
 
   async deleteLayer(layerId: string): Promise<unknown> {
-    const response = await this._fetch(`${this.baseUrl}/layers/${encodeURIComponent(layerId)}`, {
-      method: "DELETE",
-    });
+    const response = await this._fetch(
+      `${this.baseUrl}/layers/${encodeURIComponent(layerId)}`,
+      {
+        method: "DELETE",
+      },
+    );
     if (!response.ok) throw await this.failure("DELETE layer", response);
     return response.json();
   }
 
   setTarget(payload: {
-    lat: number; lon: number; half_deg: number; client: string; address: string;
+    lat: number;
+    lon: number;
+    half_deg: number;
+    client: string;
+    address: string;
     polygon?: Array<[number, number]> | null;
   }): Promise<unknown> {
     return this.post("/target", payload);
   }
 
-  clearCache(target: "raw" | "outputs"): Promise<{ target: string; files_removed: number; bytes_freed: number }> {
+  clearCache(
+    target: "raw" | "outputs",
+  ): Promise<{ target: string; files_removed: number; bytes_freed: number }> {
     return this.post("/cache/clear", { target });
   }
 
@@ -687,14 +545,19 @@ export class EngineApi {
     return this.post("/outcomes", outcome);
   }
 
-  outcomes(category?: string): Promise<{ records: OutcomeRecord[]; summary: OutcomeSummary }> {
+  outcomes(
+    category?: string,
+  ): Promise<{ records: OutcomeRecord[]; summary: OutcomeSummary }> {
     const query = category ? `?category=${encodeURIComponent(category)}` : "";
     return this.get(`/outcomes${query}`);
   }
 
   fileUrl(name: string, directory: FileDirectory = "out"): string {
-    const folder = directory === "out" ? "" : `?dir=${encodeURIComponent(directory)}`;
-    return this.withToken(`${this.baseUrl}/files/${encodeURIComponent(name)}${folder}`);
+    const folder =
+      directory === "out" ? "" : `?dir=${encodeURIComponent(directory)}`;
+    return this.withToken(
+      `${this.baseUrl}/files/${encodeURIComponent(name)}${folder}`,
+    );
   }
 
   /**
@@ -713,16 +576,28 @@ export class EngineApi {
     return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
   }
 
-  tileUrl(layerId: string, cmap: string, clip: string, options: TileOptions = {}): string {
+  tileUrl(
+    layerId: string,
+    cmap: string,
+    clip: string,
+    options: TileOptions = {},
+  ): string {
     const params = new URLSearchParams({ cmap, clip });
     if (options.band) params.set("band", options.band);
     if (options.vmin != null) params.set("vmin", String(options.vmin));
     if (options.vmax != null) params.set("vmax", String(options.vmax));
-    return this.withToken(`${this.baseUrl}/tiles/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?${params.toString()}`);
+    return this.withToken(
+      `${this.baseUrl}/tiles/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?${params.toString()}`,
+    );
   }
 
-  rgbTileUrl(layerId: string, bands: string[] = ["red", "green", "blue"]): string {
-    return this.withToken(`${this.baseUrl}/tiles-rgb/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?bands=${encodeURIComponent(bands.join(","))}`);
+  rgbTileUrl(
+    layerId: string,
+    bands: string[] = ["red", "green", "blue"],
+  ): string {
+    return this.withToken(
+      `${this.baseUrl}/tiles-rgb/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?bands=${encodeURIComponent(bands.join(","))}`,
+    );
   }
 
   /** Fetch a saved artifact through the authenticated transport. */
@@ -750,10 +625,14 @@ export class EngineApi {
   ): void {
     const token = this.urlToken();
     const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : "";
-    const source = new EventSource(`${this.baseUrl}/jobs/${jobId}/events${tokenQuery}`);
+    const source = new EventSource(
+      `${this.baseUrl}/jobs/${jobId}/events${tokenQuery}`,
+    );
     source.onmessage = (message) => {
       try {
-        handlers.onEvent(JSON.parse(message.data) as import("./types").JobEvent);
+        handlers.onEvent(
+          JSON.parse(message.data) as import("./types").JobEvent,
+        );
       } catch {
         // Keep the stream alive on a malformed frame.
       }
@@ -761,7 +640,9 @@ export class EngineApi {
     source.onerror = () => {
       source.close();
       void this.get<JobInfo>(`/jobs/${jobId}`)
-        .then((job) => handlers.onDone(job.status === "error" ? job.error : null))
+        .then((job) =>
+          handlers.onDone(job.status === "error" ? job.error : null),
+        )
         .catch(() => handlers.onDone("connection lost"));
     };
   }

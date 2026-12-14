@@ -23,6 +23,7 @@ import AuthCallbackPage from "./pages/auth/AuthCallbackPage";
 import AccountSecurityPage from "./pages/auth/AccountSecurityPage";
 import OnboardingPage from "./pages/auth/OnboardingPage";
 import { useNoIndexAppRoutes } from "./hooks/useNoIndexAppRoutes.ts";
+import { isTauri } from "./lib/desktop/tauri";
 
 /** Keeps the signed-in routes out of the search index. */
 function RouteRobots() {
@@ -43,6 +44,18 @@ function lazyPublic(element: React.ReactNode) {
       </Suspense>
     </PublicWebOnly>
   );
+}
+
+/**
+ * The Sandbox is a desktop feature: the Tauri shell runs the Rust Earth
+ * Observation engine in a local Docker container on the user's own machine, so
+ * the web build has no engine for the page to talk to. A browser that reaches
+ * the path is sent back to the workspace instead of being shown a page that
+ * could only fail to connect.
+ */
+function DesktopOnlySandbox({ children }: { children: React.ReactNode }) {
+  if (!isTauri()) return <Navigate to="/workspace" replace />;
+  return <>{children}</>;
 }
 import {
   getCurrentAppUserWithDiagnostics,
@@ -427,14 +440,18 @@ export default function App() {
             <Route path="/workspace/*" element={
               <WorkspaceRouter />
             } />
-            {/* The Sandbox: a QGIS-style window over the
-                Earth Observation engine, opened by the desktop shell. */}
+            {/* The Sandbox: a QGIS-style window over the Earth Observation
+                engine. Desktop only — the shell runs that engine in a local
+                Docker container on the user's own machine, so a browser is
+                sent home rather than shown a page with nothing to connect to. */}
             <Route
               path="/workbench"
               element={
-                <Suspense fallback={<PageLoader />}>
-                  <WorkbenchPage />
-                </Suspense>
+                <DesktopOnlySandbox>
+                  <Suspense fallback={<PageLoader />}>
+                    <WorkbenchPage />
+                  </Suspense>
+                </DesktopOnlySandbox>
               }
             />
             <Route path="*" element={<AppErrorPage kind="not-found" />} />

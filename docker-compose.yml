@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
       args:
         # Required: the build fails if these are unset. Supply them in your
-        # shell or a local .env file (see README, "Docker").
+        # shell or a local .env file.
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL before running docker compose}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?Set VITE_SUPABASE_ANON_KEY before running docker compose}
         VITE_SOLANA_CLUSTER: ${VITE_SOLANA_CLUSTER:-devnet}

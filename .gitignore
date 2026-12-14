@@ -41,16 +41,6 @@ supabase/bundle_apply_in_dashboard.sql
 # Paper deposit artifacts (generated; see paper/zenodo-metadata.md)
 /paper-source.zip
 
-# Python engine (apps/engine)
-__pycache__/
-*.py[cod]
-.venv/
-.venv*/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-apps/engine/worker.lock
-
 # Test coverage output
 coverage/
 apps/web/coverage/
@@ -114,18 +104,6 @@ shadcn-admin/
 /manifests-v2/
 /metadata/
 /PROMO_VIDEO.md
-
-# Engine evaluation scratch (synthetic AOIs + generated reports)
-apps/engine/.eval-cache/
-apps/engine/reports/
-
-# Engine local run artifacts (maps, tables, dossiers the engines write)
-apps/engine/outputs/
-# Geodetic work caches: downloaded COG tiles and geoid grids live here.
-apps/engine/geodetic/
-
-# Engine satellite layer cache (fetched DE Africa rasters, per AOI)
-apps/engine/data/raw/
 
 # Filled per submission from Partner Center > Product identity
 identity.json

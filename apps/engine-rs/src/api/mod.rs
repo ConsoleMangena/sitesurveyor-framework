@@ -141,24 +141,14 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .post(files::ws_create_text)
                 .put(files::ws_save_text),
         )
-        .route("/scripts", get(scripts))
-        .route(
-            "/scripts/:name",
-            get(script).put(save_script).delete(delete_script),
-        )
         .route("/settings/secrets", get(secrets).post(set_secrets))
         .route("/settings/token", post(set_token))
         .route("/outcomes", get(outcomes).post(record_outcome))
-        .route(
-            "/console/restart",
-            post(not_ported("Restarting the console")),
-        )
         .route("/cache/clear", post(not_ported("Clearing the fetch cache")))
         .route("/fetch", post(not_ported("Fetching layers")))
         .route("/run", post(not_ported("Running a survey")))
         .route("/timeseries", post(not_ported("The time-series tool")))
         .route("/dossier", post(not_ported("Building a dossier")))
-        .route("/exec", post(not_ported("The console runner")))
         .route("/jobs/:id", get(not_ported("Job results")))
         .route("/jobs/:id/events", get(not_ported("Job events")))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
@@ -626,80 +616,6 @@ async fn set_token(
         "configured": configured,
         "source": if configured { "user" } else { "none" },
     })))
-}
-
-fn script_files(directory: &std::path::Path) -> Vec<Value> {
-    let mut scripts = Vec::new();
-    if let Ok(read) = std::fs::read_dir(directory) {
-        for item in read.flatten() {
-            if let Ok(meta) = item.metadata() {
-                if !meta.is_file() {
-                    continue;
-                }
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|elapsed| elapsed.as_secs())
-                    .unwrap_or(0);
-                scripts.push(json!({
-                    "name": item.file_name().to_string_lossy(),
-                    "size_bytes": meta.len(),
-                    "mtime": mtime,
-                }));
-            }
-        }
-    }
-    scripts
-}
-
-async fn scripts(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!(script_files(&state.config.scripts_dir())))
-}
-
-fn script_path(directory: &std::path::Path, name: &str) -> Result<std::path::PathBuf, ApiError> {
-    let decoded = percent_decode(name);
-    if decoded.contains('/') || decoded.contains('\\') || decoded.contains("..") {
-        return Err(ApiError::bad_request("a script name is one file name"));
-    }
-    std::fs::create_dir_all(directory).map_err(ApiError::internal)?;
-    Ok(directory.join(decoded))
-}
-
-async fn script(
-    State(state): State<Arc<AppState>>,
-    AxumPath(name): AxumPath<String>,
-) -> Result<Json<Value>, ApiError> {
-    let path = script_path(&state.config.scripts_dir(), &name)?;
-    let code = std::fs::read_to_string(&path)
-        .map_err(|error| ApiError::not_found(format!("no saved script '{name}': {error}")))?;
-    Ok(Json(json!({ "code": code })))
-}
-
-async fn save_script(
-    State(state): State<Arc<AppState>>,
-    AxumPath(name): AxumPath<String>,
-    Json(payload): Json<Value>,
-) -> Result<Json<Value>, ApiError> {
-    let path = script_path(&state.config.scripts_dir(), &name)?;
-    let code = payload
-        .get("code")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ApiError::bad_request("a script body needs a 'code' string"))?;
-    std::fs::write(&path, code).map_err(ApiError::internal)?;
-    Ok(Json(
-        json!({ "name": percent_decode(&name), "bytes": code.len() }),
-    ))
-}
-
-async fn delete_script(
-    State(state): State<Arc<AppState>>,
-    AxumPath(name): AxumPath<String>,
-) -> Result<Json<Value>, ApiError> {
-    let path = script_path(&state.config.scripts_dir(), &name)?;
-    std::fs::remove_file(&path)
-        .map_err(|error| ApiError::not_found(format!("no saved script '{name}': {error}")))?;
-    Ok(Json(json!({ "deleted": percent_decode(&name) })))
 }
 
 #[derive(Debug, Deserialize)]

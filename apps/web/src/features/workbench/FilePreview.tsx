@@ -9,7 +9,7 @@
 
 import { Download, Eye, FileText, Layers, Loader2, SquarePen, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { formatBytes, formatWhen, workspaceConsoleReference } from "./fileList";
+import { formatBytes, formatWhen, workspacePath } from "./fileList";
 import { isImageFileName, isTextFileName, previewText, tablePreview } from "./preview";
 import type { WorkspaceEntry } from "./types";
 import type { EngineApi } from "./engineApi";
@@ -73,7 +73,7 @@ export default function FilePreview({ entry, api, onEdit, onAddVector, onShowLay
 
   const canShowLayer = entry.type === "file" && entry.kind === "raster" && entry.path.startsWith("outputs/") && entry.path.split("/").length === 2;
   const isVector = entry.type === "file" && (entry.name.toLowerCase().endsWith(".geojson") || entry.name.toLowerCase().endsWith(".kml"));
-  const expression = workspaceConsoleReference(entry.path);
+  const expression = workspacePath(entry.path);
   const table = !loading && text && entry.name.toLowerCase().endsWith(".csv") ? tablePreview(text) : null;
   const shown = !loading && text && !table ? previewText(text) : null;
 

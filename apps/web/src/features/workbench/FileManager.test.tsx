@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import FileManager from "./FileManager";
-import { formatWhen, sortEntries, workspaceConsoleReference } from "./fileList";
+import { formatWhen, sortEntries, workspacePath } from "./fileList";
 import type { EngineApi } from "./engineApi";
 import type { WorkspaceEntry, WorkspaceListing } from "./types";
 import { useWorkbenchStore } from "./workbench-store";
@@ -234,7 +234,9 @@ describe("FileManager", () => {
     await waitFor(() => expect(screen.getByText("ndvi.tif")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Copy the console path of ndvi.tif" }));
     await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('cfg.OUT / "ndvi.tif"'),
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "outputs/ndvi.tif",
+      ),
     );
   });
 
@@ -334,7 +336,7 @@ describe("FileManager", () => {
     fireEvent.click(screen.getByText("notes.md"));
     await waitFor(() => expect(screen.getByText(/print\('hello'\)/)).toBeTruthy());
     // The pane says what it is looking at, including the console expression.
-    expect(screen.getByText('cfg.OUT / "notes.md"')).toBeTruthy();
+    expect(screen.getAllByText("outputs/notes.md").length).toBeGreaterThan(0);
   });
 
   it("previews an image from the workspace and hands a raster to the tree", async () => {
@@ -426,12 +428,11 @@ describe("fileList for the workspace", () => {
   });
 
   it("writes the expression for each engine folder, and none for scripts", () => {
-    expect(workspaceConsoleReference("outputs/ndvi.tif")).toBe('cfg.OUT / "ndvi.tif"');
-    expect(workspaceConsoleReference("outputs/2024/ndvi.tif")).toBe('cfg.OUT / "2024/ndvi.tif"');
-    expect(workspaceConsoleReference("raw/scene.tif")).toBe('cfg.RAW / "scene.tif"');
-    expect(workspaceConsoleReference("external/user.tif")).toBe('cfg.EXTERNAL / "user.tif"');
-    expect(workspaceConsoleReference("scripts/ndvi_check.py")).toBeNull();
-    expect(workspaceConsoleReference("outputs")).toBeNull();
+    expect(workspacePath("outputs/ndvi.tif")).toBe("outputs/ndvi.tif");
+    expect(workspacePath("outputs/2024/ndvi.tif")).toBe("outputs/2024/ndvi.tif");
+    expect(workspacePath("raw/scene.tif")).toBe("raw/scene.tif");
+    expect(workspacePath("/outputs/ndvi.tif/")).toBe("outputs/ndvi.tif");
+    expect(workspacePath("")).toBeNull();
   });
 
   it("shows a modified time, or nothing at all", () => {

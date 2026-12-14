@@ -3,7 +3,9 @@
 A Tauri (Rust) shell that packages the shared web app (`apps/web`) as a native
 desktop window. The shell owns no business logic — authentication, data, AI
 chat and payments all stay in the frontend and the Supabase edge functions.
-What it adds is a native window, a taskbar entry and installers.
+What it adds is a native window, a taskbar entry and installers — plus the
+Earth Observation engine behind the desktop-only Sandbox, which it runs in a
+local Docker container.
 
 ## Requirements
 
@@ -13,9 +15,14 @@ What it adds is a native window, a taskbar entry and installers.
 | Rust stable (MSVC) | Compiles the shell | `rustup default stable-x86_64-pc-windows-msvc` |
 | Visual Studio Build Tools | Links the shell on Windows | "Desktop development with C++" workload; the Windows SDK comes with it |
 | WebView2 Runtime | Renders the window | Preinstalled on Windows 11; the installer offers a bootstrapper otherwise |
+| Docker | Runs the Sandbox's Earth Observation engine | A **runtime** requirement, not a build one: the Sandbox is desktop-only and its engine runs in a local container (see [The Sandbox engine](#the-sandbox-engine)) |
 
 macOS needs the Xcode command line tools; Linux needs `webkit2gtk`, `libayatana-appindicator`
 and `librsvg` (`tauri info` lists what is missing).
+
+Docker is only needed to *use* the Sandbox: the rest of the app — auth, projects, surveys,
+exports — works without it, and the shell reports a missing Docker as a sentence in the
+Sandbox's status rather than failing to start.
 
 Check the toolchain with:
 
@@ -55,19 +62,16 @@ Beyond the window and installers, the shell now provides (all granted in
   storage is backed by the OS credential manager (shell commands
   `keychain_store` / `keychain_load` / `keychain_delete`) instead of
   localStorage.
-- **Sandbox window** — the "Sandbox" button in the workspace header
-  (desktop only) opens the Earth Observation workspace in a window of its own.
-  The shell spawns nothing: it opens that window on the shared app's
-  `/workbench` route (`src-tauri/src/engine.rs`), and the page connects over
-  HTTP to the engine it was pointed at — the deployment named in
-  `apps/web/src/features/workbench/engineApi.ts`, or a loopback engine on
-  `127.0.0.1` (ports 8642, 8771, 8000) started with
-  `cd apps/engine-rs && ENGINE_STATE_DIR=./state cargo run`. What the window can
-  do is what the engine answers: folders, the layer index with statistics,
-  snippets, the saved settings; tiling, identify, fetching and the console
-  runner answer `501` until the raster pipeline is ported. The sandbox is
-  category-free by design; guided survey categories live in the workspace EO
-  flow.
+- **Sandbox window + local engine** — the "Sandbox" button in the workspace
+  header (desktop only) opens the Earth Observation workspace in a window of its
+  own, on the shared app's `/workbench` route. The shell also runs the Rust
+  engine (`apps/engine-rs`) for that window in a **local Docker container** and
+  hands the page its port and shared token; see
+  [The Sandbox engine](#the-sandbox-engine). What the window can do is what the
+  engine answers: folders, the layer index with statistics, snippets, the saved
+  settings; tiling, identify, fetching and the console runner answer `501` until
+  the raster pipeline is ported. The sandbox is category-free by design; guided
+  survey categories live in the workspace EO flow.
 - **Offline outbox** — when offline, attachment uploads are staged under the
   app data dir and flushed automatically when connectivity returns (the
   offline banner shows the queued count).
@@ -83,6 +87,70 @@ Beyond the window and installers, the shell now provides (all granted in
 Releases are built and signed by `.github/workflows/desktop-release.yml`
 (tauri-action, minisign-signed updater payloads, `latest.json` on the GitHub
 release).
+
+## The Sandbox engine
+
+The `/workbench` page is a **desktop-only** feature, and the engine behind it is the Rust
+binary in `apps/engine-rs`, published as a container image and run **on the user's machine**.
+A container is the only way to hand a user the real engine without an installer that carries
+a Python runtime: the image is built once, the shell pulls it, and the engine keeps its own
+dependencies inside.
+
+`src-tauri/src/engine.rs` owns that lifecycle, through three commands registered with the
+window:
+
+| Command | What it does |
+| --- | --- |
+| `engine_status` | Reads only: whether Docker answers, whether the container is running, its published port, the stored token, the image name and the last error |
+| `engine_start` | Pulls the image if it is missing, clears a stopped container of the same name, runs the container on a free loopback port, then polls `/health` for up to 40 s |
+| `engine_stop` | `docker rm -f sitesurveyor-engine`; the same code runs on `RunEvent::Exit`, so the container never outlives the app |
+
+`engine_status` answers one flat object, field names exactly as written:
+
+```json
+{
+  "docker": true,
+  "running": true,
+  "port": 49613,
+  "token": "…48 hex characters…",
+  "image": "ghcr.io/consolemangena/sitesurveyor-engine:2.2.2",
+  "error": null
+}
+```
+
+**Docker is required.** A machine without Docker, or with Docker Desktop not started, gets
+`docker: false` and a sentence in `error` that says which of the two it is; `engine_start`
+fails with that sentence instead of waiting. Docker is probed with
+`docker version --format {{.Server.Version}}`, and a probe that has not answered within 10 s
+counts as unavailable.
+
+**Where the state lives**, under the app data dir:
+
+```text
+<app data>/engine/state   mounted at /state: folders, outputs, settings (survives new images)
+<app data>/engine/token   the 48 hex character shared token, reused on every start
+```
+
+The token is a file because a container's environment is fixed at `docker run` time: a token
+that changed on every launch would lock the page out of an engine that is already up.
+
+**The image** is `ghcr.io/consolemangena/sitesurveyor-engine:<crate version>` — the shell's own
+`CARGO_PKG_VERSION`, so a shell release and its engine move together. `SITESURVEYOR_ENGINE_IMAGE`
+names another one, for a local build:
+
+```bash
+docker build -f apps/engine-rs/Dockerfile -t sitesurveyor-engine:dev .
+SITESURVEYOR_ENGINE_IMAGE=sitesurveyor-engine:dev npm --prefix apps/desktop run dev
+```
+
+**When it does not come up**, `engine_start` returns the last 20 lines of
+`docker logs --tail 20 sitesurveyor-engine` inside the error. From a terminal:
+
+```bash
+docker ps -a --filter name=sitesurveyor-engine
+docker logs --tail 50 sitesurveyor-engine
+docker rm -f sitesurveyor-engine      # reset; the next start recreates it
+```
 
 ## Build installers
 
@@ -119,7 +187,7 @@ apps/desktop/
     └── src/
         ├── main.rs       Desktop entry point
         ├── lib.rs        Window setup, navigation policy
-        └── engine.rs     The Sandbox window
+        └── engine.rs     The Sandbox window and the engine container
 ```
 
 ## How the shell behaves
@@ -188,6 +256,11 @@ Two consequences:
   email opens the website, not the app.
 - **One platform at a time.** Icons and the installer set are generated for the host platform;
   run `npm --prefix apps/desktop run icon` again after changing the logo.
+- **The Sandbox needs Docker.** Nothing else in the app does. Without Docker, or with Docker Desktop
+  stopped, `engine_status` says so and the Sandbox shows the reason instead of a workspace; the
+  engine's state stays under the app data dir, so installing Docker later picks up where the user
+  left off. A container started by an earlier run that was killed rather than quit is cleared by the
+  next `engine_start`, which removes anything of the same name before it runs a new one.
 
 ## Related
 

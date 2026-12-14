@@ -39,7 +39,7 @@ import {
   formatBytes,
   formatWhen,
   sortEntries,
-  workspaceConsoleReference,
+  workspacePath,
   type WorkspaceSortKey,
 } from "./fileList";
 import FilePreview from "./FilePreview";
@@ -322,7 +322,7 @@ export default function FileManager() {
   };
 
   const copyPath = async (entry: WorkspaceEntry) => {
-    const expression = workspaceConsoleReference(entry.path) ?? entry.path;
+    const expression = workspacePath(entry.path) ?? entry.path;
     try {
       await navigator.clipboard.writeText(expression);
       setCopied(entry.path);
@@ -646,7 +646,7 @@ export default function FileManager() {
                           <button
                             type="button"
                             aria-label={`Copy the console path of ${entry.name}`}
-                            title={`Copy ${workspaceConsoleReference(entry.path) ?? entry.path}`}
+                            title={`Copy ${workspacePath(entry.path) ?? entry.path}`}
                             onClick={(event) => {
                               event.stopPropagation();
                               void copyPath(entry);

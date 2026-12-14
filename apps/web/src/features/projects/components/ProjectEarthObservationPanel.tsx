@@ -82,7 +82,9 @@ export function ProjectEarthObservationPanel({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* The Sandbox is a view of this project, not a separate tool: it
-              opens against this project so its runs and files land here. */}
+              opens against this project so its runs and files land here. It is
+              a desktop feature — its engine runs in a local Docker container —
+              so a browser never gets a button that could not open one. */}
           {canOpenSandbox() ? (
             <Button
               size="sm"

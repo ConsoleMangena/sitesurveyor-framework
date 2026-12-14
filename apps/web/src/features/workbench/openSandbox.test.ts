@@ -17,17 +17,33 @@ beforeEach(() => {
 });
 
 describe("openSandbox", () => {
-  it("hands the browser the sandbox route and nothing to invoke", async () => {
+  it("gives a browser nothing to navigate to and nothing to invoke", async () => {
+    // The Sandbox ships in the desktop app only: there is no page for a
+    // browser to reach, so the open is a no-op rather than a dead route.
     const route = await openSandbox();
 
-    expect(route).toBe("/workbench");
+    expect(route).toBeNull();
     expect(invokeShell).not.toHaveBeenCalled();
   });
 
-  it("carries the place in the route the browser navigates to", async () => {
-    const route = await openSandbox({ lat: -19.50487, lon: 29.84598, halfDeg: 0.12 });
+  it("leaves no handoff behind in a browser window that cannot use it", async () => {
+    await expect(
+      openSandbox({ lat: -19.50487, lon: 29.84598, halfDeg: 0.12, projectId: "project-1" }),
+    ).resolves.toBeNull();
 
-    expect(route).toBe("/workbench?lat=-19.50487&lon=29.84598&halfDeg=0.12");
+    expect(localStorage.getItem("wb:handoff-aoi")).toBeNull();
+    expect(localStorage.getItem("wb:handoff-project")).toBeNull();
+  });
+
+  it("still builds the desktop window's route from a place", () => {
+    // The shell's window is loaded at this path, so the handoff shape has to
+    // keep turning a place into a URL.
+    expect(sandboxUrl({ lat: -19.50487, lon: 29.84598, halfDeg: 0.12 })).toBe(
+      "/workbench?lat=-19.50487&lon=29.84598&halfDeg=0.12",
+    );
+    expect(sandboxUrl({ projectId: "project-1", client: "Gweru" })).toBe(
+      "/workbench?projectId=project-1&client=Gweru",
+    );
   });
 
   it("leaves half coordinates out instead of sending NaN to the engine", () => {
@@ -35,7 +51,7 @@ describe("openSandbox", () => {
     expect(sandboxUrl({ lat: null, lon: null })).toBe("/workbench");
   });
 
-  it("writes the handoff both hosts read, even when the shell opens its own window", async () => {
+  it("writes the handoff the shell's window reads, then opens that window", async () => {
     isTauri.mockReturnValue(true);
 
     const route = await openSandbox({ lat: -19.5, lon: 29.85, halfDeg: 0.2, client: "Gweru" });
@@ -63,11 +79,14 @@ describe("openSandbox", () => {
     setItem.mockRestore();
   });
 
-  it("is offered in a browser and in the shell, and left out of the mobile app", () => {
+  it("is offered in the desktop shell only -- never in a browser or the mobile app", () => {
+    expect(canOpenSandbox()).toBe(false);
+
+    isTauri.mockReturnValue(true);
     expect(canOpenSandbox()).toBe(true);
 
-    // The page is a multi-panel workspace built for a pointer and a wide
-    // window, so the installed mobile app does not offer it.
+    // A Docker container on the analyst's machine is still a desktop thing,
+    // and the page needs a pointer and a wide window besides.
     vi.stubEnv("VITE_MOBILE_BUILD", "true");
     expect(canOpenSandbox()).toBe(false);
     vi.unstubAllEnvs();

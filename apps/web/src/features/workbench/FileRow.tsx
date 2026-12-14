@@ -3,7 +3,7 @@
  *
  * A row is the same whether the file was produced by the workbench or fetched
  * by it — only the folder it came from differs, and that difference is carried
- * by `directory`, which shows up in the console reference (`cfg.RAW` vs
+ * by `directory`, which shows up in the copied path (`raw/` vs `outputs/`).
  * `cfg.OUT`) and decides whether "show in layers" makes sense: the layer tree
  * is built from the outputs folder, so a raw coverage has nothing to reveal.
  */
@@ -24,7 +24,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { consoleReference, formatBytes } from "./fileList";
+import { filePath, formatBytes } from "./fileList";
 import type { FileArtifact, FileDirectory } from "./types";
 
 function KindIcon({ kind }: { kind: FileArtifact["kind"] }) {
@@ -71,7 +71,7 @@ export default function FileRow({
   onAddToLayers: () => void;
   onSave: () => void;
 }) {
-  const reference = consoleReference(file.name, directory);
+  const reference = filePath(file.name, directory);
 
   return (
     <div className="group flex items-center gap-1 px-3 py-0.5 hover:bg-accent/40">
@@ -84,7 +84,7 @@ export default function FileRow({
       </span>
       <button
         type="button"
-        aria-label={`Copy console reference for ${file.name}`}
+        aria-label={`Copy the path of ${file.name}`}
         title={`Copy ${reference}`}
         onClick={onCopy}
         className={cn(

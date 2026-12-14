@@ -56,7 +56,6 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_ENGINE_URL: ${{ secrets.VITE_ENGINE_URL }}
           VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
         run: |
           set -euo pipefail
@@ -89,9 +88,6 @@ jobs:
           {
             printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL"
             printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY"
-            if [ -n "${VITE_ENGINE_URL:-}" ]; then
-              printf 'VITE_ENGINE_URL=%s\n' "$VITE_ENGINE_URL"
-            fi
             if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
               printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
             fi

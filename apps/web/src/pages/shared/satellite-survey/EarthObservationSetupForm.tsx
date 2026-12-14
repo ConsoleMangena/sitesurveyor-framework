@@ -171,10 +171,10 @@ export default function EarthObservationSetupForm({
 
   /**
    * Opens the Sandbox instead of queueing a guided survey, with the place
-   * typed above carried across. On the desktop the shell opens its own
-   * window (one named window, so repeat clicks re-focus it) over the engine
-   * it spawns; in the browser the same page opens as a route against the
-   * hosted engine, and the route carries the place in its query string.
+   * typed above carried across. On the desktop the shell opens its own window
+   * (one named window, so repeat clicks re-focus it) over the engine it runs in
+   * a local Docker container. A browser has no Sandbox to open, so the button
+   * that calls this is not offered there and no route comes back to navigate to.
    */
   const openSandbox = async () => {
     const handoff = {
@@ -379,9 +379,8 @@ export default function EarthObservationSetupForm({
                   Open Sandbox
                 </Button>
                 <p className="max-w-md text-xs text-muted-foreground">
-                  Or analyse this machine locally: the Sandbox needs no project —
-                  fetch layers for any place, explore the maps, and drive the engine
-                  from its Python console yourself.
+                  Or analyse this machine locally: the Earth Observation Sandbox —
+                  layers, files, console — runs here in the desktop app.
                 </p>
               </div>
             ) : null}

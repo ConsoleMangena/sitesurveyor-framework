@@ -556,7 +556,7 @@ export default function WorkspaceSettingsPage({
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">
-                Earth Observation runs and the local Sandbox use it.
+                Earth Observation runs and the desktop Sandbox use it.
               </p>
               {deafricaNotice ? (
                 <p className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">

@@ -328,7 +328,12 @@ pub fn run() {
             keychain_load,
             keychain_delete,
             show_notification,
-            engine::workbench_open
+            engine::workbench_open,
+            // The Sandbox's local engine: `status` is a read, `start` pulls the
+            // image and runs the container, `stop` takes it down.
+            engine::engine_status,
+            engine::engine_start,
+            engine::engine_stop
         ])
         .setup(|app| {
             app.manage(DeepLinkState::default());
@@ -395,5 +400,17 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|_app, _event| {});
+        .run(|_app, event| {
+            // The Sandbox's engine runs in a Docker container, and a container
+            // outlives the process that started it. Stopping it here is what
+            // keeps a quit from leaving an engine — and its published port —
+            // behind on the user's machine. The helper is synchronous because
+            // the exit hook is: once the event loop is ending there is nothing
+            // left to await, so it cannot go through the async command.
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Err(error) = engine::stop_container() {
+                    eprintln!("desktop shell: {error}");
+                }
+            }
+        });
 }

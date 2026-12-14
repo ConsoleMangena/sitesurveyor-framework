@@ -155,10 +155,6 @@ impl Config {
         self.root.join("data").join("outcomes.jsonl")
     }
 
-    pub fn scripts_dir(&self) -> PathBuf {
-        self.root.join("scripts")
-    }
-
     /// A directory the workspace exposes by name, never a path from a request.
     pub fn named_dir(&self, name: &str) -> Option<PathBuf> {
         match name {

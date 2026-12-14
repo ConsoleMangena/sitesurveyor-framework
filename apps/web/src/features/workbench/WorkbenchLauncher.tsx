@@ -1,27 +1,25 @@
 /**
  * The workspace header button that opens the Sandbox.
  *
- * It appears wherever the Sandbox can run. The desktop shell opens its own
- * window; a browser opens the same page as an in-app route. Both talk to an
- * engine over HTTPS: the workspace's deployment, or one on this machine.
+ * It appears only where the Sandbox runs: the desktop shell, which gives it its
+ * own window over the Rust engine in a local Docker container. A browser gets no
+ * button at all — it has no engine to open — so the single check below is the
+ * only thing that decides whether this control exists.
  */
 
 import { Satellite } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { canOpenSandbox, openSandbox } from "./openSandbox";
 
 export default function WorkbenchLauncher() {
-  const navigate = useNavigate();
   const [opening, setOpening] = useState(false);
   if (!canOpenSandbox()) return null;
 
   const open = async () => {
     setOpening(true);
     try {
-      const route = await openSandbox();
-      if (route) navigate(route);
+      await openSandbox();
     } catch (error) {
       // A silent failure here reads as a dead button — say what happened.
       toast.error("Could not open the Sandbox", {

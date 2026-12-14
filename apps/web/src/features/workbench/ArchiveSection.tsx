@@ -147,7 +147,7 @@ export default function ArchiveSection({
             <button
               type="button"
               aria-label={`Restore ${file.name} into the folder`}
-              title="Put this file back where cfg.RAW / cfg.OUT points"
+              title="Put this file back into the workspace"
               disabled={restoring === file.path}
               onClick={() => void restore(file)}
               className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"

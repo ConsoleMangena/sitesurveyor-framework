@@ -69,7 +69,7 @@ is rejected with `Invalid package identity name` or `Invalid package publisher`.
 - **App data lives in the package container.** `%LOCALAPPDATA%` writes go to
   `Packages\<PackageFullName>\LocalCache\Local\...`. Server-side workspace data is
   unaffected, but anything the shell keeps on disk (connection settings, a local
-  Python environment) moves with it.
+  engine workspace) moves with it.
 - **The version must be four parts.** `tauri.conf.json` says `2.2.1`; the script
   writes `2.2.1.0`. Every resubmission needs a higher version, and Partner Center
   refuses a lower package version than the last one accepted.

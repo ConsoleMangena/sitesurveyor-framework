@@ -1,14 +1,14 @@
 /**
  * The sandbox's folder view: the outputs folder under the layer tree, with the
- * Python expression for each file one click away, so a file made in the console
- * can be used in the console again without hunting for its path.
+ * workspace path for each file one click away, so a file made in a run can be
+ * named again without hunting for its path.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import FilesSection from "./FilesSection";
-import { consoleReference, formatBytes, groupFiles } from "./fileList";
+import { filePath, formatBytes, groupFiles } from "./fileList";
 import { isVectorFileName } from "./vectors";
 import type { EngineApi } from "./engineApi";
 import type { FileArtifact } from "./types";
@@ -111,18 +111,24 @@ describe("FilesSection", () => {
     expect(screen.getByText(/4 · 3\.0 MB/)).toBeTruthy();
   });
 
-  it("copies the console expression for a file", async () => {
+  it("copies the workspace path of a file", async () => {
     const files = vi.fn().mockResolvedValue(FILES);
     useWorkbenchStore.setState({ api: apiWith(files) });
     renderOpen();
 
     await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Copy console reference for ndvi.png" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy the path of ndvi.png" }),
+    );
 
     await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('cfg.OUT / "ndvi.png"'),
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "outputs/ndvi.png",
+      ),
     );
-    expect(useWorkbenchStore.getState().log.join("\n")).toContain('cfg.OUT / "ndvi.png"');
+    expect(useWorkbenchStore.getState().log.join("\n")).toContain(
+      "outputs/ndvi.png",
+    );
   });
 
   it("says the folder is empty in the header, and shows no rows", async () => {
@@ -133,7 +139,9 @@ describe("FilesSection", () => {
     await waitFor(() => expect(screen.getByText(/empty/)).toBeTruthy());
     // No explanatory block under it: an empty list is the explanation.
     expect(screen.queryByText(/No files yet/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Copy cfg.OUT" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Copy the path of/ }),
+    ).toBeNull();
   });
 
   it("turns a vector in the folder into a layer on the map", async () => {
@@ -269,7 +277,7 @@ describe("fileList", () => {
   });
 
   it("writes the console expression the sandbox takes", () => {
-    expect(consoleReference("stats.csv")).toBe('cfg.OUT / "stats.csv"');
+    expect(filePath("stats.csv")).toBe("outputs/stats.csv");
   });
 
   it("keeps sizes readable and never negative", () => {
@@ -291,6 +299,6 @@ describe("fileList", () => {
     expect(await screen.findByText("Fetched data")).toBeInTheDocument();
     expect(screen.getByText("dem.tif")).toBeInTheDocument();
     // The reference points at the folder the file is actually in.
-    expect(screen.getByTitle('cfg.RAW / "dem.tif"')).toBeInTheDocument();
+    expect(screen.getByTitle("raw/dem.tif")).toBeInTheDocument();
   });
 });

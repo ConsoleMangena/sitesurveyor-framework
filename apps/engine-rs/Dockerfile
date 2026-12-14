@@ -1,16 +1,17 @@
 # The SiteSurveyor engine: one Rust binary, no Python and no GDAL.
 #
-# The build context is the repository root, because that is what a deploy
-# uploads: Railway is pointed here with RAILWAY_DOCKERFILE_PATH, and a local
-# build names this file explicitly.
+# The build context is the repository root, because the COPY lines below reach
+# into apps/engine-rs: build it as `docker build -f apps/engine-rs/Dockerfile .`
+# from the root, which is also what CI and the image publish do.
 #
 #   docker build -f apps/engine-rs/Dockerfile -t sitesurveyor-engine .
 #   docker run -p 8642:8642 -e ENGINE_API_TOKEN=... -v sitesurveyor-state:/state sitesurveyor-engine
 #
-# The workspace lives at /state: mount a volume there or a deploy loses the
+# The workspace lives at /state: mount a volume there or the container loses the
 # folders, the outputs and the settings a project saved. There is deliberately
-# no VOLUME instruction — Railway rejects it in favour of its own volume, and
-# `docker run -v` mounts the directory either way.
+# no VOLUME instruction — the caller mounts the directory (`docker run -v`, or
+# the desktop shell's own `-v`), and a baked-in default would only add a second,
+# empty store.
 
 FROM rust:1-slim-bookworm AS build
 WORKDIR /src
@@ -21,9 +22,10 @@ RUN cargo build --release --locked
 
 FROM debian:bookworm-slim AS runtime
 COPY --from=build /src/target/release/sitesurveyor-engine /usr/local/bin/sitesurveyor-engine
-# Runs as root so the mounted volume is writable: Railway mounts it root-owned, and
-# a one-user container cannot chown it from inside before starting. The engine's own
-# boundary is ENGINE_API_TOKEN and the state directory, not the uid.
+# Runs as root so the mounted volume is writable whatever owns it on the host — a
+# state directory the desktop shell created, or a named volume Docker made
+# root-owned. The engine's own boundary is ENGINE_API_TOKEN and the state
+# directory, not the uid.
 RUN mkdir -p /state
 ENV ENGINE_STATE_DIR=/state
 ENV ENGINE_PORT=8642

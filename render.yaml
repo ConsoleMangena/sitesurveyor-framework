@@ -1,14 +1,13 @@
 # ==============================================================================
-# SiteSurveyor — Render blueprint (frontend only)
+# SiteSurveyor — Render blueprint (website only)
 # ==============================================================================
-# The website lives here; the engine does not. `apps/engine-rs` is a single Rust
-# binary — no Python, no GDAL — that runs as one container wherever you deploy
-# it, with a volume mounted for ENGINE_STATE_DIR. Its Dockerfile is in that
-# directory; this blueprint never builds it.
+# The website lives here and nothing else does. The Earth Observation Sandbox is
+# a desktop feature: the Tauri shell starts `apps/engine-rs` in a local Docker
+# container on the user's own machine (image
+# ghcr.io/consolemangena/sitesurveyor-engine), so the web bundle carries no
+# engine URL and this blueprint builds no engine.
 #
-# `sitesurveyor.tech` and `www.sitesurveyor.tech` point at this static site, and
-# the engine's URL is supplied to the bundle as VITE_ENGINE_URL, so the frontend
-# can move between hosts without the domain moving with it.
+# `sitesurveyor.tech` and `www.sitesurveyor.tech` point at this static site.
 
 services:
   - type: web
@@ -35,12 +34,6 @@ services:
         value: 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU
       - key: VITE_SOLANA_TREASURY_ADDRESS
         sync: false
-      # The engine the Sandbox connects to. Public by nature: it is in the
-      # bundle either way, and the engine guards itself with ENGINE_API_TOKEN.
-      # The value below is the retired Python service on Railway — point it at
-      # your own `apps/engine-rs` deployment.
-      - key: VITE_ENGINE_URL
-        value: https://engine-rs-production-d4ad4309.up.railway.app
       # Where the app believes it is served from: the desktop shell finishes its
       # auth flows on this origin.
       - key: VITE_PUBLIC_APP_URL

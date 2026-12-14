@@ -11,9 +11,9 @@ const createJob = vi.fn();
 const isTauri = vi.fn(() => false);
 const invokeShell = vi.fn();
 
-// The Sandbox opens in either host: the shell gives it a window over the local
-// engine, the browser gives it the `/workbench` route over a hosted one. Only
-// the transport differs, so both are exercised here.
+// The Sandbox is a desktop feature: the shell gives it a window and starts the
+// engine container beside it. A browser has neither, so the form must not offer
+// the button at all — the browser case is asserted, not exercised.
 vi.mock("@/lib/desktop/tauri", () => ({
   isTauri: () => isTauri(),
   invokeShell: (...args: unknown[]) => invokeShell(...args),
@@ -133,37 +133,18 @@ describe("Earth Observation survey creation", () => {
     expect(onCreateSurvey).toHaveBeenCalledWith(expect.objectContaining({ id: "survey-1", project_id: "project-1" }));
   });
 
-  it("offers the Sandbox from a project on the web too", () => {
-    renderForm({ projectContextId: null, projectName: undefined });
-    expect(screen.getByRole("button", { name: /Open Sandbox/ })).toBeInTheDocument();
-    expect(screen.getByText(/the Sandbox needs no project/i)).toBeInTheDocument();
-  });
-
-  it("adds the Sandbox to the survey-type picker on the web", () => {
+  it("does not offer the Sandbox in a browser", () => {
     renderForm();
     expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: /Open Sandbox/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Open Sandbox/ })).not.toBeInTheDocument();
+    expect(invokeShell).not.toHaveBeenCalled();
   });
 
-  it("takes the browser to the Sandbox route, carrying the typed place", async () => {
-    localStorage.clear();
+  it("keeps a browser on the form instead of routing it to the Sandbox", () => {
     renderForm();
-
-    fireEvent.click(screen.getByRole("button", { name: /Open Sandbox/ }));
-
-    // The Sandbox is the project's view, so the project rides along with the
-    // place; the place is still what puts the AOI on the map.
-    await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toContain("/workbench?projectId=project-1"),
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/workspace/earth-observation",
     );
-    const sandboxRoute = screen.getByTestId("location").textContent ?? "";
-    expect(sandboxRoute).toContain("lat=-19.50487");
-    expect(sandboxRoute).toContain("lon=29.84598");
-    const search = screen.getByTestId("location").textContent ?? "";
-    expect(search).toContain("lon=29.84598");
-    expect(search).toContain("halfDeg=0.12");
-    // The engine window and the browser route read the same handoff.
-    expect(invokeShell).not.toHaveBeenCalled();
   });
 
   it("opens the Sandbox from the desktop shell, carrying the typed place", async () => {

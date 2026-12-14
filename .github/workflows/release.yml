@@ -22,7 +22,6 @@ jobs:
       # placeholders so the build still runs.
       VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://test.supabase.co' }}
       VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'test-anon-key' }}
-      VITE_ENGINE_URL: ${{ secrets.VITE_ENGINE_URL }}
       VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
     steps:
       - name: Checkout
@@ -78,9 +77,6 @@ jobs:
           {
             printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL"
             printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY"
-            if [ -n "${VITE_ENGINE_URL:-}" ]; then
-              printf 'VITE_ENGINE_URL=%s\n' "$VITE_ENGINE_URL"
-            fi
             if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
               printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
             fi
@@ -95,6 +91,38 @@ jobs:
         with:
           name: sitesurveyor-web
           path: apps/web/dist
+
+  engine-image:
+    name: Engine image
+    needs: checks
+    runs-on: ubuntu-latest
+    # The desktop shell pulls this image on the analyst's machine, so a tag has
+    # to publish one: without it the Sandbox has nothing to run.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sitesurveyor-engine"
+          tags=(-t "$image:${GITHUB_REF_NAME#v}")
+          # Only a release tag is also "latest": a branch build must not move it.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tags+=(-t "$image:latest")
+          fi
+          docker buildx build             -f apps/engine-rs/Dockerfile             "${tags[@]}"             --push             .
 
   release:
     name: Publish GitHub Release

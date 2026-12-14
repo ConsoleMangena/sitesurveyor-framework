@@ -2,21 +2,21 @@
 
 ## Short description
 
-Run surveying projects end to end: clients, schedules, quotes and invoices, plus satellite mapping, elevation data and Python analysis against a hosted Earth Observation engine. On Windows and in the browser.
+Run surveying projects end to end: clients, schedules, quotes and invoices, plus an Earth Observation Sandbox that runs its own engine in a Docker container on your PC.
 
 ## Description
 
 SiteSurveyor is a surveying workspace that carries a job from the first client enquiry to the signed deliverable. Project management, field data and Earth observation sit in the same application, so the map, the files and the invoices finally describe the same job.
 
-Run the practice: add clients and contacts, open projects with their sites and areas of interest, schedule the work, dispatch it to professionals, and see what is outstanding from a business dashboard. Members join a workspace with roles, chat carries mentions, and activity such as a run finishing or a deliverable appearing reaches the people who need it. Quotes, invoices and credit balances are part of the same app rather than a spreadsheet next door.
+Run the practice: add clients and contacts, open projects with their sites and areas of interest, schedule the work, dispatch it to professionals, and see what is outstanding from a business dashboard. Members join a workspace with roles, chat carries mentions, and activity such as a deliverable appearing reaches the people who need it. Quotes, invoices and credit balances are part of the same app rather than a spreadsheet next door.
 
-Run the survey: draw an area of interest and SiteSurveyor fetches the elevation, imagery and geodetic layers that cover it. Copernicus DEM, satellite basemaps and geodetic altimetry arrive as layers you can inspect, style and query, and the raw files land in a workspace folder you can reference from the Python console built into the app. Everything runs against a hosted Earth Observation engine, so you are not installing GDAL, Python or a stack of dependencies on your machine. Queue a run, watch the engine log as it works, and download the GeoTIFFs, vector layers and reports it produces. Compare two survey dates to see what changed on the ground.
+Run the survey: the Sandbox starts the app's Earth Observation engine as a local Docker container, so the analysis runs on this machine and your rasters stay on it. The engine serves the workspace side today — the survey catalogue, the area of interest, a layer index with real min/max/mean/std and histograms for the GeoTIFFs in the workspace, saved console snippets and the settings a project saved, with a file manager for uploads, downloads and folders. The raster pipeline is not finished: fetching satellite coverages, scoring a survey, map tiling, click-to-identify, layer upload, dossiers and the console runner are not available yet, and each one says so instead of failing quietly. Docker Desktop has to be installed and running; the app checks for it and tells you what is missing.
 
-SiteSurveyor AI sits alongside the console: describe the result you want and it writes and explains the Python for you, using the project you already have open as context.
+SiteSurveyor AI sits beside the work: describe what you need and it queries the projects, quotes, jobs, assets and CAD drawings you already have open as context, then reads back the record it wrote before reporting success.
 
-Credits are bought with card or mobile money, or with USDC on the Solana blockchain from any Solana wallet. Every workspace file can also be anchored on Solana: the SHA-256 digest of the exact bytes is written to the chain in a signed memo, so a client, an auditor or a regulator can recompute the hash later and confirm the file has not changed since it was signed.
+Invoices settle through Solana USDC from any Solana wallet, or through a card and mobile-money prepaid balance. Every workspace file can also be anchored on Solana: the SHA-256 digest of the exact bytes is written to the chain in a signed memo, so a client, an auditor or a regulator can recompute the hash later and confirm the file has not changed since it was signed.
 
-The same workspace opens in this Windows app and in the browser at sitesurveyor.tech, so a survey started at the office can be finished in the field.
+The same workspace opens in the browser at sitesurveyor.tech, so a project started at the office can be finished in the field. The Sandbox is the one screen that needs this Windows app, because it needs the engine container.
 
 ## Product features
 
@@ -24,22 +24,20 @@ The same workspace opens in this Windows app and in the browser at sitesurveyor.
 - Dispatch work to professionals and follow progress from a business dashboard
 - Quotes, invoices and credit balances in the same workspace
 - Team workspaces with roles, mentions and activity notifications
-- Draw areas of interest on satellite basemaps and fetch the data that covers them
-- Copernicus DEM elevation, imagery and geodetic data sources as layers
-- Python console wired to a hosted Earth Observation engine, with no GDAL to install
-- Layers panel for rasters and vector data, with styling and visibility control
-- Workspace file manager for raw fetches, outputs, uploads and downloads in one place
-- Survey runs with live engine logs and downloadable deliverables
-- Change detection between survey dates
-- SiteSurveyor AI writes and explains the analysis code
-- Pay for credits with card, mobile money or USDC on Solana
+- Target coordinates and areas of interest recorded with the survey
+- Earth Observation engine run locally in Docker, with no hosted service in the loop
+- Layer index with real statistics and histograms for the workspace's GeoTIFFs
+- Workspace file manager for uploads, downloads and folders, with versions
+- Saved console snippets and per-project engine settings kept with the workspace
+- SiteSurveyor AI queries workspace records, files and CAD drawings
+- Settle invoices with USDC on Solana or a card and mobile-money prepaid balance
 - Anchor workspace files on Solana to prove they have not been altered
-- The same workspace on Windows and on the web
+- The same workspace on Windows and on the web, with the Sandbox on Windows
 
 ## Other fields
 
 - Copyright: © 2026 SiteSurveyor
 - Developed by: SiteSurveyor
-- Keywords: surveying, land survey, project management, geospatial, GIS, remote sensing, earth observation, DEM, satellite imagery, Python, mapping, Copernicus
-- Additional system requirements: Windows 10 (1809) or later, 64 bit. WebView2 Runtime is installed by the package. 4 GB RAM minimum, 8 GB recommended. Internet connection required to sign in and to run surveys.
+- Keywords: surveying, land survey, project management, geospatial, GIS, remote sensing, earth observation, DEM, satellite imagery, mapping, Copernicus
+- Additional system requirements: Windows 10 (1809) or later, 64 bit. WebView2 Runtime is installed by the package. Docker Desktop is required for the Earth Observation Sandbox. 4 GB RAM minimum, 8 GB recommended. An internet connection is required to sign in and to sync the workspace; the engine runs on this machine.
 - Support contact: info@sitesurveyor.tech

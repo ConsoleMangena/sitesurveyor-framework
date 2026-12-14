@@ -42,8 +42,10 @@ Solana is used only where database guarantees are insufficient:
 An AI assistant is treated as an **operational actor**, not a chat window: it calls a typed,
 allowlisted tool surface scoped to the caller's workspace, reads its own writes back before
 reporting success, and requires explicit confirmation for destructive operations. The Earth
-Observation engine is a Rust (axum) service in `apps/engine-rs`; the raster pipeline that screens
-open imagery into ranked field targets is not ported to it yet, so those routes answer `501`.
+Observation engine is a Rust (axum) service in `apps/engine-rs`, which the desktop shell runs as a
+local Docker container on the user's own machine — the Sandbox is a desktop feature, not a web one,
+and the raster pipeline that screens open imagery into ranked field targets is not ported yet, so
+those routes answer `501`.
 
 ## Contributions
 
@@ -68,12 +70,13 @@ foundations.
 ## Live deployment
 
 The reference web app is served at **[https://sitesurveyor.tech](https://sitesurveyor.tech)** from
-[Render](render.yaml). The Earth Observation engine is not served from there: the Sandbox talks to a
-Rust engine running on the same machine (`127.0.0.1:8642`) or to a deployment you point it at, and
-the Python services that used to host one on Railway are being retired. [`DEPLOYMENT.md`](DEPLOYMENT.md)
-is the map; [`DNS.md`](DNS.md) is the hostname record. It is the maintainer's own instance: you are welcome to explore
-it, but it is not a shared demo and nothing you do there reaches your own workspace. For your own
-data, deploy from this repository and supply your own accounts as described below.
+[Render](render.yaml). That deployment is the workspace, AI assistant and finance surfaces only: the
+Earth Observation Sandbox is a desktop feature, and the desktop shell runs its engine in a Docker
+container on the analyst's own machine. No engine is hosted for the web any more, and the Python
+services that ran one are gone rather than relocated. [`DEPLOYMENT.md`](DEPLOYMENT.md) is the map;
+[`DNS.md`](DNS.md) is the hostname record. It is the maintainer's own instance: you are welcome to
+explore it, but it is not a shared demo and nothing you do there reaches your own workspace. For your
+own data, deploy from this repository and supply your own accounts as described below.
 
 ## Download
 
@@ -91,7 +94,9 @@ Prebuilt files are attached to every release
 The direct link above resolves to the asset of the current release; the [releases page](https://github.com/ConsoleMangena/sitesurveyor-framework/releases)
 lists every version. Installers are currently built for Windows only; macOS and Linux users can
 run the desktop shell from source (see below). The desktop shell is a wrapper around the web app,
-so either surface uses the same workspace and the same account.
+so either surface uses the same workspace and the same account — with one difference that matters:
+the Sandbox is in the desktop app only, because it needs the engine container, and the desktop app
+needs **Docker** installed and running for that.
 
 ## What is implemented today
 
@@ -100,7 +105,7 @@ so either surface uses the same workspace and the same account.
 | Projects & teams | Projects, jobs, clients, quotes, invoices, crew assignment, scheduling, time and expenses |
 | Evidence | File manager with versions and soft delete; hash-only or optional encrypted full-file anchoring on Solana |
 | AI | Streaming chat with conversation memory and allowlisted tools over workspace data, files and CAD records |
-| Surveying tools | Project CAD models (drawings, layers, entity metrics) readable by the AI, and a Sandbox over the Rust Earth Observation engine: workspace files, the layer index with real statistics, the survey catalogue and the outcomes ledger. Fetching coverages, scoring a survey and map tiling answer `501` until the raster pipeline is ported |
+| Surveying tools | Project CAD models (drawings, layers, entity metrics) readable by the AI, and — in the desktop app only — a Sandbox over the Rust Earth Observation engine running in a local Docker container: workspace files, the layer index with real statistics, the survey catalogue and the outcomes ledger. Fetching coverages, scoring a survey, map tiling, layer upload and the console runner answer `501` until the raster pipeline is ported |
 | Workspaces | Personal and business workspaces with row-level security, plus platform administration views |
 
 The **web app is the shared frontend**. `apps/desktop` is a Tauri (Rust) shell that packages it as a
@@ -129,7 +134,8 @@ before handling real client data.
 apps/web/         React 19 + TypeScript PWA (the system: auth + workspace)
 apps/desktop/     Tauri (Rust) desktop shell over apps/web (Windows, macOS, Linux)
 apps/mobile/      Placeholder for the Tauri (Rust) mobile shell (Android / iOS)
-apps/engine-rs/   Rust (axum) Earth Observation engine behind the Sandbox
+apps/engine-rs/   Rust (axum) Earth Observation engine, run by the desktop shell as a local
+                  Docker container (image: ghcr.io/consolemangena/sitesurveyor-engine)
 ai-gateway/       Optional self-hosted AI host + SiteSurveyor MCP tools
 supabase/         Postgres schema, RLS policies and Edge Functions (AI, payments, anchoring)
 scripts/ai-eval/  Deterministic AI evaluation checks
@@ -140,7 +146,8 @@ The project-description sites (portfolio, marketplace, academy) live in their ow
 
 ## Quick start
 
-Requires Node 22.18+, a Supabase project, and (for AI chat) an NVIDIA NIM key.
+Requires Node 22.18+, a Supabase project, and (for AI chat) an NVIDIA NIM key. The Sandbox adds one
+more requirement, and only in the desktop app: **Docker**, which runs the engine container.
 
 ```bash
 npm install && npm --prefix apps/web install
@@ -159,10 +166,12 @@ supply your own Supabase project, your own Digital Earth Africa token for the en
 your own provider keys. Nothing here reaches the maintainer's deployment, and the values in
 `apps/web/.env` and in the engine's environment are yours alone.
 
-The desktop shell packages the same web app as a native window. Either download an installer from
+The desktop shell packages the same web app as a native window, and starts the engine container
+that its Sandbox connects to. Either download an installer from
 the [latest release](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest) or
-build it yourself: it needs a Rust toolchain and
-the platform build tools. See the [desktop shell guide](apps/desktop/README.md).
+build it yourself: it needs a Rust toolchain,
+the platform build tools and Docker on the machine that will run the Sandbox. See the
+[desktop shell guide](apps/desktop/README.md) and the [engine guide](apps/engine-rs/README.md).
 
 ```bash
 npm --prefix apps/desktop install

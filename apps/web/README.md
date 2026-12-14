@@ -63,11 +63,22 @@ src/
 
 `apps/desktop` is a Tauri (Rust) shell that packages this web frontend as a native window;
 `apps/mobile` and `apps/live` remain placeholders. This package is the shared frontend.
-`apps/engine-rs` is the Rust (axum) Earth Observation engine the Sandbox calls over HTTP: its
-workspace, layer-index and settings routes work, and fetching, scoring and tiling answer `501` until
-the raster pipeline is ported. The desktop shell skips the service worker and sends external
-links to the system browser. Auth redirects in the desktop shell come back through the bridge pages
-in `public/auth/`, which ship with this app — see the [desktop shell guide](../desktop/README.md).
+The desktop shell skips the service worker and sends external links to the system browser. Auth
+redirects in the desktop shell come back through the bridge pages in `public/auth/`, which ship
+with this app — see the [desktop shell guide](../desktop/README.md).
+
+## The Sandbox is a desktop feature
+
+The Sandbox — the `/workbench` page: layer tree, map, files and the run panel — exists only in the
+desktop app. `apps/engine-rs` is the Rust (axum) Earth Observation engine behind it, and the Tauri
+shell runs that engine in a local Docker container on the user's own machine, so the desktop app
+needs Docker installed. Its workspace, layer-index and settings routes work; fetching, scoring and
+tiling answer `501` until the raster pipeline is ported.
+
+The web app does not ship the page: no button, no link and no menu item offers it, and `/workbench`
+in a browser redirects to the workspace. A browser therefore has no engine to talk to and nothing to
+configure. Every "can this host open the Sandbox" question is answered by `canOpenSandbox()` in
+`src/features/workbench/openSandbox.ts`, which is true only inside the desktop shell.
 
 ## Implementation contracts
 

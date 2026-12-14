@@ -184,9 +184,9 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      # The image is what Railway and a self-hosted install run, so it is built
-      # here: a Dockerfile that stopped compiling would otherwise be found at
-      # deploy time.
+      # The image is what the desktop shell pulls on an analyst's machine, so
+      # it is built here: a Dockerfile that stopped compiling would otherwise be
+      # found the first time someone opens the Sandbox.
       - name: Build the container
         working-directory: .
         run: docker build -f apps/engine-rs/Dockerfile -t sitesurveyor-engine:ci .

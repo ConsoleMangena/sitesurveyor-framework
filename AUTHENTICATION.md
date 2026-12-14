@@ -216,12 +216,16 @@ change.
 
 `apps/engine-rs` is a Rust (axum) service with no user-facing authentication and no database
 credential: it reads and writes files under `ENGINE_STATE_DIR` and never touches Auth, sessions,
-`survey_runs` or wallet identities. Its one credential is the operator's shared secret,
-`ENGINE_API_TOKEN`: when set, every route but `/health` needs `Authorization: Bearer <token>` or
-`?token=`. `/health` stays open so a health check can tell a wrong token from a dead process.
+`survey_runs` or wallet identities. It accepts two credentials. The first is the operator's shared
+secret, `ENGINE_API_TOKEN`: when set, every route but `/health` needs `Authorization: Bearer <token>`
+or `?token=`, and `/health` stays open so a health check can tell a wrong token from a dead process.
+The second is a signed-in user's Supabase session, verified against the project's published JWKS
+(signature, expiry, audience and issuer); it is not yet used to choose a workspace.
 
-The tenancy it can enforce is therefore the filesystem. With no token the engine assumes it is on an
-analyst's own machine; a deployment always sets one and pins `ENGINE_CORS_ORIGIN` to the site's
-origin. The routes that would have to know who is asking — fetching coverages, running a survey, map
-tiling, dossiers — are the ones still answering `501`, so a run filed by `satellite-survey` has
+The engine runs in a local Docker container that the desktop shell starts, so on a user's machine the
+token is never typed: the shell generates it per machine, passes it as `ENGINE_API_TOKEN` and keeps it
+in `<app data>/engine/token`, so a second window or a later launch reaches the container that is
+already up. The tenancy it can enforce is still the filesystem — the state directory the shell mounts
+at `/state`. The routes that would have to know who is asking — fetching coverages, running a survey,
+map tiling, dossiers — are the ones still answering `501`, so a run filed by `satellite-survey` has
 nothing to execute it.

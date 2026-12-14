@@ -12,15 +12,7 @@
 
 import { create } from "zustand";
 import { engineAccessToken } from "@/lib/auth/engine-token.ts";
-import {
-  EngineApi,
-  HOSTED_ENGINE_TOKEN_KEY,
-  HOSTED_ENGINE_URL_KEY,
-  connectEngine,
-  storeEngineMode,
-  storedEngineMode,
-  type EngineMode,
-} from "./engineApi";
+import { EngineApi, connectEngine } from "./engineApi";
 import { readMirroredSecret } from "@/lib/secrets/mirror";
 import { targetProblem } from "./aoiTarget";
 import { clampHalfDeg } from "./vectors";
@@ -46,8 +38,12 @@ const DEFAULT_AOI = { lat: -19.50487, lon: 29.84598, half_deg: 0.12 };
  * layers and AOI of another. A Sandbox opened outside a project keeps the old
  * global slot, which is what a browser visitor gets.
  */
-export function sandboxSessionKey(projectId: string | null | undefined): string {
-  return projectId ? `wb:sandbox-session:${projectId}` : "wb:sandbox-session-auto";
+export function sandboxSessionKey(
+  projectId: string | null | undefined,
+): string {
+  return projectId
+    ? `wb:sandbox-session:${projectId}`
+    : "wb:sandbox-session-auto";
 }
 
 /** Said once, where a job is refused and where the panel explains itself. */
@@ -111,16 +107,9 @@ interface WorkbenchState {
   aoiDefined: boolean;
   vectors: UploadedVector[];
 
-  /**
-   * Where the backend lives. Read from storage at start, so a desktop that was
-   * pointed at its cloud workspace stays pointed at it across restarts.
-   */
-  engineMode: EngineMode;
-  setEngineMode: (mode: EngineMode) => Promise<void>;
   setProject: (projectId: string | null) => void;
 
   connect: () => Promise<void>;
-  connectHosted: (url: string, token: string) => Promise<void>;
   refresh: () => Promise<void>;
   appendLog: (line: string) => void;
   styleFor: (id: string) => LayerStyle;
@@ -146,7 +135,14 @@ interface WorkbenchState {
     title: string,
     options?: { needsAoi?: boolean },
   ) => Promise<void>;
-  applyTarget: (payload: { lat: number; lon: number; half_deg: number; client: string; address: string; polygon?: Array<[number, number]> | null }) => Promise<void>;
+  applyTarget: (payload: {
+    lat: number;
+    lon: number;
+    half_deg: number;
+    client: string;
+    address: string;
+    polygon?: Array<[number, number]> | null;
+  }) => Promise<void>;
 }
 
 const LOG_LIMIT = 600;
@@ -163,7 +159,9 @@ async function pushStoredSecrets(api: EngineApi): Promise<void> {
   try {
     const token = readMirroredSecret("deafrica_token");
     if (token) await api.setToken(token);
-  } catch { /* best-effort: the sidecar's env key still applies */ }
+  } catch {
+    /* best-effort: the sidecar's env key still applies */
+  }
 
   const sliderule = readMirroredSecret("sliderule_api_key");
   const earthdata = readMirroredSecret("earthdata_token");
@@ -173,12 +171,13 @@ async function pushStoredSecrets(api: EngineApi): Promise<void> {
       ...(sliderule ? { sliderule_api_key: sliderule } : {}),
       ...(earthdata ? { earthdata_token: earthdata } : {}),
     });
-  } catch { /* best-effort, as above */ }
+  } catch {
+    /* best-effort, as above */
+  }
 }
 
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   connection: "connecting",
-  engineMode: storedEngineMode(),
   connectionError: null,
   projectId: null,
   api: null,
@@ -206,7 +205,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   appendLog: (line) =>
     set((state) => ({ log: [...state.log.slice(-(LOG_LIMIT - 1)), line] })),
 
-  styleFor: (id) => get().styles[id] ?? { visible: false, opacity: 1, cmap: "viridis" },
+  styleFor: (id) =>
+    get().styles[id] ?? { visible: false, opacity: 1, cmap: "viridis" },
 
   /**
    * Re-read the layer inventory alone. A file the console or a run just wrote
@@ -220,18 +220,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((state) => {
       const styles = { ...state.styles };
       for (const layer of layers) {
-        styles[layer.id] ??= { visible: false, opacity: 1, cmap: layer.suggested_cmap };
+        styles[layer.id] ??= {
+          visible: false,
+          opacity: 1,
+          cmap: layer.suggested_cmap,
+        };
       }
       const known = new Set(layers.map((layer) => layer.id));
       const layerOrder = [
         ...state.layerOrder.filter((id) => known.has(id)),
-        ...layers.map((layer) => layer.id).filter((id) => !state.layerOrder.includes(id)),
+        ...layers
+          .map((layer) => layer.id)
+          .filter((id) => !state.layerOrder.includes(id)),
       ];
       return { layers, layerOrder, styles };
     });
   },
 
-  openFileManager: (path = "") => set({ fileManagerOpen: true, fileManagerPath: path }),
+  openFileManager: (path = "") =>
+    set({ fileManagerOpen: true, fileManagerPath: path }),
   closeFileManager: () => set({ fileManagerOpen: false }),
 
   /** Point the tree at a layer; the mark fades on its own. */
@@ -245,14 +252,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   setStyle: (id, patch) =>
     set((state) => {
-      const current = state.styles[id] ?? { visible: false, opacity: 1, cmap: "viridis" };
+      const current = state.styles[id] ?? {
+        visible: false,
+        opacity: 1,
+        cmap: "viridis",
+      };
       return { styles: { ...state.styles, [id]: { ...current, ...patch } } };
     }),
 
   toggleLayer: (id) =>
     set((state) => {
-      const current = state.styles[id] ?? { visible: false, opacity: 1, cmap: "viridis" };
-      return { styles: { ...state.styles, [id]: { ...current, visible: !current.visible } } };
+      const current = state.styles[id] ?? {
+        visible: false,
+        opacity: 1,
+        cmap: "viridis",
+      };
+      return {
+        styles: {
+          ...state.styles,
+          [id]: { ...current, visible: !current.visible },
+        },
+      };
     }),
 
   requestFlyTo: (lat, lon) => set({ flyTo: { lat, lon } }),
@@ -260,12 +280,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setRunSources: (sources) => set({ runSources: sources }),
   setRunComposite: (composite) => set({ runComposite: composite }),
   setAoiPolygon: (polygon) => set({ aoiPolygon: polygon }),
-  addVector: (vector) => set((state) => ({ vectors: [...state.vectors, vector] })),
-  removeVector: (id) => set((state) => ({ vectors: state.vectors.filter((v) => v.id !== id) })),
+  addVector: (vector) =>
+    set((state) => ({ vectors: [...state.vectors, vector] })),
+  removeVector: (id) =>
+    set((state) => ({ vectors: state.vectors.filter((v) => v.id !== id) })),
 
   reorderLayer: (id, direction) =>
     set((state) => {
-      const order = state.layerOrder.length ? [...state.layerOrder] : state.layers.map((l) => l.id);
+      const order = state.layerOrder.length
+        ? [...state.layerOrder]
+        : state.layers.map((l) => l.id);
       const index = order.indexOf(id);
       if (index < 0) return state;
       const swap = direction === "up" ? index - 1 : index + 1;
@@ -291,7 +315,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       composite: { ...state.runComposite },
       styles: { ...state.styles },
       layerOrder: [...state.layerOrder],
-      vectors: state.vectors.map((v) => ({ name: v.name, data: v.data, featureCount: v.featureCount })),
+      vectors: state.vectors.map((v) => ({
+        name: v.name,
+        data: v.data,
+        featureCount: v.featureCount,
+      })),
     } satisfies SandboxSession;
   },
 
@@ -323,8 +351,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const api = get().api;
     if (api) {
       await api.setTarget({
-        lat, lon,
-        half_deg: Number(aoi.half_deg) > 0 ? clampHalfDeg(Number(aoi.half_deg)) : DEFAULT_AOI.half_deg,
+        lat,
+        lon,
+        half_deg:
+          Number(aoi.half_deg) > 0
+            ? clampHalfDeg(Number(aoi.half_deg))
+            : DEFAULT_AOI.half_deg,
         client: aoi.client ?? "",
         address: "",
         polygon: aoi.polygon ?? null,
@@ -338,7 +370,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const api = get().api;
     try {
       localStorage.removeItem(sandboxSessionKey(get().projectId));
-    } catch { /* convenience only */ }
+    } catch {
+      /* convenience only */
+    }
     set({
       aoiPolygon: null,
       aoiDefined: false,
@@ -352,17 +386,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (api) {
       try {
         await api.setTarget({
-          lat: DEFAULT_AOI.lat, lon: DEFAULT_AOI.lon, half_deg: DEFAULT_AOI.half_deg,
-          client: "", address: "", polygon: null,
+          lat: DEFAULT_AOI.lat,
+          lon: DEFAULT_AOI.lon,
+          half_deg: DEFAULT_AOI.half_deg,
+          client: "",
+          address: "",
+          polygon: null,
         });
-      } catch { /* refresh below surfaces engine state as-is */ }
+      } catch {
+        /* refresh below surfaces engine state as-is */
+      }
       try {
         await api.clearCache("outputs");
         await api.clearCache("raw");
-      } catch { /* cache clear is best-effort on reset */ }
+      } catch {
+        /* cache clear is best-effort on reset */
+      }
     }
     await get().refresh();
-    get().appendLog("New sandbox — blank canvas at the default AOI (Gweru). Set a place to begin.");
+    get().appendLog(
+      "New sandbox — blank canvas at the default AOI (Gweru). Set a place to begin.",
+    );
   },
 
   setProject: (projectId) => {
@@ -370,28 +414,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ projectId });
   },
 
-  setEngineMode: async (mode) => {
-    storeEngineMode(mode);
-    set({ engineMode: mode, connection: "connecting", api: null });
-    await get().connect();
-  },
-
   connect: async () => {
     const appendLog = get().appendLog;
-    const mode = get().engineMode;
-    let connection = await connectEngine((line) => appendLog(line), { mode });
-
-    // "This machine" is a choice that survives a restart, and on an install
-    // carrying no engine sources it can never work. Rather than leave the
-    // Sandbox wedged behind a setting the operator forgot, try the workspace
-    // they can actually reach, and remember that as the choice.
-    if (!connection && mode === "local") {
-      appendLog("engine: this machine has no engine to run; trying the cloud workspace");
-      connection = await connectEngine((line) => appendLog(line), { mode: "cloud" });
-      if (connection) {
-        storeEngineMode("cloud");
-        set({ engineMode: "cloud" });
-      }
+    // The shell starts the engine container and reports where it answers. A
+    // browser has no shell, so there is nothing here to connect to: the page is
+    // desktop-only and this branch is a guard, not a path a visitor walks.
+    let connection: Awaited<ReturnType<typeof connectEngine>> = null;
+    try {
+      connection = await connectEngine((line) => appendLog(line));
+    } catch (error) {
+      set({
+        connection: "offline",
+        api: null,
+        connectionError: error instanceof Error ? error.message : String(error),
+      });
+      return;
     }
 
     if (!connection) {
@@ -399,9 +436,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         connection: "offline",
         api: null,
         connectionError:
-          mode === "local"
-            ? "No engine answered on this machine (start apps/engine-rs with `cargo run`), and the cloud workspace could not be reached either"
-            : "no engine answered on this machine, and no hosted engine was reachable",
+          "The Sandbox runs in the desktop app: this browser has no engine container to talk to",
       });
       return;
     }
@@ -425,42 +460,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
   },
 
-  connectHosted: async (url, token) => {
-    const base = url.trim().replace(/\/$/, "");
-    if (!base) return;
-    try {
-      localStorage.setItem(HOSTED_ENGINE_URL_KEY, base);
-      if (token.trim()) localStorage.setItem(HOSTED_ENGINE_TOKEN_KEY, token.trim());
-      else localStorage.removeItem(HOSTED_ENGINE_TOKEN_KEY);
-    } catch {
-      // Storage unavailable -- the in-memory connection below still works.
-    }
-    // Connecting to a hosted engine by hand settles the backend choice: leaving
-    // the stored mode on "local" makes the next restart fail for a reason the
-    // operator already answered.
-    storeEngineMode("cloud");
-    set({ connection: "connecting", engineMode: "cloud" });
-    const api = new EngineApi(undefined, {
-      baseUrl: base,
-      token: token.trim() || undefined,
-      tokenSource: engineAccessToken,
-    });
-    set({ connection: "ready", api, connectionError: null });
-    await pushStoredSecrets(api);
-    try {
-      await get().refresh();
-    } catch (error) {
-      set({
-        connection: refused(error) ? "refused" : "offline",
-        api: null,
-        connectionError: error instanceof Error ? error.message : String(error),
-      });
-      get().appendLog(
-        `hosted engine unreachable at ${base}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  },
-
   refresh: async () => {
     const api = get().api;
     if (!api) return;
@@ -477,21 +476,33 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     let sources: SourceRegistry | null = get().sources;
     try {
       sources = await api.sources();
-    } catch { /* keep previous */ }
+    } catch {
+      /* keep previous */
+    }
     set((state) => {
       const styles: Record<string, LayerStyle> = {};
       for (const layer of layers) {
         const previous = state.styles[layer.id];
         styles[layer.id] = previous
-          ? { ...previous, cmap: previous.cmap === "viridis" ? layer.suggested_cmap : previous.cmap }
+          ? {
+              ...previous,
+              cmap:
+                previous.cmap === "viridis"
+                  ? layer.suggested_cmap
+                  : previous.cmap,
+            }
           : { visible: false, opacity: 1, cmap: layer.suggested_cmap };
       }
-      const activeSources = sources?.active.sources ?? health.sources ?? state.runSources;
-      const activeComposite = sources?.active.composite ?? health.composite ?? state.runComposite;
+      const activeSources =
+        sources?.active.sources ?? health.sources ?? state.runSources;
+      const activeComposite =
+        sources?.active.composite ?? health.composite ?? state.runComposite;
       const known = new Set(layers.map((l) => l.id));
       const layerOrder = [
         ...state.layerOrder.filter((id) => known.has(id)),
-        ...layers.map((l) => l.id).filter((id) => !state.layerOrder.includes(id)),
+        ...layers
+          .map((l) => l.id)
+          .filter((id) => !state.layerOrder.includes(id)),
       ];
       return {
         health,
@@ -503,9 +514,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         files,
         styles,
         sources,
-        runSources: Object.keys(state.runSources).length ? state.runSources : activeSources,
-        runComposite: state.runComposite.year ? state.runComposite : activeComposite,
-        aoiPolygon: health.aoi?.polygon ? (health.aoi.polygon as Array<[number, number]>) : state.aoiPolygon,
+        runSources: Object.keys(state.runSources).length
+          ? state.runSources
+          : activeSources,
+        runComposite: state.runComposite.year
+          ? state.runComposite
+          : activeComposite,
+        aoiPolygon: health.aoi?.polygon
+          ? (health.aoi.polygon as Array<[number, number]>)
+          : state.aoiPolygon,
       };
     });
   },
@@ -530,11 +547,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       api.subscribeJob(job.id, {
         onEvent: (event) => {
           if (event.type === "log") get().appendLog(event.line);
-          if (event.type === "status") set({ job: { ...job, status: event.status } });
+          if (event.type === "status")
+            set({ job: { ...job, status: event.status } });
         },
         onDone: (error) => {
           set({ job: { ...job, status: error ? "error" : "done", error } });
-          get().appendLog(error ? `!! ${title} failed: ${error}` : `${title} finished`);
+          get().appendLog(
+            error ? `!! ${title} failed: ${error}` : `${title} finished`,
+          );
           void get().refresh();
         },
       });
@@ -551,9 +571,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     // details; say what is wrong in the panel instead of posting it.
     // With a ring the box comes from the ring and can exceed the payload's 0.5
     // ceiling — the payload still has to send one the engine takes.
-    const target = (payload.polygon?.length ?? 0) > 0
-      ? { ...payload, half_deg: clampHalfDeg(payload.half_deg) }
-      : payload;
+    const target =
+      (payload.polygon?.length ?? 0) > 0
+        ? { ...payload, half_deg: clampHalfDeg(payload.half_deg) }
+        : payload;
     const problem = targetProblem(target);
     if (problem) throw new Error(problem);
     await api.setTarget(target);

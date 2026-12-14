@@ -43,6 +43,8 @@ flowchart TB
     end
     NODE["Optional Node AI gateway"]
     MCP["SiteSurveyor MCP server"]
+    DSK["Desktop shell (Tauri)"]
+    ENG["Engine container: apps/engine-rs"]
     SOL["Solana cluster: Memo + USDC"]
     NIM["NVIDIA NIM"]
     FIAT["PesePay sandbox"]
@@ -60,6 +62,8 @@ flowchart TB
     NODE --> NIM
     NODE --> DB
     NODE -.-> MCP
+    DSK -->|"packages"| UI
+    DSK -->|"starts, token, /workbench"| ENG
 ```
 
 ## 3. Components
@@ -67,8 +71,8 @@ flowchart TB
 | Component | Responsibility |
 | --- | --- |
 | `apps/web` | React SPA/PWA: workspaces, projects, jobs, files, finance |
-| `apps/desktop` | Tauri (Rust) shell over `apps/web`: native window, installers, external-link handling |
-| `apps/engine-rs` | Rust (axum) Earth Observation engine over HTTP: the workspace and its files, the layer index with statistics, the survey catalogue, weights, settings and field outcomes. The raster pipelines (water, minerals, soil, hazard), tiling and deliverables are not ported and answer `501` |
+| `apps/desktop` | Tauri (Rust) shell over `apps/web`: native window, installers, external-link handling, the Sandbox window and the engine container it starts |
+| `apps/engine-rs` | Rust (axum) Earth Observation engine over HTTP: the workspace and its files, the layer index with statistics, the survey catalogue, weights, settings and field outcomes. The desktop shell runs it in a local Docker container, and the Sandbox is its only client — the web app has no Sandbox. The raster pipelines (water, minerals, soil, hazard), tiling and deliverables are not ported and answer `501` |
 | `supabase/functions/ai-chat` | Authenticated AI endpoint; streams NDJSON events into the shared agent core |
 | `supabase/functions/_shared` | Model routing, tools, memory, skills, workflows |
 | `solana-data`, `pesepay`, `web3-auth` | RPC proxy and market cache; fiat operations; SIWS nonces and wallet linking |
@@ -113,9 +117,25 @@ identical. The drafting-board grid backdrop is decorative (`aria-hidden`).
 
 `apps/desktop` is a Tauri v2 shell that packages the built `apps/web` bundle as a native window.
 It owns no business logic: the window loads the same SPA, and auth, data, AI chat and payments
-run exactly as they do in a browser.
+run exactly as they do in a browser. It owns two things a browser cannot have — the Sandbox window
+and the engine behind it.
 
-The shell's one real responsibility is keeping the user inside the app. The frontend links out to
+**The Sandbox is desktop-only.** `/workbench` is a page in the shared bundle, and the shell opens it
+in a window of its own. A browser build serves the route and then sends the visitor home, because
+there is no engine on the far side: the shell runs `apps/engine-rs` in a **local Docker container**
+on the user's machine. It pulls `ghcr.io/consolemangena/sitesurveyor-engine` at its own version
+(overridable with `SITESURVEYOR_ENGINE_IMAGE`, for a local `sitesurveyor-engine:dev` build), removes
+any container of the same fixed name that a crash left behind, and starts one that publishes a
+free loopback port to the engine's `8642`. The container gets the shared secret as
+`ENGINE_API_TOKEN` — generated per machine and kept in `<app data>/engine/token`, so a later launch
+or a second window presents the token the running container was started with — and the app-data
+state directory mounted at `/state`, which is the engine's whole workspace. Start-up ends only when
+`/health` answers; the container is removed when the app exits, since a container otherwise outlives
+the process that started it. The shell never guesses where Docker lives: it resolves `docker` on
+`PATH` and, when there is none, reports that instead of leaving a Sandbox that silently does nothing.
+That is why Docker is a requirement of the desktop app rather than an optional extra.
+
+The shell's other real responsibility is keeping the user inside the app. The frontend links out to
 documentation, Solana Explorer and the public site; in a browser those open a new tab, but in a
 native window an unhandled navigation would replace the app with the target page. The shell
 therefore cancels off-origin navigations and opens them in the system browser, and refuses to
@@ -245,9 +265,14 @@ so workspace data is never served stale. Offline status and cached-session resto
 resilience — they do not make AI, queries, uploads or transactions offline-capable.
 
 **Static host:** `render.yaml` builds `apps/web`, publishes `apps/web/dist` and rewrites routes to
-`index.html`. **Docker/Nginx:** multi-stage build on Node 22 Alpine, served on port 8080; build
-arguments become public browser configuration. **Self-hosted AI:** the Node gateway serves the same
+`index.html`. **Docker/Nginx:** multi-stage build on Node 24 Alpine (the npm that wrote
+`apps/web/package-lock.json`), served on port 8080; build arguments become public browser
+configuration. **Self-hosted AI:** the Node gateway serves the same
 bundle plus `/api/chat` and needs server-side NVIDIA and Supabase service-role configuration.
+**No hosted engine:** neither the static site nor the Nginx image carries an engine URL, because the
+only engine is the container the desktop shell starts on the analyst's machine. The engine image is
+built from `apps/engine-rs/Dockerfile` and published to `ghcr.io/consolemangena/sitesurveyor-engine`;
+[`DEPLOYMENT.md`](DEPLOYMENT.md) has the variables and the container's lifecycle.
 
 Verification: TypeScript project checks, ESLint, Vitest + Testing Library (with Solana ESM/RPC shims),
 the production build, and AI evaluation scripts. Deployment additionally requires RLS, Storage-policy,

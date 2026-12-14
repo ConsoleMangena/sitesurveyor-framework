@@ -1,13 +1,14 @@
 /**
  * The Sandbox page: a QGIS-style window over an Earth Observation engine.
  *
- * One page, two hosts. The desktop shell loads it at `/workbench` in its own
- * window (see `apps/desktop/src-tauri/src/engine.rs`); a browser loads the same
- * route in-app. Both connect to an engine over HTTPS -- the workspace engine the
- * deployment names, or one the analyst enters by hand. Either way the page lays
- * out the layer tree, map canvas, run panel and the log/sites/artifacts tabs.
+ * Desktop only. The shell loads this route in its own window and runs the
+ * engine (`apps/engine-rs`) in a local Docker container, so the page talks to
+ * 127.0.0.1 and nothing leaves the machine. A browser never renders it: the
+ * route redirects, and no button in the web app opens it.
+ *
+ * The page lays out the layer tree, map canvas, run panel and the
+ * log/sites/artifacts tabs.
  */
-
 import { ArrowLeft, Crosshair, FilePlus2, FolderOpen, Loader2, PanelLeft, PanelRight, PenTool, RefreshCw, Ruler, Satellite, Save, SquareDashed, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,7 +16,6 @@ import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { isTauri, loadWindow } from "@/lib/desktop/tauri";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
-import ConsoleTab from "./ConsoleTab";
 import FileManager from "./FileManager";
 import FilesSection from "./FilesSection";
 import LayerTree from "./LayerTree";
@@ -33,20 +33,15 @@ import {
   saveSidebarWidth,
   type SidebarSide,
 } from "./sandboxSidebar";
-import { HOSTED_ENGINE_URL_KEY, defaultHostedEngineUrl } from "./engineApi";
 import { HANDOFF_PROJECT_KEY } from "./openSandbox";
 import { getProject } from "@/lib/repositories/projects";
 import { sandboxSessionKey, useWorkbenchStore } from "./workbench-store";
 import { clampHalfDeg } from "./vectors";
-
-type BottomTab = "log" | "sites" | "files" | "console";
-
+type BottomTab = "log" | "sites" | "files";
 /** A hairline between tool clusters — grouping without drawing boxes. */
 function Divider() {
   return <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />;
 }
-
-
 /**
  * One canvas tool. The pressed state is the armed one, and the name shows on
  * wide windows only: the icon carries the identity, the label is a reminder.
@@ -80,100 +75,71 @@ function ToolButton({
     </button>
   );
 }
-
-function HostedEngineForm() {
-  const connectHosted = useWorkbenchStore((s) => s.connectHosted);
-  const connection = useWorkbenchStore((s) => s.connection);
-  const [url, setUrl] = useState(() => {
-    try {
-      return localStorage.getItem(HOSTED_ENGINE_URL_KEY) ?? defaultHostedEngineUrl() ?? "";
-    } catch {
-      return defaultHostedEngineUrl() ?? "";
-    }
-  });
-  const [token, setToken] = useState("");
-
-  return (
-    <form
-      className="space-y-1.5 text-left"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void connectHosted(url, token);
-      }}
-    >
-      <input
-        aria-label="Hosted engine URL"
-        type="url"
-        placeholder="https://eo-engine.example.com"
-        value={url}
-        onChange={(event) => setUrl(event.target.value)}
-        className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
-      />
-      <input
-        aria-label="Engine token"
-        type="password"
-        placeholder="Engine token (if the instance requires one)"
-        value={token}
-        onChange={(event) => setToken(event.target.value)}
-        className="w-full rounded border border-border bg-background px-2 py-1.5 font-mono text-xs"
-      />
-      <button
-        type="submit"
-        disabled={!url.trim() || connection === "connecting"}
-        className="flex w-full items-center justify-center gap-1.5 rounded bg-primary px-2 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
-      >
-        {connection === "connecting" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Satellite className="h-3.5 w-3.5" />}
-        Connect to hosted engine
-      </button>
-    </form>
-  );
-}
-
 /**
- * The engine is not reachable.
+ * The engine is not running.
  *
- * There is nothing to install and no interpreter to choose: the deployment
- * names an engine, a session carries the credential, and all a visitor can do is
- * ask again -- or point the page at an engine of their own.
+ * The Sandbox is a desktop feature and the engine is a container, so the two
+ * failures a person actually meets are Docker not being installed and Docker
+ * being installed but not running. Both are answered here, with the shell's own
+ * words underneath so the next step is not a guess.
  */
 function Offline({ refused = false }: { refused?: boolean }) {
   const connect = useWorkbenchStore((s) => s.connect);
+  const connectionError = useWorkbenchStore((s) => s.connectionError);
   const [retrying, setRetrying] = useState(false);
+  const needsDocker = /docker/i.test(connectionError ?? "");
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center">
       <Satellite className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
       <div className="flex max-w-md flex-col items-center gap-3">
         <h2 className="text-lg font-semibold">
-          {refused ? "This session was not accepted" : "The engine is not answering"}
+          {refused
+            ? "This session was not accepted"
+            : needsDocker
+              ? "Docker is required"
+              : "The engine is not running"}
         </h2>
         <p className="text-sm text-muted-foreground">
           {refused
             ? "The engine answered, but it would not take this session. Signing in again usually settles it."
-            : "The Sandbox runs on our Earth Observation engine, and this page cannot reach it at the moment. There is nothing to set up on your side — it is usually brief."}
+            : needsDocker
+              ? "The Sandbox runs the Earth Observation engine in a container on this machine. Install Docker Desktop, start it, then try again — nothing is uploaded."
+              : "The engine container is not answering yet. The first start can take a minute while the image downloads."}
         </p>
-        <button
-          type="button"
-          disabled={retrying}
-          onClick={() => {
-            setRetrying(true);
-            void connect().finally(() => setRetrying(false));
-          }}
-          className="flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
-        >
-          {retrying ? (
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <RefreshCw className="size-3.5" aria-hidden="true" />
-          )}
-          Try again
-        </button>
-        <details className="w-full rounded border border-border bg-background p-3 text-left">
-          <summary className="cursor-pointer text-xs font-semibold">Use another engine</summary>
-          <div className="mt-2">
-            <HostedEngineForm />
-          </div>
-        </details>
+        {connectionError ? (
+          <p className="max-w-md break-words rounded border border-border bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
+            {connectionError}
+          </p>
+        ) : null}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={() => {
+              setRetrying(true);
+              void connect().finally(() => setRetrying(false));
+            }}
+            className="flex items-center gap-1.5 rounded border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+          >
+            {retrying ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+            )}
+            Try again
+          </button>
+          {needsDocker ? (
+            <a
+              href="https://docs.docker.com/desktop/"
+              target="_blank"
+              rel="noreferrer"
+              className="rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
+            >
+              Get Docker
+            </a>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -182,17 +148,12 @@ function Offline({ refused = false }: { refused?: boolean }) {
 export default function WorkbenchPage() {
   const navigate = useNavigate();
   const connection = useWorkbenchStore((s) => s.connection);
-  const api = useWorkbenchStore((s) => s.api);
   const connect = useWorkbenchStore((s) => s.connect);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const health = useWorkbenchStore((s) => s.health);
   const job = useWorkbenchStore((s) => s.job);
   const applyTarget = useWorkbenchStore((s) => s.applyTarget);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
-  // Which engine answered: the deployment or this machine. The status bar says
-  // so, because the two behave differently with the same folders on screen.
-  const engineBackend: "cloud" | "local" | null = api ? (api.isRemote ? "cloud" : "local") : null;
-
   const projectId = useWorkbenchStore((s) => s.projectId);
   const setProject = useWorkbenchStore((s) => s.setProject);
   const [loadedProject, setLoadedProject] = useState<{ id: string; name: string } | null>(null);
@@ -200,7 +161,6 @@ export default function WorkbenchPage() {
   // job this Sandbox belongs to. The id travels with the name so a slow answer
   // for the previous project cannot label this one.
   const projectName = loadedProject && loadedProject.id === projectId ? loadedProject.name : null;
-
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
@@ -228,7 +188,6 @@ export default function WorkbenchPage() {
   const layers = useWorkbenchStore((s) => s.layers);
   const styleFor = useWorkbenchStore((s) => s.styleFor);
   const fileManagerOpen = useWorkbenchStore((s) => s.fileManagerOpen);
-
   // The status bar's two counts, and the drawn AOI's geodesic area -- the
   // store keeps polygons as [lon, lat], the geometry helpers take [lat, lon].
   const layerCount = layers.length;
@@ -237,7 +196,6 @@ export default function WorkbenchPage() {
     sessionPolygon && sessionPolygon.length >= 3
       ? ringAreaKm2(sessionPolygon.map(([lon, lat]) => [lat, lon] as LatLon))
       : null;
-
   const [identifyMode, setIdentifyMode] = useState(true);
   // Collapsible side panels (drawers on small screens), remembered.
   const [leftOpen, setLeftOpen] = useState(() => {
@@ -264,7 +222,6 @@ export default function WorkbenchPage() {
     areaKm2: null,
   });
   const [cursor, setCursor] = useState<LatLon | null>(null);
-
   // Panel widths are the operator's: dragged to fit the map, remembered here.
   const [leftWidth, setLeftWidth] = useState(() => readSidebarWidth("left"));
   const [rightWidth, setRightWidth] = useState(() => readSidebarWidth("right"));
@@ -276,7 +233,6 @@ export default function WorkbenchPage() {
   };
   const [zoom, setZoom] = useState(12);
   const [tab, setTab] = useState<BottomTab>("log");
-
   // Callbacks handed to the map must be stable: the map re-subscribes on
   // identity change, and a fresh function every render would thrash that.
   const handleMeasure = useCallback(
@@ -285,7 +241,6 @@ export default function WorkbenchPage() {
   );
   const handleCursor = useCallback((next: LatLon | null) => setCursor(next), []);
   const handleZoom = useCallback((next: number) => setZoom(next), []);
-
   /** Below md the panels are drawers over the canvas; this puts them away. */
   const closeDrawers = useCallback(() => {
     setLeftOpen(false);
@@ -295,13 +250,11 @@ export default function WorkbenchPage() {
       localStorage.setItem("wb:right-open", "0");
     } catch { /* convenience only */ }
   }, []);
-
   const armMeasure = (mode: "distance" | "area") => {
     setDrawMode(false);
     setMeasure({ distanceKm: null, areaKm2: null });
     setMeasureMode((current) => (current === mode ? null : mode));
   };
-
   // The bottom panel is the console's home; it must be able to grow into a
   // real editor. Height is the operator's, remembered across sessions.
   const [bottomHeight, setBottomHeight] = useState<number>(() => {
@@ -309,16 +262,13 @@ export default function WorkbenchPage() {
     return Number.isFinite(saved) && saved >= 160 ? saved : 288;
   });
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
-
   const clampHeight = (height: number) =>
     Math.min(Math.max(height, 160), Math.max(240, window.innerHeight * 0.72));
-
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     dragRef.current = { startY: event.clientY, startHeight: bottomHeight };
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
-
     const move = (moveEvent: PointerEvent) => {
       if (!dragRef.current) return;
       const delta = dragRef.current.startY - moveEvent.clientY;
@@ -336,47 +286,15 @@ export default function WorkbenchPage() {
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
   };
-
   const toggleBottomPanel = () =>
     setBottomHeight((height) => {
       const next = height > 48 ? 40 : 288;
       localStorage.setItem("wb:bottom-height", String(next));
       return next;
     });
-
-  // The console is a programming surface, not a log line: opening it raises
-  // the bottom panel to over half the window so code is actually readable.
-  const openConsole = () => {
-    setTab("console");
-    const target = Math.round(window.innerHeight * 0.55);
-    if (bottomHeight < target) {
-      setBottomHeight(target);
-      try {
-        localStorage.setItem("wb:bottom-height", String(target));
-      } catch { /* convenience only */ }
-    }
-  };
-
-  // Ctrl/Cmd+` toggles the console from anywhere in the workbench.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === "`") {
-        const target = event.target as HTMLElement | null;
-        if (target && (target.tagName === "INPUT" || target.tagName === "SELECT")) return;
-        event.preventDefault();
-        if (tab === "console" && bottomHeight > 48) toggleBottomPanel();
-        else openConsole();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, bottomHeight]);
-
   useEffect(() => {
     void connect();
   }, [connect]);
-
   // Escape returns the canvas to panning: the GIS reflex for leaving a tool.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -388,7 +306,6 @@ export default function WorkbenchPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [closeDrawers]);
-
   // The project this Sandbox is a view of. A project-scoped URL (and the
   // desktop window's one-shot key) say which one; the store keeps it so the
   // run the operator promotes from here lands in that project, and so the
@@ -404,7 +321,6 @@ export default function WorkbenchPage() {
     }
     setProject(projectId);
   }, [projectParam, setProject]);
-
   // Place handoff from the guided EO form: the browser passes lat/lon as
   // query params on the new-window URL; the desktop shell (whose window
   // navigates by path only) passes them via a one-shot localStorage key
@@ -456,7 +372,6 @@ export default function WorkbenchPage() {
       }
     } catch { /* no saved session -- start at the engine's current AOI */ }
   }, [connection, projectId, applyTarget, appendLog, importSession]);
-
   // Auto-save the session (debounced) so a reload/reopen lands where you left off.
   useEffect(() => {
     if (connection !== "ready") return;
@@ -467,7 +382,6 @@ export default function WorkbenchPage() {
     }, 600);
     return () => window.clearTimeout(timer);
   }, [connection, projectId, exportSession, sessionSource, sessionComposite, sessionStyles, sessionVectors, sessionPolygon, health?.aoi]);
-
   const toggleLeft = () =>
     setLeftOpen((value) => {
       try {
@@ -482,7 +396,6 @@ export default function WorkbenchPage() {
       } catch { /* convenience only */ }
       return !value;
     });
-
   const saveSessionFile = async () => {
     const blob = new Blob([JSON.stringify(exportSession(), null, 2)], { type: "application/json" });
     try {
@@ -501,7 +414,6 @@ export default function WorkbenchPage() {
       appendLog(`!! session save failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
-
   const loadSessionFile = async (file: File | null) => {
     if (!file) return;
     try {
@@ -511,7 +423,6 @@ export default function WorkbenchPage() {
       appendLog(`!! session load failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
-
   const onNewSandbox = () => {
     if (!armReset) {
       setArmReset(true);
@@ -523,22 +434,17 @@ export default function WorkbenchPage() {
     if (armTimer.current) window.clearTimeout(armTimer.current);
     void resetSandbox();
   };
-
   const closeWindow = async () => {
     if (!isTauri()) return;
     const { getCurrentWindow } = await loadWindow();
     await getCurrentWindow().close();
   };
-
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {fileManagerOpen ? <FileManager /> : null}
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-
         <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-
         <h1 className="text-sm font-semibold">Sandbox</h1>
-
         {projectId ? (
           <button
             type="button"
@@ -549,315 +455,135 @@ export default function WorkbenchPage() {
             {projectName ?? "project"}
           </button>
         ) : null}
-
         <span className="truncate text-xs text-muted-foreground">
-
           {health
-
             ? `${health.aoi.slug} · UTM ${health.aoi.utm_zone} · ${health.aoi.cell_m.toFixed(0)} m · ${health.runtime}`
-
             : connection === "connecting"
-
               ? "connecting to engine…"
-
               : "engine offline"}
-
         </span>
-
-
-
         <div className="ms-auto flex shrink-0 items-center gap-1.5">
-
           {/* Canvas tools: each one changes what a click on the map does, so
-
               they sit together and only one may be armed at a time. */}
-
           <div role="group" aria-label="Canvas tools" className="flex items-center gap-1">
-
             <ToolButton
-
               icon={Crosshair}
-
               label="Identify"
-
               title="Click the map to read the layers' values at that pixel"
-
               active={identifyMode}
-
               onClick={() => {
-
                 const next = !identifyMode;
-
                 setIdentifyMode(next);
-
                 if (next) {
-
                   setDrawMode(false);
-
                   setMeasureMode(null);
-
                 }
-
               }}
-
             />
-
             <ToolButton
-
               icon={PenTool}
-
               label="Draw AOI"
-
               title="Draw a polygon AOI on the map"
-
               active={drawMode}
-
               onClick={() => {
-
                 setDrawMode((value) => !value);
-
                 setMeasureMode(null);
-
               }}
-
             />
-
             <ToolButton
-
               icon={Ruler}
-
               label="Line"
-
               title="Measure distance: click points along a line"
-
               active={measureMode === "distance"}
-
               onClick={() => armMeasure("distance")}
-
             />
-
             <ToolButton
-
               icon={SquareDashed}
-
               label="Area"
-
               title="Measure area: click an outline, double-click to close it"
-
               active={measureMode === "area"}
-
               onClick={() => armMeasure("area")}
-
             />
-
           </div>
-
-
-
           <Divider />
-
-
-
           {/* Session: the document this sandbox is working on. */}
-
           <div role="group" aria-label="Session" className="flex items-center gap-1">
-
             <button
-
               type="button"
-
               onClick={onNewSandbox}
-
               title={armReset ? "Click again to confirm: clears place, layers and outputs" : "New Sandbox — start afresh (clears place, layers and outputs)"}
-
               className={cn(
-
                 "flex items-center gap-1 rounded border px-2 py-1 text-[11px]",
-
                 armReset
-
                   ? "border-red-500/60 bg-red-500/10 font-semibold text-red-600 dark:text-red-400"
-
                   : "border-border hover:bg-accent",
-
               )}
-
             >
-
               <FilePlus2 className="h-3.5 w-3.5" />
-
               <span className="hidden xl:inline">{armReset ? "Confirm reset" : "New"}</span>
-
             </button>
-
             <button
-
               type="button"
-
               onClick={() => void saveSessionFile()}
-
               title="Save session (.sandbox.json)"
-
               aria-label="Save session"
-
               className="rounded border border-border p-1.5 hover:bg-accent"
-
             >
-
               <Save className="h-3.5 w-3.5" />
-
             </button>
-
             <label
-
               title="Load a saved session (.sandbox.json)"
-
               aria-label="Load session"
-
               className="cursor-pointer rounded border border-border p-1.5 hover:bg-accent"
-
             >
-
               <FolderOpen className="h-3.5 w-3.5" />
-
               <input
-
                 type="file"
-
                 accept=".json,application/json"
-
                 className="hidden"
-
                 onChange={(event) => void loadSessionFile(event.target.files?.[0] ?? null)}
-
               />
-
             </label>
-
             <button
-
               type="button"
-
               onClick={() => void refresh()}
-
               title="Reload the engine's layers, sites and artifacts"
-
               className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
-
             >
-
               <RefreshCw className="h-3 w-3" />
-
               <span className="hidden xl:inline">Refresh</span>
-
             </button>
-
           </div>
-
-
-
           <Divider />
-
-
-
           {/* Views: which panes are on screen. */}
-
           <div role="group" aria-label="Panels" className="flex items-center gap-1">
-
             <button
-
               type="button"
-
               onClick={toggleLeft}
-
               aria-pressed={leftOpen}
-
               aria-label={leftOpen ? "Hide layer panel" : "Show layer panel"}
-
               title={leftOpen ? "Hide layer panel" : "Show layer panel"}
-
               className={cn(
-
                 "rounded border border-border p-1.5 hover:bg-accent",
-
                 !leftOpen && "text-muted-foreground",
-
               )}
-
             >
-
               <PanelLeft className="h-3.5 w-3.5" />
-
             </button>
-
-            <button
-
+                        <button
               type="button"
-
-              onClick={openConsole}
-
-              className={cn(
-
-                "flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] font-medium",
-
-                tab === "console" && bottomHeight > 48
-
-                  ? "bg-primary/10 border-primary/40 text-primary"
-
-                  : "hover:bg-accent",
-
-              )}
-
-              title="Python console (Ctrl+`)"
-
-              aria-label="Python console"
-
-            >
-
-              <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-4 w-4" />
-
-              {job?.kind === "exec" && job.status === "running" ? (
-
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-label="console running" />
-
-              ) : tab !== "console" && job?.kind === "exec" && job.status === "error" ? (
-
-                <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label="console error" />
-
-              ) : null}
-
-            </button>
-
-            <button
-
-              type="button"
-
               onClick={toggleRight}
-
               aria-pressed={rightOpen}
-
               aria-label={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
-
               title={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
-
               className={cn(
-
                 "rounded border border-border p-1.5 hover:bg-accent",
-
                 !rightOpen && "text-muted-foreground",
-
               )}
-
             >
-
               <PanelRight className="h-3.5 w-3.5" />
-
             </button>
-
           </div>
-
-
-
           {isTauri() ? (
             <button
               type="button"
@@ -881,11 +607,8 @@ export default function WorkbenchPage() {
               <ArrowLeft className="h-3.5 w-3.5" />
             </button>
           )}
-
         </div>
-
       </header>
-
       {connection === "connecting" && (
         <div className="flex flex-1 items-center justify-center">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -893,11 +616,9 @@ export default function WorkbenchPage() {
           </div>
         </div>
       )}
-
       {(connection === "offline" || connection === "refused") && (
         <Offline refused={connection === "refused"} />
       )}
-
       {connection === "ready" && (
         <div className="relative flex min-h-0 w-full min-w-0 flex-1 overflow-hidden">
           {(leftOpen || rightOpen) ? (
@@ -920,7 +641,6 @@ export default function WorkbenchPage() {
               <SidebarSplitter side="left" width={leftWidth} onResize={(width) => resizeSidebar("left", width)} />
             </>
           ) : null}
-
           <main className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
             <div className="min-h-0 min-w-0 flex-1">
               <WorkbenchMap
@@ -931,7 +651,6 @@ export default function WorkbenchPage() {
                 onMeasure={handleMeasure}
                 onCursor={handleCursor}
                 onZoom={handleZoom}
-                onOpenConsole={openConsole}
                 onOpenRunPanel={() => setRightOpen(true)}
               />
             </div>
@@ -952,7 +671,6 @@ export default function WorkbenchPage() {
                 {(
                   [
                     ["log", "Log"],
-                    ["console", "Console"],
                     ["sites", "Sites"],
                     ["files", "Artifacts"],
                   ] as [BottomTab, string][]
@@ -960,7 +678,7 @@ export default function WorkbenchPage() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => (value === "console" ? openConsole() : setTab(value))}
+                    onClick={() => setTab(value)}
                     className={cn(
                       "flex items-center gap-1 rounded px-2.5 py-1 text-[11px]",
                       tab === value
@@ -968,15 +686,7 @@ export default function WorkbenchPage() {
                         : "text-muted-foreground hover:bg-accent/50",
                     )}
                   >
-                    {value === "console" ? (
-                      <img src="/python-logo.svg" alt="" aria-hidden="true" className="h-3.5 w-3.5" />
-                    ) : null}
                     {label}
-                    {value === "console" && job?.kind === "exec" && job.status === "running" ? (
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" aria-label="console running" />
-                    ) : value === "console" && tab !== "console" && job?.kind === "exec" && job.status === "error" ? (
-                      <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-label="console error" />
-                    ) : null}
                   </button>
                 ))}
                 <button
@@ -990,13 +700,11 @@ export default function WorkbenchPage() {
               </div>
               <div className="min-h-0 flex-1">
                 {tab === "log" && <LogConsole />}
-                {tab === "console" && <ConsoleTab />}
                 {tab === "sites" && <SitesTable />}
                 {tab === "files" && <FilesPanel />}
               </div>
             </div>
           </main>
-
           {rightOpen ? (
             <>
               <SidebarSplitter side="right" width={rightWidth} onResize={(width) => resizeSidebar("right", width)} />
@@ -1021,7 +729,6 @@ export default function WorkbenchPage() {
         job={job}
         runtime={health?.runtime ?? null}
         connected={connection === "ready"}
-        backend={engineBackend}
       />
     </div>
   );

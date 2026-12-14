@@ -8,7 +8,7 @@
  * and per-layer band/stretch/RGB tile URLs from the layer tree.
  */
 
-import { Download, TerminalSquare, X } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -25,9 +25,7 @@ import {
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import {
-  publicBasemapById,
-} from "@/components/map/basemap";
+import { publicBasemapById } from "@/components/map/basemap";
 import BasemapSwitcher from "@/components/map/BasemapSwitcher";
 import { NO_AOI_MESSAGE, useWorkbenchStore } from "./workbench-store";
 import type { IdentifyResult, SiteTable } from "./types";
@@ -70,7 +68,9 @@ function FlyToController() {
 
   useEffect(() => {
     if (!flyTo) return;
-    map.flyTo([flyTo.lat, flyTo.lon], Math.max(map.getZoom(), SITE_ZOOM), { duration: 0.8 });
+    map.flyTo([flyTo.lat, flyTo.lon], Math.max(map.getZoom(), SITE_ZOOM), {
+      duration: 0.8,
+    });
     clearFlyTo();
   }, [flyTo, map, clearFlyTo]);
 
@@ -147,10 +147,14 @@ function Identify({ enabled }: { enabled: boolean }) {
           {point.lat.toFixed(5)}, {point.lon.toFixed(5)}
         </p>
         {busy && <p className="text-muted-foreground">sampling…</p>}
-        {results?.length === 0 && !busy && <p className="text-muted-foreground">no data here</p>}
+        {results?.length === 0 && !busy && (
+          <p className="text-muted-foreground">no data here</p>
+        )}
         {results?.map((result) => (
           <p key={result.id} className="flex justify-between gap-2">
-            <span className="max-w-32 truncate" title={result.name}>{result.name}</span>
+            <span className="max-w-32 truncate" title={result.name}>
+              {result.name}
+            </span>
             <span className="tabular-nums">{result.value.toFixed(3)}</span>
           </p>
         ))}
@@ -162,7 +166,13 @@ function Identify({ enabled }: { enabled: boolean }) {
 type LatLngTuple = [number, number];
 
 /** Draw-a-polygon AOI: click to add vertices, double-click to finish. */
-function DrawPolygon({ enabled, onDone }: { enabled: boolean; onDone: () => void }) {
+function DrawPolygon({
+  enabled,
+  onDone,
+}: {
+  enabled: boolean;
+  onDone: () => void;
+}) {
   const setAoiPolygon = useWorkbenchStore((s) => s.setAoiPolygon);
   const applyTarget = useWorkbenchStore((s) => s.applyTarget);
   const health = useWorkbenchStore((s) => s.health);
@@ -192,7 +202,9 @@ function DrawPolygon({ enabled, onDone }: { enabled: boolean; onDone: () => void
         address: "",
         polygon: ring,
       }).catch((error) => {
-        appendLog(`!! polygon AOI apply failed: ${error instanceof Error ? error.message : String(error)}`);
+        appendLog(
+          `!! polygon AOI apply failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       });
       onDone();
       void event;
@@ -210,12 +222,28 @@ function DrawPolygon({ enabled, onDone }: { enabled: boolean; onDone: () => void
   return (
     <>
       {draft.length >= 3 ? (
-        <Polygon positions={draft} pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "4 4", fillOpacity: 0.08 }} />
+        <Polygon
+          positions={draft}
+          pathOptions={{
+            color: "#d14141",
+            weight: 1.5,
+            dashArray: "4 4",
+            fillOpacity: 0.08,
+          }}
+        />
       ) : (
-        <Polyline positions={draft} pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "4 4" }} />
+        <Polyline
+          positions={draft}
+          pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "4 4" }}
+        />
       )}
       {draft.map((position, i) => (
-        <CircleMarker key={i} center={position} radius={4} pathOptions={{ color: "#d14141", fillColor: "#fff", fillOpacity: 1 }} />
+        <CircleMarker
+          key={i}
+          center={position}
+          radius={4}
+          pathOptions={{ color: "#d14141", fillColor: "#fff", fillOpacity: 1 }}
+        />
       ))}
     </>
   );
@@ -232,7 +260,10 @@ function Measure({
   onMeasure = () => {},
 }: {
   mode: "distance" | "area";
-  onMeasure?: (readout: { distanceKm: number | null; areaKm2: number | null }) => void;
+  onMeasure?: (readout: {
+    distanceKm: number | null;
+    areaKm2: number | null;
+  }) => void;
 }) {
   const [points, setPoints] = useState<LatLngTuple[]>([]);
   const [finished, setFinished] = useState(false);
@@ -254,7 +285,8 @@ function Measure({
   }, [map]);
 
   const distanceKm = useMemo(
-    () => (mode === "distance" && points.length > 1 ? lineLengthKm(points) : null),
+    () =>
+      mode === "distance" && points.length > 1 ? lineLengthKm(points) : null,
     [mode, points],
   );
   const areaKm2 = useMemo(
@@ -275,7 +307,10 @@ function Measure({
         setPoints([[event.latlng.lat, event.latlng.lng]]);
         return;
       }
-      setPoints((current) => [...current, [event.latlng.lat, event.latlng.lng]]);
+      setPoints((current) => [
+        ...current,
+        [event.latlng.lat, event.latlng.lng],
+      ]);
     },
     dblclick() {
       if (mode === "area" && points.length >= 3) setFinished(true);
@@ -288,19 +323,42 @@ function Measure({
       <>
         <Polygon
           positions={points}
-          pathOptions={{ color: "#2563eb", weight: 2, dashArray: finished ? undefined : "5 4", fillColor: "#2563eb", fillOpacity: 0.08 }}
+          pathOptions={{
+            color: "#2563eb",
+            weight: 2,
+            dashArray: finished ? undefined : "5 4",
+            fillColor: "#2563eb",
+            fillOpacity: 0.08,
+          }}
         />
         {points.map((position, i) => (
-          <CircleMarker key={i} center={position} radius={3.5} pathOptions={{ color: "#2563eb", fillColor: "#fff", fillOpacity: 1 }} />
+          <CircleMarker
+            key={i}
+            center={position}
+            radius={3.5}
+            pathOptions={{
+              color: "#2563eb",
+              fillColor: "#fff",
+              fillOpacity: 1,
+            }}
+          />
         ))}
       </>
     );
   }
   return (
     <>
-      <Polyline positions={points} pathOptions={{ color: "#2563eb", weight: 2 }} />
+      <Polyline
+        positions={points}
+        pathOptions={{ color: "#2563eb", weight: 2 }}
+      />
       {points.map((position, i) => (
-        <CircleMarker key={i} center={position} radius={4} pathOptions={{ color: "#2563eb", fillColor: "#fff", fillOpacity: 1 }} />
+        <CircleMarker
+          key={i}
+          center={position}
+          radius={4}
+          pathOptions={{ color: "#2563eb", fillColor: "#fff", fillOpacity: 1 }}
+        />
       ))}
     </>
   );
@@ -353,7 +411,6 @@ export default function WorkbenchMap({
   onMeasure,
   onCursor,
   onZoom,
-  onOpenConsole,
   onOpenRunPanel,
 }: {
   identifyMode: boolean;
@@ -361,10 +418,12 @@ export default function WorkbenchMap({
   /** `null` when no measure tool is armed; the mode picks the readout. */
   measureMode?: "distance" | "area" | null;
   onDrawDone?: () => void;
-  onMeasure?: (readout: { distanceKm: number | null; areaKm2: number | null }) => void;
+  onMeasure?: (readout: {
+    distanceKm: number | null;
+    areaKm2: number | null;
+  }) => void;
   onCursor?: (cursor: LatLon | null) => void;
   onZoom?: (zoom: number) => void;
-  onOpenConsole?: () => void;
   onOpenRunPanel?: () => void;
 }) {
   const health = useWorkbenchStore((s) => s.health);
@@ -395,7 +454,9 @@ export default function WorkbenchMap({
     setBasemapId(id);
     try {
       localStorage.setItem("wb:basemap", id);
-    } catch { /* the choice still applies to this window */ }
+    } catch {
+      /* the choice still applies to this window */
+    }
   };
   const [starterDismissed, setStarterDismissed] = useState(() => {
     try {
@@ -419,7 +480,9 @@ export default function WorkbenchMap({
     setStarterDismissed(true);
     try {
       localStorage.setItem("wb:starter-dismissed", "1");
-    } catch { /* convenience only */ }
+    } catch {
+      /* convenience only */
+    }
   };
 
   /** Composite the visible raster tiles into a downloadable PNG. */
@@ -429,7 +492,10 @@ export default function WorkbenchMap({
     const container = root.querySelector<HTMLElement>(".leaflet-container");
     if (!container) return;
     const width = Math.min(2000, container.clientWidth || 1200);
-    const height = Math.round((container.clientHeight || 800) * (width / (container.clientWidth || 1200)));
+    const height = Math.round(
+      (container.clientHeight || 800) *
+        (width / (container.clientWidth || 1200)),
+    );
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -440,29 +506,35 @@ export default function WorkbenchMap({
     const scale = width / (container.clientWidth || width);
     const containerRect = container.getBoundingClientRect();
     let drawn = 0;
-    root.querySelectorAll<HTMLImageElement>("img.leaflet-tile").forEach((img) => {
-      if (!img.complete || img.naturalWidth === 0) return;
-      const rect = img.getBoundingClientRect();
-      try {
-        ctx.drawImage(
-          img,
-          (rect.left - containerRect.left) * scale,
-          (rect.top - containerRect.top) * scale,
-          rect.width * scale,
-          rect.height * scale,
-        );
-        drawn += 1;
-      } catch {
-        // A tile host without CORS headers taints the canvas; skip its tiles.
-      }
-    });
+    root
+      .querySelectorAll<HTMLImageElement>("img.leaflet-tile")
+      .forEach((img) => {
+        if (!img.complete || img.naturalWidth === 0) return;
+        const rect = img.getBoundingClientRect();
+        try {
+          ctx.drawImage(
+            img,
+            (rect.left - containerRect.left) * scale,
+            (rect.top - containerRect.top) * scale,
+            rect.width * scale,
+            rect.height * scale,
+          );
+          drawn += 1;
+        } catch {
+          // A tile host without CORS headers taints the canvas; skip its tiles.
+        }
+      });
     if (!drawn) {
-      appendLog("map export failed: no tiles could be drawn (a tile host blocks cross-origin export)");
+      appendLog(
+        "map export failed: no tiles could be drawn (a tile host blocks cross-origin export)",
+      );
       return;
     }
     canvas.toBlob((blob) => {
       if (!blob) {
-        appendLog("map export failed: the browser blocked the canvas (cross-origin tiles)");
+        appendLog(
+          "map export failed: the browser blocked the canvas (cross-origin tiles)",
+        );
         return;
       }
       const url = URL.createObjectURL(blob);
@@ -491,7 +563,9 @@ export default function WorkbenchMap({
       await refresh();
       appendLog(`imported layer ${file.name} — toggle it in the layer tree`);
     } catch (error) {
-      appendLog(`!! raster import failed: ${error instanceof Error ? error.message : String(error)}`);
+      appendLog(
+        `!! raster import failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   };
 
@@ -544,7 +618,7 @@ export default function WorkbenchMap({
               });
           return (
             <TileLayer
-              key={`${layer.id}-${style.rgb ? "rgb" : style.band ?? "b1"}-${style.vmin ?? ""}-${style.vmax ?? ""}`}
+              key={`${layer.id}-${style.rgb ? "rgb" : (style.band ?? "b1")}-${style.vmin ?? ""}-${style.vmax ?? ""}`}
               url={url}
               opacity={style.opacity}
               zIndex={100 + index}
@@ -561,13 +635,23 @@ export default function WorkbenchMap({
               [bounds[1], bounds[0]],
               [bounds[3], bounds[2]],
             ]}
-            pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "6 4", fill: false }}
+            pathOptions={{
+              color: "#d14141",
+              weight: 1.5,
+              dashArray: "6 4",
+              fill: false,
+            }}
           />
         ) : null}
         {polygonPositions && polygonPositions.length >= 3 ? (
           <Polygon
             positions={polygonPositions}
-            pathOptions={{ color: "#d14141", weight: 1.5, dashArray: "6 4", fillOpacity: 0.05 }}
+            pathOptions={{
+              color: "#d14141",
+              weight: 1.5,
+              dashArray: "6 4",
+              fillOpacity: 0.05,
+            }}
           />
         ) : null}
 
@@ -576,15 +660,26 @@ export default function WorkbenchMap({
             key={vector.id}
             data={vector.data as never}
             pointToLayer={(_feature, latlng) =>
-              L.circleMarker(latlng, { radius: 5, color: "#2563eb", fillColor: "#fff", fillOpacity: 0.9 })
+              L.circleMarker(latlng, {
+                radius: 5,
+                color: "#2563eb",
+                fillColor: "#fff",
+                fillOpacity: 0.9,
+              })
             }
             onEachFeature={(feature, layer) => {
-              const props = (feature?.properties ?? {}) as Record<string, unknown>;
+              const props = (feature?.properties ?? {}) as Record<
+                string,
+                unknown
+              >;
               const rows = Object.entries(props)
                 .slice(0, 8)
                 .map(([k, v]) => `<div><b>${k}</b>: ${String(v)}</div>`)
                 .join("");
-              if (rows) layer.bindPopup(`<div class="font-mono text-[11px]">${rows}</div>`);
+              if (rows)
+                layer.bindPopup(
+                  `<div class="font-mono text-[11px]">${rows}</div>`,
+                );
             }}
           />
         ))}
@@ -594,7 +689,11 @@ export default function WorkbenchMap({
             key={`${site.label}-${index}`}
             center={[site.lat, site.lon]}
             radius={5}
-            pathOptions={{ color: "#d14141", fillColor: "#ffffff", fillOpacity: 0.9 }}
+            pathOptions={{
+              color: "#d14141",
+              fillColor: "#ffffff",
+              fillOpacity: 0.9,
+            }}
           >
             <Popup>
               <div className="min-w-56 space-y-0.5 font-mono text-[11px]">
@@ -620,7 +719,11 @@ export default function WorkbenchMap({
         {/* Remounting on a mode flip is what clears the previous clicks; the
             components keep no reset effect of their own. */}
         <Identify
-          key={identifyMode && !drawMode && !measureMode ? "identify-on" : "identify-off"}
+          key={
+            identifyMode && !drawMode && !measureMode
+              ? "identify-on"
+              : "identify-off"
+          }
           enabled={identifyMode && !drawMode && !measureMode}
         />
         <DrawPolygon
@@ -676,15 +779,21 @@ export default function WorkbenchMap({
               className="w-full rounded border border-border px-2 py-1.5 text-left text-[12px] hover:bg-accent"
             >
               <span className="font-medium">1 · Set a place</span>
-              <span className="block text-[10px] text-muted-foreground">Coordinates, drawn polygon, or an uploaded AOI.</span>
+              <span className="block text-[10px] text-muted-foreground">
+                Coordinates, drawn polygon, or an uploaded AOI.
+              </span>
             </button>
             <button
               type="button"
               onClick={() => {
                 if (!aoiDefined) return;
-                void startJob((client) => client.fetch("missing"), "Fetch missing layers", {
-                  needsAoi: true,
-                });
+                void startJob(
+                  (client) => client.fetch("missing"),
+                  "Fetch missing layers",
+                  {
+                    needsAoi: true,
+                  },
+                );
               }}
               disabled={!aoiDefined}
               title={aoiDefined ? undefined : NO_AOI_MESSAGE}
@@ -695,17 +804,6 @@ export default function WorkbenchMap({
                 {aoiDefined
                   ? "Satellite rasters for that place — or drop your own GeoTIFF onto the map."
                   : "Set a place first — nothing is fetched until there is an AOI."}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenConsole?.()}
-              className="flex w-full items-center gap-1.5 rounded border border-border px-2 py-1.5 text-left text-[12px] hover:bg-accent"
-            >
-              <TerminalSquare className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-              <span>
-                <span className="font-medium">3 · Open the console</span>
-                <span className="block text-[10px] text-muted-foreground">Drive the real engine yourself (Ctrl+`).</span>
               </span>
             </button>
           </div>

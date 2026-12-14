@@ -57,8 +57,8 @@ The AI evaluation harness that calls a real model (`npm run ai:eval`) needs
 `NVIDIA_API_KEY` (or `MISTRAL_API_KEY` with `--model=mistral-large-latest`) and
 must run against non-production fixtures.
 
-For the engine (`apps/engine-rs`, Rust + axum — there is no Python service any
-more):
+For the engine (`apps/engine-rs`, Rust + axum — Python is gone from the product,
+so there is no interpreter, GDAL or `pip` step anywhere):
 
 ```bash
 cd apps/engine-rs
@@ -68,11 +68,15 @@ cargo test
 ```
 
 To run an engine by hand, `ENGINE_STATE_DIR=./state cargo run` binds `8642` from
-that directory; CI's container build is
-`docker build -t sitesurveyor-engine apps/engine-rs`. Most of the raster pipeline
-is **not ported yet** — fetching coverages, survey scoring, map tiling, dossiers
-and the console runner answer `501` — so a green engine job says nothing about
-surveys; [`apps/engine-rs/README.md`](apps/engine-rs/README.md) lists what is
+that directory. The container CI builds is
+`docker build -f apps/engine-rs/Dockerfile -t sitesurveyor-engine .` from the
+repository root, and that is the image the desktop shell pulls from
+`ghcr.io/consolemangena/sitesurveyor-engine` — so exercising the Sandbox
+yourself needs Docker installed and running, with the desktop app started by
+`npm run dev:desktop`. Most of the raster pipeline is **not ported yet** —
+fetching coverages, survey scoring, map tiling, dossiers and the console runner
+answer `501` — so a green engine job says nothing about surveys;
+[`apps/engine-rs/README.md`](apps/engine-rs/README.md) lists what is
 implemented.
 
 ## Database changes

@@ -2,10 +2,9 @@
  * The sandbox's folder view: what the engine has written, under the layer tree.
  *
  * Layers are inputs; this is the other half of the workspace — the outputs folder
- * the console, the survey runs and the exports write into. It exists so a file the
- * analyst just made can be reached without leaving the sandbox: every row can copy
- * the Python expression that refers to it (`cfg.OUT / "ndvi.png"`), which is the
- * form the console actually takes.
+ * surveys and exports write into. It exists so a file the analyst just made can be
+ * reached without leaving the sandbox, and so each row can copy that file's path in
+ * the workspace (`outputs/ndvi.png`) instead of making someone hunt for it.
  */
 
 import { ChevronDown, FolderOpen, Loader2, RotateCw } from "lucide-react";
@@ -14,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import {
   KIND_LABELS,
-  consoleReference,
+  filePath,
   formatBytes,
   groupFiles,
   isRasterFileName,
@@ -299,9 +298,9 @@ export default function FilesSection() {
                               saving={saving === key}
                               onCopy={() => {
                                 void copy(
-                                  consoleReference(file.name, directory),
+                                  filePath(file.name, directory),
                                   key,
-                                  `copied ${consoleReference(file.name, directory)} — paste it in the console`,
+                                  `copied ${filePath(file.name, directory)}`,
                                 );
                               }}
                               onKeep={() => void keepInStorage(file.name, directory, key)}
