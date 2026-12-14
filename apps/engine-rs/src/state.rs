@@ -55,7 +55,7 @@ impl Config {
             .ok()
             .map(|raw| raw.trim().to_string())
             .filter(|raw| !raw.is_empty())
-            .unwrap_or_else(|| "*".to_string());
+            .unwrap_or_else(|| DEFAULT_CORS_ORIGINS.to_string());
         let supabase_url = std::env::var("ENGINE_SUPABASE_URL")
             .ok()
             .map(|raw| raw.trim().to_string())
@@ -100,6 +100,11 @@ impl Default for WorkspaceId {
         Self("default".to_string())
     }
 }
+
+/// Origins the engine answers cross-origin by default: the Tauri webviews
+/// and the Vite dev server. `ENGINE_CORS_ORIGIN=*` opts back into anything.
+pub const DEFAULT_CORS_ORIGINS: &str =
+    "http://tauri.localhost,tauri://localhost,http://localhost:5174,http://127.0.0.1:5174";
 
 /// Make an arbitrary id safe to use as one folder name. Anything outside a
 /// conservative set becomes `-`; `..`, `.` and the empty string are the
@@ -302,7 +307,11 @@ pub fn write_json(path: &Path, value: &Value) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let temporary = path.with_extension("json.tmp");
+    // A unique temp name per writer: two concurrent saves must not interleave
+    // into one tmp file before the rename.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporary = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     std::fs::write(&temporary, format!("{value}\n"))?;
     std::fs::rename(&temporary, path)
 }
@@ -337,7 +346,7 @@ mod tests {
             port: 0,
             root: dir.clone(),
             token: None,
-            cors_origin: "*".into(),
+            cors_origin: DEFAULT_CORS_ORIGINS.to_string(),
             cell_m: 30.0,
             supabase_url: "https://example.supabase.co".into(),
             jwt_audience: "authenticated".into(),

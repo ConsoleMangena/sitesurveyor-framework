@@ -277,13 +277,55 @@ pub async fn ws_copy(
     Ok(Json(json!({ "path": workspace::relative(root, &to) })))
 }
 
+/// Uploads are capped: the engine runs in a memory-capped container, so a
+/// whole-file read must never be allowed to OOM it.
+pub(crate) const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
+
+pub(crate) fn reject_oversized(headers: &axum::http::HeaderMap) -> Result<(), ApiError> {
+    if let Some(len) = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+    {
+        if len > MAX_UPLOAD_BYTES {
+            return Err(ApiError::too_large(format!(
+                "the upload declares {len} bytes; the engine accepts up to {MAX_UPLOAD_BYTES}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Read a multipart field with a hard byte cap, so a lying Content-Length
+/// cannot buffer the whole file in memory.
+pub(crate) async fn read_capped(
+    mut field: axum::extract::multipart::Field<'_>,
+) -> Result<Bytes, ApiError> {
+    let mut buffer = Vec::new();
+    while let Some(chunk) = field
+        .chunk()
+        .await
+        .map_err(|error| ApiError::bad_request(format!("the upload did not arrive: {error}")))?
+    {
+        buffer.extend_from_slice(&chunk);
+        if buffer.len() as u64 > MAX_UPLOAD_BYTES {
+            return Err(ApiError::too_large(format!(
+                "the upload exceeded {MAX_UPLOAD_BYTES} bytes"
+            )));
+        }
+    }
+    Ok(buffer.into())
+}
+
 /// `POST /ws/upload?path=<folder>` — a browser upload into that folder.
 pub async fn ws_upload(
     State(state): State<Arc<AppState>>,
     ws_id: Extension<WorkspaceId>,
     Query(query): Query<PathQuery>,
+    headers: axum::http::HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<Value>, ApiError> {
+    reject_oversized(&headers)?;
     let ws = ws_for(&state, &ws_id)?;
     let folder = workspace::resolve(&ws.root, &query.path)?;
     if !folder.is_dir() {
@@ -307,10 +349,7 @@ pub async fn ws_upload(
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_else(|| "upload.bin".to_string());
-    let bytes: Bytes = field
-        .bytes()
-        .await
-        .map_err(|error| ApiError::bad_request(format!("the upload did not arrive: {error}")))?;
+    let bytes = read_capped(field).await?;
 
     let target = folder.join(&name);
     if target.exists() {

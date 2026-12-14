@@ -107,6 +107,9 @@ impl Job {
 
 pub type SharedJob = Arc<Mutex<Job>>;
 
+/// Terminal jobs are kept for late readers but must not accumulate forever.
+const MAX_JOBS: usize = 256;
+
 #[derive(Debug, Default)]
 pub struct JobStore {
     inner: Mutex<HashMap<String, SharedJob>>,
@@ -136,10 +139,44 @@ impl JobStore {
             events: Vec::new(),
             dropped: 0,
         }));
-        self.inner
-            .lock()
-            .expect("jobs lock")
-            .insert(job.lock().expect("job lock").id.clone(), job.clone());
+        let mut map = self.inner.lock().expect("jobs lock");
+        if map.len() >= MAX_JOBS {
+            // Evict finished jobs first (they are the bulk of the history);
+            // if that is not enough, drop the oldest by finish time.
+            let mut terminal: Vec<(i64, String)> = map
+                .iter()
+                .filter(|(_, job)| job.lock().expect("job lock").status.is_terminal())
+                .map(|(id, job)| {
+                    (
+                        job.lock().expect("job lock").finished.unwrap_or(0),
+                        id.clone(),
+                    )
+                })
+                .collect();
+            terminal.sort_unstable();
+            for (_, id) in terminal.into_iter().take(map.len() - MAX_JOBS + 1) {
+                map.remove(&id);
+            }
+            while map.len() >= MAX_JOBS {
+                let oldest = map
+                    .iter()
+                    .map(|(id, job)| {
+                        (
+                            job.lock().expect("job lock").finished.unwrap_or(i64::MAX),
+                            id.clone(),
+                        )
+                    })
+                    .min()
+                    .map(|(_, id)| id);
+                match oldest {
+                    Some(id) => {
+                        map.remove(&id);
+                    }
+                    None => break,
+                }
+            }
+        }
+        map.insert(job.lock().expect("job lock").id.clone(), job.clone());
         job
     }
 

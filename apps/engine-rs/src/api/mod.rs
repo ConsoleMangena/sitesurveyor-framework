@@ -23,7 +23,8 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use tower_http::cors::{Any, CorsLayer};
+use subtle::ConstantTimeEq;
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::catalogue;
@@ -58,6 +59,13 @@ impl ApiError {
     pub fn unauthorized(message: impl Into<String>) -> Self {
         Self {
             status: StatusCode::UNAUTHORIZED,
+            message: message.into(),
+        }
+    }
+
+    pub fn too_large(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
             message: message.into(),
         }
     }
@@ -100,15 +108,26 @@ fn ws_of(state: &Arc<AppState>, ws_id: &WorkspaceId) -> Result<Arc<WorkspaceStat
         .map_err(|error| ApiError::internal(error.to_string()))
 }
 
-/// The `X-Workspace-Id` header, sanitised by the registry on use.
-fn header_workspace(headers: &HeaderMap) -> String {
+/// The workspace a request is scoped to: the `X-Workspace-Id` header, or
+/// the `workspace=` query parameter for `<img>`/`<a>`/EventSource URLs that
+/// cannot carry headers. Sanitised by the registry on use.
+fn requested_workspace(headers: &HeaderMap, uri: &axum::http::Uri) -> String {
     headers
         .get("x-workspace-id")
         .and_then(|value| value.to_str().ok())
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or("default")
-        .to_string()
+        .map(str::to_string)
+        .or_else(|| {
+            uri.query()
+                .and_then(|query| {
+                    query
+                        .split('&')
+                        .find_map(|pair| pair.strip_prefix("workspace="))
+                })
+                .map(|value| value.split('&').next().unwrap_or(value).to_string())
+        })
+        .unwrap_or_else(|| "default".to_string())
 }
 
 /// What this build serves, advertised on `/health` so the Sandbox can hide
@@ -138,21 +157,7 @@ fn capabilities(_state: &AppState) -> Value {
 
 /// The whole engine, with CORS for a browser Sandbox and a trace per request.
 pub fn router(state: Arc<AppState>) -> Router {
-    let origin = state.config.cors_origin.clone();
-    let cors = if origin == "*" {
-        CorsLayer::new()
-            .allow_origin(Any)
-            .allow_methods(Any)
-            .allow_headers(Any)
-    } else {
-        let parsed = origin
-            .parse::<axum::http::HeaderValue>()
-            .unwrap_or_else(|_| axum::http::HeaderValue::from_static("*"));
-        CorsLayer::new()
-            .allow_origin(parsed)
-            .allow_methods(Any)
-            .allow_headers(Any)
-    };
+    let cors = cors_layer(&state.config.cors_origin);
 
     let guarded = Router::new()
         .route("/status", get(status))
@@ -203,8 +208,40 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/health", get(health))
         .merge(guarded)
         .layer(TraceLayer::new_for_http())
+        .layer(middleware::from_fn(no_referrer))
         .layer(cors)
         .with_state(state)
+}
+
+/// CORS for the desktop webviews and the dev server; `*` only when explicitly
+/// configured, so a standalone engine is not readable from any website.
+fn cors_layer(configured: &str) -> CorsLayer {
+    if configured.trim() == "*" {
+        return CorsLayer::new()
+            .allow_origin(Any)
+            .allow_methods(Any)
+            .allow_headers(Any);
+    }
+    let origins: Vec<axum::http::HeaderValue> = configured
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .filter_map(|value| value.parse().ok())
+        .collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_methods(Any)
+        .allow_headers(Any)
+}
+
+/// `?token=` puts the secret in URLs; keep it out of Referer headers.
+async fn no_referrer(request: axum::extract::Request, next: middleware::Next) -> Response {
+    let mut response = next.run(request).await;
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("no-referrer"),
+    );
+    response
 }
 
 /// A bearer token, or `?token=`, when the operator set a shared secret.
@@ -219,12 +256,14 @@ async fn require_token(
     mut request: axum::extract::Request,
     next: middleware::Next,
 ) -> Result<Response, ApiError> {
+    let workspace = requested_workspace(&headers, request.uri());
+
     let expected = match &state.config.token {
         Some(token) => token.clone(),
         None => {
             request
                 .extensions_mut()
-                .insert(WorkspaceId(header_workspace(&headers)));
+                .insert(WorkspaceId(workspace.clone()));
             return Ok(next.run(request).await);
         }
     };
@@ -257,10 +296,10 @@ async fn require_token(
         }
     };
 
-    if presented == expected {
+    if presented.as_bytes().ct_eq(expected.as_bytes()).into() {
         request
             .extensions_mut()
-            .insert(WorkspaceId(header_workspace(&headers)));
+            .insert(WorkspaceId(workspace.clone()));
         return Ok(next.run(request).await);
     }
     match state.verifier.verify(&presented).await {
@@ -269,7 +308,7 @@ async fn require_token(
                 .get("sub")
                 .and_then(Value::as_str)
                 .map(|sub| format!("user-{sub}"))
-                .unwrap_or_else(|| header_workspace(&headers));
+                .unwrap_or_else(|| workspace.clone());
             request.extensions_mut().insert(WorkspaceId(subject));
             Ok(next.run(request).await)
         }
@@ -345,10 +384,14 @@ fn coverage_for(ws: &WorkspaceState, lat: f64, lon: f64, half_deg: f64) -> Value
     })
 }
 
-async fn health(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Json<Value> {
+async fn health(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Json<Value> {
     let config = &state.config;
     let ws = state
-        .workspace(&header_workspace(&headers))
+        .workspace(&requested_workspace(&headers, &uri))
         .unwrap_or_else(|_| state.default_workspace());
     let (raw_bytes, raw_files) = directory_size(&ws.raw_dir());
     let (out_bytes, out_files) = directory_size(&ws.out_dir());
@@ -605,6 +648,8 @@ async fn scan_layers(
 struct StatsQuery {
     #[serde(default)]
     cmap: Option<String>,
+    #[serde(default)]
+    band: Option<String>,
 }
 
 async fn layer_stats(
@@ -615,7 +660,7 @@ async fn layer_stats(
 ) -> Result<Json<Value>, ApiError> {
     let ws = ws_of(&state, &ws_id)?;
     let id = percent_decode(&id);
-    let stats = layers::stats(&ws.root, &id, query.cmap)?;
+    let stats = layers::stats(&ws.root, &id, query.cmap, query.band)?;
     Ok(Json(json!(stats)))
 }
 
@@ -639,8 +684,10 @@ async fn layer_delete(
 async fn layer_upload(
     State(state): State<Arc<AppState>>,
     ws_id: Extension<WorkspaceId>,
+    headers: HeaderMap,
     mut multipart: axum::extract::Multipart,
 ) -> Result<Json<Value>, ApiError> {
+    files::reject_oversized(&headers)?;
     let ws = ws_of(&state, &ws_id)?;
     let field = multipart
         .next_field()
@@ -651,10 +698,7 @@ async fn layer_upload(
         .file_name()
         .map(str::to_string)
         .unwrap_or_else(|| "upload.tif".to_string());
-    let bytes = field
-        .bytes()
-        .await
-        .map_err(|e| ApiError::bad_request(format!("the upload did not arrive: {e}")))?;
+    let bytes = files::read_capped(field).await?;
     let stored =
         layers::store_upload(&ws.root, &filename, &bytes).map_err(ApiError::bad_request)?;
     let aoi = ws.aoi_info(state.config.cell_m);
@@ -746,11 +790,40 @@ async fn restore_artifact(
     };
     let bucket = std::env::var("ENGINE_ARTIFACT_BUCKET")
         .unwrap_or_else(|_| "workspace-artifacts".to_string());
+    let raw_path = payload.path.trim_start_matches('/');
+    if raw_path
+        .split('/')
+        .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err(ApiError::bad_request(
+            "the archive path must be a plain object path, no empty, '.' or '..' segments",
+        ));
+    }
+    let encoded = raw_path
+        .split('/')
+        .map(|segment| {
+            segment
+                .bytes()
+                .flat_map(|b| {
+                    if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                        vec![b]
+                    } else {
+                        vec![b'%', b / 16, b % 16]
+                            .into_iter()
+                            .map(|n| if n < 10 { b'0' + n } else { b'A' + (n - 10) })
+                            .collect::<Vec<u8>>()
+                    }
+                })
+                .map(|b| b as char)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("/");
     let url = format!(
         "{}/storage/v1/object/{}/{}",
         state.config.supabase_url.trim_end_matches('/'),
         bucket,
-        payload.path.trim_start_matches('/')
+        encoded
     );
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
@@ -1079,8 +1152,9 @@ async fn job_events(
 {
     let ws = ws_of(&state, &ws_id)?;
     let job = job_for(&state, &ws, &percent_decode(&id))?;
-    let stream =
-        futures_util::stream::unfold((job, 0usize, false), |(job, cursor, sent_end)| async move {
+    let stream = futures_util::stream::unfold(
+        (job, 0usize, false, 0u32),
+        |(job, cursor, sent_end, mut ticks)| async move {
             loop {
                 let snapshot = {
                     let guard = job.lock().expect("job lock");
@@ -1095,7 +1169,10 @@ async fn job_events(
                     let event = events[cursor].clone();
                     let data = serde_json::to_string(&event.to_json())
                         .unwrap_or_else(|_| "{}".to_string());
-                    return Some((Ok(Event::default().data(data)), (job, cursor + 1, sent_end)));
+                    return Some((
+                        Ok(Event::default().data(data)),
+                        (job, cursor + 1, sent_end, ticks),
+                    ));
                 }
                 if status.is_terminal() {
                     if !sent_end {
@@ -1105,13 +1182,22 @@ async fn job_events(
                             "error": error,
                         }))
                         .unwrap_or_else(|_| "{}".to_string());
-                        return Some((Ok(Event::default().data(data)), (job, cursor, true)));
+                        return Some((Ok(Event::default().data(data)), (job, cursor, true, ticks)));
                     }
                     return None;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                ticks += 1;
+                if ticks >= 75 {
+                    // ~15 s heartbeat so proxies keep the idle stream open.
+                    return Some((
+                        Ok(Event::default().comment("ping")),
+                        (job, cursor, sent_end, 0),
+                    ));
+                }
             }
-        });
+        },
+    );
     Ok(Sse::new(stream))
 }
 

@@ -57,7 +57,15 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState::from_env()?);
     let app = api::router(state.clone());
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], state.config.port));
+    // Loopback by default: the desktop publishes the container port to
+    // 127.0.0.1, and a standalone run must not expose the engine on every
+    // interface. ENGINE_BIND=0.0.0.0 opts back in for a deliberate host.
+    let bind = std::env::var("ENGINE_BIND")
+        .ok()
+        .map(|raw| raw.trim().to_string())
+        .filter(|raw| !raw.is_empty())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let addr: SocketAddr = format!("{bind}:{}", state.config.port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(
         "sitesurveyor-engine {} listening on {addr} (workspace {})",
@@ -74,6 +82,20 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    #[cfg(unix)]
+    {
+        // `docker stop` sends SIGTERM first; handle it too so the container
+        // shuts down gracefully instead of being SIGKILLed mid-write.
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {},
+            _ = term.recv() => {},
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
     tracing::info!("sitesurveyor-engine stopping");
 }

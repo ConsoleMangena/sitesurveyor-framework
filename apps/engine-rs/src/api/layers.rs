@@ -176,7 +176,12 @@ pub fn scan(root: &Path, bounds: [f64; 4], epsg: u32) -> Vec<LayerInfo> {
 }
 
 /// Min/max/mean/std and a histogram, over every finite sample in the file.
-pub fn stats(root: &Path, id: &str, cmap: Option<String>) -> Result<LayerStats, String> {
+pub fn stats(
+    root: &Path,
+    id: &str,
+    cmap: Option<String>,
+    band: Option<String>,
+) -> Result<LayerStats, String> {
     let path = workspace::resolve(root, id)?;
     let suggested = cmap.unwrap_or_else(|| suggested_cmap(id).to_string());
 
@@ -184,6 +189,17 @@ pub fn stats(root: &Path, id: &str, cmap: Option<String>) -> Result<LayerStats, 
         std::fs::File::open(&path).map_err(|error| format!("cannot open '{id}': {error}"))?;
     let mut decoder = tiff::decoder::Decoder::new(BufReader::new(file))
         .map_err(|error| format!("'{id}' is not a readable TIFF: {error}"))?;
+    // Multi-band files store one band per directory; honour the band the
+    // layer tree asked for instead of always reading the first.
+    if let Some(index) = band
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .filter(|n| *n >= 1)
+        .map(|n| n - 1)
+    {
+        decoder
+            .seek_to_image(index)
+            .map_err(|error| format!("'{id}' has no band {}: {error}", index + 1))?;
+    }
     let (width, height) = decoder
         .dimensions()
         .map_err(|error| format!("'{id}' has no dimensions: {error}"))?;
@@ -356,7 +372,7 @@ mod tests {
     #[test]
     fn statistics_on_a_missing_layer_are_a_message() {
         let root = scratch("missing");
-        let error = stats(&root, "outputs/nope.tif", None).expect_err("no such layer");
+        let error = stats(&root, "outputs/nope.tif", None, None).expect_err("no such layer");
         assert!(error.contains("cannot open"), "{error}");
         std::fs::remove_dir_all(root).ok();
     }
@@ -384,7 +400,7 @@ mod tests {
         assert_eq!(layers[0].dtype, "uint8");
         assert_eq!(layers[0].suggested_cmap, "RdYlGn");
 
-        let statistics = stats(&root, &layers[0].id, None).expect("stats");
+        let statistics = stats(&root, &layers[0].id, None, None).expect("stats");
         assert_eq!(statistics.count, 16);
         assert_eq!(statistics.min, Some(0.0));
         assert_eq!(statistics.max, Some(15.0));
@@ -396,7 +412,7 @@ mod tests {
     #[test]
     fn a_path_outside_the_workspace_is_refused() {
         let root = scratch("outside");
-        let error = stats(&root, "../../etc/passwd", None).expect_err("outside");
+        let error = stats(&root, "../../etc/passwd", None, None).expect_err("outside");
         assert!(error.contains("leaves the workspace"), "{error}");
         std::fs::remove_dir_all(root).ok();
     }

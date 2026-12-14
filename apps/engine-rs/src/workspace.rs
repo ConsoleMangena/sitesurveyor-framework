@@ -95,10 +95,21 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
         }
     }
 
-    if let (Ok(real_root), Ok(real)) = (root.canonicalize(), resolved.canonicalize()) {
-        if !real.starts_with(&real_root) {
-            return Err(format!("'{}' leaves the workspace", relative));
+    // Containment must hold even when the target does not exist yet (the
+    // write case): canonicalize the deepest *existing* ancestor instead.
+    let real_root = root
+        .canonicalize()
+        .map_err(|error| format!("workspace root is not readable: {error}"))?;
+    let mut ancestor = resolved.clone();
+    while !ancestor.exists() {
+        match ancestor.parent() {
+            Some(parent) => ancestor = parent.to_path_buf(),
+            None => break,
         }
+    }
+    let real = ancestor.canonicalize().unwrap_or(ancestor);
+    if !real.starts_with(&real_root) {
+        return Err(format!("'{}' leaves the workspace", relative));
     }
     Ok(resolved)
 }

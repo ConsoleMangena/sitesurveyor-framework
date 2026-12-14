@@ -79,7 +79,22 @@ impl Aoi {
             .polygon
             .as_ref()
             .filter(|ring| ring.len() >= 3)
-            .map(|ring| ring.to_vec());
+            .map(|ring| {
+                for corner in ring {
+                    if !corner[0].is_finite()
+                        || !(-180.0..=180.0).contains(&corner[0])
+                        || !corner[1].is_finite()
+                        || !(-90.0..=90.0).contains(&corner[1])
+                    {
+                        return Err(format!(
+                            "polygon corner [{}, {}] is not a longitude/latitude",
+                            corner[0], corner[1]
+                        ));
+                    }
+                }
+                Ok(ring.to_vec())
+            })
+            .transpose()?;
 
         let client = request
             .client
