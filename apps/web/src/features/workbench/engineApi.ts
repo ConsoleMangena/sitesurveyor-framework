@@ -146,7 +146,12 @@ export async function runScript(
   const { listen } = await loadEvent();
   const unlisten = await listen<string>("sandbox://script-log", (event) => onLog(event.payload));
   try {
-    const summary = await invokeShell<string>("sandbox_run_script", { path });
+    const summary = await invokeShell<string>("sandbox_run_script", {
+      path,
+      // The editor saves into the active workspace (X-Workspace-Id); the shell
+      // must compile/run from that same workspace root, not always "default".
+      workspace: engineWorkspaceId(),
+    });
     return summary ?? `${path} ran`;
   } finally {
     void unlisten();

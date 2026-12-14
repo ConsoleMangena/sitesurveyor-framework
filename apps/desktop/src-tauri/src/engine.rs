@@ -1426,13 +1426,55 @@ fn is_cargo_bin(path: &str, cargo_toml: &Path) -> bool {
 }
 
 #[tauri::command]
-pub async fn sandbox_run_script(app: AppHandle, path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || run_script(&app, &path))
+pub async fn sandbox_run_script(
+    app: AppHandle,
+    path: String,
+    workspace: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || run_script(&app, &path, workspace.as_deref()))
         .await
         .map_err(|error| format!("could not run the script: {error}"))?
 }
 
-fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
+/// The workspace root a script path lives in — the same rule the engine's
+/// `X-Workspace-Id` handling uses: `default` is the state dir itself, any
+/// other id is `<state>/workspaces/<id>`. The UI saves scripts into the
+/// active workspace, so the shell must look there, not always in `default`.
+fn workspace_root(state: &Path, workspace: Option<&str>) -> PathBuf {
+    let id = sanitize_workspace_id(workspace.unwrap_or(""));
+    if id == "default" {
+        state.to_path_buf()
+    } else {
+        state.join("workspaces").join(id)
+    }
+}
+
+/// Mirrors the engine's `sanitize_workspace_id`: empty, path-y or `..` ids
+/// collapse to `default`; anything else keeps a conservative character set.
+fn sanitize_workspace_id(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.contains('/') || raw.contains('\\') || raw.contains("..") {
+        return "default".to_string();
+    }
+    let cleaned: String = raw
+        .chars()
+        .take(64)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "default".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn run_script(app: &AppHandle, path: &str, workspace: Option<&str>) -> Result<String, String> {
     let emit = |line: String| {
         let _ = app.emit("sandbox://script-log", line);
     };
@@ -1443,7 +1485,8 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
 
     let engine_dir = engine_dir(app)?;
     let state = state_dir(&engine_dir)?;
-    let source = state_path(&state, path)?;
+    let ws = workspace_root(&state, workspace);
+    let source = state_path(&ws, path)?;
     if !source.is_file() {
         return Err(format!("no script '{path}' in the workspace"));
     }
@@ -1466,7 +1509,7 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
 
     // Cargo bins (`scripts/src/bin/<name>.rs` in the seeded project) get
     // crates; single files under `scripts/` stay bare-rustc std-only.
-    let cargo_toml = state.join("scripts").join("Cargo.toml");
+    let cargo_toml = ws.join("scripts").join("Cargo.toml");
     if is_cargo_bin(path, &cargo_toml) {
         if run_host(&["cargo", "--version"], PROBE_TIMEOUT).is_err() {
             return Err(
@@ -1478,7 +1521,7 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
             .to_str()
             .ok_or("script path is not UTF-8")?
             .to_string();
-        let target_dir = state.join("scripts").join(".target");
+        let target_dir = ws.join("scripts").join(".target");
         let target_dir = target_dir
             .to_str()
             .ok_or("script path is not UTF-8")?
@@ -1487,7 +1530,7 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
             "cargo run --bin {stem} (cwd = workspace; first build downloads crates) …"
         ));
         let run = run_host_in(
-            Some(&state),
+            Some(&ws),
             &[
                 "cargo",
                 "run",
@@ -1517,7 +1560,7 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
             }
         };
     }
-    let bin_dir = state.join("scripts").join(".bin");
+    let bin_dir = ws.join("scripts").join(".bin");
     std::fs::create_dir_all(&bin_dir)
         .map_err(|error| format!("could not create {}: {error}", bin_dir.display()))?;
     let binary = bin_dir.join(stem);
@@ -1546,7 +1589,7 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
     use std::process::{Command, Stdio};
     let mut command = Command::new(&binary);
     command
-        .current_dir(&state)
+        .current_dir(&ws)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1659,5 +1702,26 @@ mod script_tests {
         assert!(state_path(state, "scripts/../../etc/passwd").is_err());
         assert!(state_path(state, "/etc/passwd").is_err());
         assert!(state_path(state, "C:/Windows/System32/x.rs").is_err());
+    }
+
+    #[test]
+    fn workspace_root_scopes_scripts_per_workspace() {
+        let state = Path::new("/state");
+        assert_eq!(workspace_root(state, None), PathBuf::from("/state"));
+        assert_eq!(
+            workspace_root(state, Some("default")),
+            PathBuf::from("/state")
+        );
+        assert_eq!(
+            workspace_root(state, Some("abc-123")),
+            PathBuf::from("/state/workspaces/abc-123")
+        );
+        // Path-y or traversal ids collapse to the default workspace, never out of state.
+        assert_eq!(
+            workspace_root(state, Some("../..")),
+            PathBuf::from("/state")
+        );
+        assert_eq!(workspace_root(state, Some("a/b")), PathBuf::from("/state"));
+        assert_eq!(workspace_root(state, Some("")), PathBuf::from("/state"));
     }
 }
