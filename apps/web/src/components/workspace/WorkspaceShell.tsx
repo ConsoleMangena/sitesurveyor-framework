@@ -11,7 +11,6 @@ import { ProfileDropdown } from "@/components/profile-dropdown";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { WorkspaceNotifications } from "@/components/workspace/WorkspaceNotifications";
 import { WorkspaceCredits } from "@/components/workspace/WorkspaceCredits";
-import WorkbenchLauncher from "@/features/workbench/WorkbenchLauncher";
 import { LayoutProvider } from "@/context/layout-provider";
 import { SearchProvider } from "@/context/search-provider";
 import type {
@@ -83,9 +82,6 @@ export default function WorkspaceShell({
             <Header fixed>
               <Search />
               <div className="ms-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
-                {/* Renders nothing outside the desktop shell, which is the
-                    only host where the Sandbox runs. */}
-                <WorkbenchLauncher />
                 <WorkspaceCredits
                   workspaceId={user.workspaceId}
                   onChangeView={onChangeView}

@@ -18,7 +18,6 @@ vi.mock("@/components/theme/ThemeToggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/components/profile-dropdown", () => ({ ProfileDropdown: () => null }));
 vi.mock("@/components/workspace/WorkspaceNotifications", () => ({ WorkspaceNotifications: () => null }));
 vi.mock("@/components/workspace/WorkspaceCredits", () => ({ WorkspaceCredits: () => null }));
-vi.mock("@/features/workbench/WorkbenchLauncher", () => ({ default: () => null }));
 vi.mock("@/context/layout-provider", () => ({
   LayoutProvider: ({ children }: { children: ReactNode }) => children,
 }));
