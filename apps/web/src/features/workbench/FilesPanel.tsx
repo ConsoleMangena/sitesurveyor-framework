@@ -46,6 +46,7 @@ function PromotePanel() {
   const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
   const exportSession = useWorkbenchStore((s) => s.exportSession);
+  const sandboxProjectId = useWorkbenchStore((s) => s.projectId);
 
   const [workspaces, setWorkspaces] = useState<WorkspaceMembershipSummary[]>([]);
   const [jobs, setJobs] = useState<JobWithProject[]>([]);
@@ -114,7 +115,10 @@ function PromotePanel() {
       }
       const outcome = await startSurvey({
         workspaceId,
-        projectId: job?.project_id ?? null,
+        // The project the Sandbox was opened for wins: the job's own project is
+        // a leftover from whenever that job was queued, and an unset one is how
+        // a promoted run used to end up belonging to nobody.
+        projectId: sandboxProjectId ?? job?.project_id ?? null,
         jobId,
         latitude: health.aoi.lat,
         longitude: health.aoi.lon,

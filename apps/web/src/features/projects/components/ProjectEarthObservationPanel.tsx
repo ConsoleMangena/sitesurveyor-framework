@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { Satellite } from "lucide-react";
+import { canOpenSandbox, openSandbox } from "@/features/workbench/openSandbox";
+import { FlaskConical, Satellite } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -79,9 +80,23 @@ export function ProjectEarthObservationPanel({
           <CardTitle className="text-base">Earth Observation</CardTitle>
           <CardDescription>Satellite surveys and saved runs for this project.</CardDescription>
         </div>
-        <Button size="sm" className="gap-1.5" onClick={() => onNavigate?.("satellite", { projectId })}>
-          <Satellite className="size-3.5" /> New survey
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* The Sandbox is a view of this project, not a separate tool: it
+              opens against this project so its runs and files land here. */}
+          {canOpenSandbox() ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => void openSandbox({ projectId })}
+            >
+              <FlaskConical className="size-3.5" /> Open Sandbox
+            </Button>
+          ) : null}
+          <Button size="sm" className="gap-1.5" onClick={() => onNavigate?.("satellite", { projectId })}>
+            <Satellite className="size-3.5" /> New survey
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         {error ? <p className="mb-3 text-sm text-destructive">{error}</p> : null}

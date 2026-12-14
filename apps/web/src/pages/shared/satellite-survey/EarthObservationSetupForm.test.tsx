@@ -151,9 +151,14 @@ describe("Earth Observation survey creation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Open Sandbox/ }));
 
+    // The Sandbox is the project's view, so the project rides along with the
+    // place; the place is still what puts the AOI on the map.
     await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toContain("/workbench?lat=-19.50487"),
+      expect(screen.getByTestId("location").textContent).toContain("/workbench?projectId=project-1"),
     );
+    const sandboxRoute = screen.getByTestId("location").textContent ?? "";
+    expect(sandboxRoute).toContain("lat=-19.50487");
+    expect(sandboxRoute).toContain("lon=29.84598");
     const search = screen.getByTestId("location").textContent ?? "";
     expect(search).toContain("lon=29.84598");
     expect(search).toContain("halfDeg=0.12");

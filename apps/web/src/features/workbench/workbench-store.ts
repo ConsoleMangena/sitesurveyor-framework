@@ -39,6 +39,17 @@ import type {
 
 const DEFAULT_AOI = { lat: -19.50487, lon: 29.84598, half_deg: 0.12 };
 
+/**
+ * Where a Sandbox's state is saved.
+ *
+ * One slot per project, so opening the Sandbox for one job does not restore the
+ * layers and AOI of another. A Sandbox opened outside a project keeps the old
+ * global slot, which is what a browser visitor gets.
+ */
+export function sandboxSessionKey(projectId: string | null | undefined): string {
+  return projectId ? `wb:sandbox-session:${projectId}` : "wb:sandbox-session-auto";
+}
+
 /** Said once, where a job is refused and where the panel explains itself. */
 export const NO_AOI_MESSAGE =
   "No AOI yet — set a place first: draw a box on the map, paste a GeoJSON " +
@@ -59,6 +70,8 @@ function refused(error: unknown): boolean {
 
 interface WorkbenchState {
   connection: Connection;
+  /** The project this Sandbox is a view of, when it was opened from one. */
+  projectId: string | null;
   /** Why the last connect attempt failed, in the engine's own words. */
   connectionError: string | null;
   api: EngineApi | null;
@@ -104,6 +117,7 @@ interface WorkbenchState {
    */
   engineMode: EngineMode;
   setEngineMode: (mode: EngineMode) => Promise<void>;
+  setProject: (projectId: string | null) => void;
 
   connect: () => Promise<void>;
   connectHosted: (url: string, token: string) => Promise<void>;
@@ -166,6 +180,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   connection: "connecting",
   engineMode: storedEngineMode(),
   connectionError: null,
+  projectId: null,
   api: null,
   health: null,
   hasApiKey: false,
@@ -322,7 +337,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   resetSandbox: async () => {
     const api = get().api;
     try {
-      localStorage.removeItem("wb:sandbox-session-auto");
+      localStorage.removeItem(sandboxSessionKey(get().projectId));
     } catch { /* convenience only */ }
     set({
       aoiPolygon: null,
@@ -348,6 +363,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
     await get().refresh();
     get().appendLog("New sandbox — blank canvas at the default AOI (Gweru). Set a place to begin.");
+  },
+
+  setProject: (projectId) => {
+    if (get().projectId === projectId) return;
+    set({ projectId });
   },
 
   setEngineMode: async (mode) => {

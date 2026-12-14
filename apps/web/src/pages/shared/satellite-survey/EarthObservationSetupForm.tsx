@@ -182,6 +182,9 @@ export default function EarthObservationSetupForm({
       lon: parseCoordinate(longitude),
       halfDeg,
       client: surveyName.trim() || undefined,
+      // The Sandbox opened from a project is that project's Sandbox: the run
+      // it promotes lands there instead of belonging to nobody.
+      projectId: projectContextId ?? undefined,
     };
     try {
       const route = await openSandboxRoute(handoff);

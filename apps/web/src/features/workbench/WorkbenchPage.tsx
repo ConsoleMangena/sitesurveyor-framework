@@ -35,7 +35,9 @@ import {
   type SidebarSide,
 } from "./sandboxSidebar";
 import { HOSTED_ENGINE_URL_KEY, defaultHostedEngineUrl } from "./engineApi";
-import { useWorkbenchStore } from "./workbench-store";
+import { HANDOFF_PROJECT_KEY } from "./openSandbox";
+import { getProject } from "@/lib/repositories/projects";
+import { sandboxSessionKey, useWorkbenchStore } from "./workbench-store";
 import { clampHalfDeg } from "./vectors";
 
 type BottomTab = "log" | "sites" | "files" | "console";
@@ -142,10 +144,42 @@ function Offline({ refused = false }: { refused?: boolean }) {
   const [retrying, setRetrying] = useState(false);
 
   if (isTauri()) {
+    // Signed-in users should never meet an interpreter screen. When the engine
+    // is out of reach the page offers the one action that helps, and keeps the
+    // backend and Python machinery behind a disclosure for the rare machine
+    // that really does run the pipeline locally.
     return (
-      <EngineSetupPanel onReady={() => void connect()}>
-        <HostedEngineForm />
-      </EngineSetupPanel>
+      <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-6">
+        <div className="w-full max-w-2xl space-y-3">
+          <div className="rounded border border-border bg-background p-3">
+            <h2 className="text-sm font-semibold">The Sandbox is not connected</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              It opens against your workspace engine as soon as you are signed in. Nothing here
+              needs installing.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setRetrying(true);
+                void connect().finally(() => setRetrying(false));
+              }}
+              className="mt-2 flex items-center gap-1.5 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50"
+              disabled={retrying}
+            >
+              <RefreshCw className={retrying ? "h-3 w-3 animate-spin" : "h-3 w-3"} />
+              Reconnect
+            </button>
+          </div>
+          <details className="rounded border border-border bg-background p-3">
+            <summary className="cursor-pointer text-xs font-semibold">Advanced engine setup</summary>
+            <div className="mt-2">
+              <EngineSetupPanel onReady={() => void connect()}>
+                <HostedEngineForm />
+              </EngineSetupPanel>
+            </div>
+          </details>
+        </div>
+      </div>
     );
   }
 
@@ -196,6 +230,30 @@ export default function WorkbenchPage() {
   // so, because the two behave differently with the same folders on screen.
   const engineBackend: "cloud" | "local" | null = api ? (api.isRemote ? "cloud" : "local") : null;
 
+  const projectId = useWorkbenchStore((s) => s.projectId);
+  const setProject = useWorkbenchStore((s) => s.setProject);
+  const [loadedProject, setLoadedProject] = useState<{ id: string; name: string } | null>(null);
+  // The header names the project instead of leaving the analyst to guess which
+  // job this Sandbox belongs to. The id travels with the name so a slow answer
+  // for the previous project cannot label this one.
+  const projectName = loadedProject && loadedProject.id === projectId ? loadedProject.name : null;
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const project = await getProject(projectId);
+        if (!cancelled && project?.name) setLoadedProject({ id: projectId, name: project.name });
+      } catch {
+        // An unreadable project leaves the chip reading "project"; the header
+        // must not fail because a name could not be fetched.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
   const exportSession = useWorkbenchStore((s) => s.exportSession);
   const importSession = useWorkbenchStore((s) => s.importSession);
   const resetSandbox = useWorkbenchStore((s) => s.resetSandbox);
@@ -368,6 +426,22 @@ export default function WorkbenchPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [closeDrawers]);
 
+  // The project this Sandbox is a view of. A project-scoped URL (and the
+  // desktop window's one-shot key) say which one; the store keeps it so the
+  // run the operator promotes from here lands in that project, and so the
+  // session below is saved per project instead of globally.
+  const projectParam = new URLSearchParams(window.location.search).get("projectId");
+  useEffect(() => {
+    let projectId = projectParam;
+    if (!projectId) {
+      try {
+        projectId = localStorage.getItem(HANDOFF_PROJECT_KEY);
+        if (projectId) localStorage.removeItem(HANDOFF_PROJECT_KEY);
+      } catch { /* storage unavailable: a Sandbox without a project is allowed */ }
+    }
+    setProject(projectId);
+  }, [projectParam, setProject]);
+
   // Place handoff from the guided EO form: the browser passes lat/lon as
   // query params on the new-window URL; the desktop shell (whose window
   // navigates by path only) passes them via a one-shot localStorage key
@@ -409,27 +483,27 @@ export default function WorkbenchPage() {
       });
       return;
     }
-    // No handoff: restore the auto-saved session from last time, if any.
+    // No handoff: restore the session saved for this project, if any.
     try {
-      const raw = localStorage.getItem("wb:sandbox-session-auto");
+      const raw = localStorage.getItem(sandboxSessionKey(projectId));
       if (raw) {
         void importSession(JSON.parse(raw)).catch((error) => {
           appendLog(`!! session restore failed: ${error instanceof Error ? error.message : String(error)}`);
         });
       }
     } catch { /* no saved session -- start at the engine's current AOI */ }
-  }, [connection, applyTarget, appendLog, importSession]);
+  }, [connection, projectId, applyTarget, appendLog, importSession]);
 
   // Auto-save the session (debounced) so a reload/reopen lands where you left off.
   useEffect(() => {
     if (connection !== "ready") return;
     const timer = window.setTimeout(() => {
       try {
-        localStorage.setItem("wb:sandbox-session-auto", JSON.stringify(exportSession()));
+        localStorage.setItem(sandboxSessionKey(projectId), JSON.stringify(exportSession()));
       } catch { /* storage full/unavailable -- sessions are a convenience */ }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [connection, exportSession, sessionSource, sessionComposite, sessionStyles, sessionVectors, sessionPolygon, health?.aoi]);
+  }, [connection, projectId, exportSession, sessionSource, sessionComposite, sessionStyles, sessionVectors, sessionPolygon, health?.aoi]);
 
   const toggleLeft = () =>
     setLeftOpen((value) => {
@@ -501,6 +575,17 @@ export default function WorkbenchPage() {
         <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
 
         <h1 className="text-sm font-semibold">Sandbox</h1>
+
+        {projectId ? (
+          <button
+            type="button"
+            onClick={() => navigate(`/workspace?view=projects&projectId=${projectId}&tab=earthObservation`)}
+            title="Back to the project this Sandbox belongs to"
+            className="max-w-[16rem] truncate rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
+          >
+            {projectName ?? "project"}
+          </button>
+        ) : null}
 
         <span className="truncate text-xs text-muted-foreground">
 
