@@ -140,102 +140,29 @@ export default function OnboardingPage() {
       title="Finish setting up your account"
       description="Tell us how you'll use SiteSurveyor and your workspace will be ready."
     >
-      {error ? (
-        <div className="auth-content">
+      <div className="auth-content">
+        {error ? (
           <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
             {error}
           </ErrorNotice>
-        </div>
-      ) : null}
+        ) : null}
 
-      <Form {...form}>
-        <form
-          onSubmit={form.handleSubmit(onSubmit)}
-          className="space-y-4"
-          noValidate
-        >
-          <FormField
-            control={form.control}
-            name="fullName"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Full name</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="e.g. Tapiwa Munyikwa"
-                    autoComplete="name"
-                    disabled={submitting}
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="accountType"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>How will you use SiteSurveyor?</FormLabel>
-                <FormControl>
-                  <RadioGroup
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={submitting}
-                    className="auth-choice-set"
-                  >
-                    <label
-                      htmlFor="onboarding-scope-personal"
-                      className="auth-choice"
-                      data-selected={field.value === "personal" ? "true" : undefined}
-                    >
-                      <RadioGroupItem
-                        value="personal"
-                        id="onboarding-scope-personal"
-                        className="mt-0.5"
-                      />
-                      <span className="min-w-0">
-                        <span className="auth-choice-title">Personal</span>
-                        <span className="auth-choice-sub">
-                          Independent surveyor
-                        </span>
-                      </span>
-                    </label>
-                    <label
-                      htmlFor="onboarding-scope-business"
-                      className="auth-choice"
-                      data-selected={field.value === "business" ? "true" : undefined}
-                    >
-                      <RadioGroupItem
-                        value="business"
-                        id="onboarding-scope-business"
-                        className="mt-0.5"
-                      />
-                      <span className="min-w-0">
-                        <span className="auth-choice-title">Business Firm</span>
-                        <span className="auth-choice-sub">Crews &amp; dispatch</span>
-                      </span>
-                    </label>
-                  </RadioGroup>
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          {accountType === "business" ? (
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(onSubmit)}
+            className="space-y-3"
+            noValidate
+          >
             <FormField
               control={form.control}
-              name="companyName"
+              name="fullName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Company name</FormLabel>
+                  <FormLabel>Full name</FormLabel>
                   <FormControl>
                     <Input
-                      placeholder="e.g. Harare Geo Surveys"
-                      autoComplete="organization"
+                      placeholder="e.g. Tapiwa Munyikwa"
+                      autoComplete="name"
                       disabled={submitting}
                       {...field}
                     />
@@ -244,30 +171,103 @@ export default function OnboardingPage() {
                 </FormItem>
               )}
             />
-          ) : null}
 
-          <Button type="submit" size="lg" className="w-full" disabled={submitting}>
-            {submitting ? (
-              <>
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                <span>Setting up your workspace…</span>
-              </>
-            ) : (
-              <>
-                <ClipboardList className="size-4" aria-hidden="true" />
-                <span>Finish setup</span>
-              </>
-            )}
-          </Button>
-        </form>
-      </Form>
+            <FormField
+              control={form.control}
+              name="accountType"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>How will you use SiteSurveyor?</FormLabel>
+                  <FormControl>
+                    <RadioGroup
+                      value={field.value}
+                      onValueChange={field.onChange}
+                      disabled={submitting}
+                      className="auth-choice-set grid-cols-1 min-[420px]:grid-cols-2"
+                    >
+                      <label
+                        htmlFor="onboarding-scope-personal"
+                        className="auth-choice"
+                        data-selected={field.value === "personal" ? "true" : undefined}
+                      >
+                        <RadioGroupItem
+                          value="personal"
+                          id="onboarding-scope-personal"
+                          className="mt-0.5"
+                        />
+                        <span className="min-w-0">
+                          <span className="auth-choice-title">Personal</span>
+                          <span className="auth-choice-sub">
+                            Independent surveyor
+                          </span>
+                        </span>
+                      </label>
+                      <label
+                        htmlFor="onboarding-scope-business"
+                        className="auth-choice"
+                        data-selected={field.value === "business" ? "true" : undefined}
+                      >
+                        <RadioGroupItem
+                          value="business"
+                          id="onboarding-scope-business"
+                          className="mt-0.5"
+                        />
+                        <span className="min-w-0">
+                          <span className="auth-choice-title">Business Firm</span>
+                          <span className="auth-choice-sub">Crews &amp; dispatch</span>
+                        </span>
+                      </label>
+                    </RadioGroup>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
-      <AuthRule>Why am I asked this?</AuthRule>
-      <p className="text-sm text-muted-foreground">
-        Your answers decide whether SiteSurveyor builds you a personal survey
-        workspace or a business one with crews and dispatch. You can change
-        these details later from your account page.
-      </p>
+            {accountType === "business" ? (
+              <FormField
+                control={form.control}
+                name="companyName"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Company name</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="e.g. Harare Geo Surveys"
+                        autoComplete="organization"
+                        disabled={submitting}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+
+            <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+              {submitting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <span>Setting up your workspace…</span>
+                </>
+              ) : (
+                <>
+                  <ClipboardList className="size-4" aria-hidden="true" />
+                  <span>Finish setup</span>
+                </>
+              )}
+            </Button>
+          </form>
+        </Form>
+
+        <AuthRule>Why am I asked this?</AuthRule>
+        <p className="text-sm text-muted-foreground">
+          Your answers decide whether SiteSurveyor builds you a personal survey
+          workspace or a business one with crews and dispatch. You can change
+          these details later from your account page.
+        </p>
+      </div>
     </AuthShell>
   );
 }

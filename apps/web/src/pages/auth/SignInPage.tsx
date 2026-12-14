@@ -104,7 +104,7 @@ export default function SignInPage() {
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(onSubmit)}
-            className="space-y-4"
+            className="space-y-3"
             noValidate
           >
             <FormField
@@ -133,11 +133,11 @@ export default function SignInPage() {
               name="password"
               render={({ field }) => (
                 <FormItem>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <FormLabel>Password</FormLabel>
                     <Link
                       to="/forgot-password"
-                      className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                      className="shrink-0 whitespace-nowrap text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                     >
                       Forgot password?
                     </Link>

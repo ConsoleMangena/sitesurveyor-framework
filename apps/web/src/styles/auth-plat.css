@@ -2,11 +2,11 @@
  * Auth surface — one calm page, not a pane.
  *
  * The page is a single centred measure over the faint drafting-board backdrop
- * (`auth-background.css`): a slim top bar (market escape, theme toggle), the
- * working column (brand moment, heading, controls) and a footer band. The
- * document scrolls naturally — there is no boxed sheet with its own scroller
- * — and one shared measure keeps the seven auth screens visually identical
- * while each page owns its own content.
+ * (`auth-background.css`): a slim top bar (theme toggle), the working column
+ * (brand moment, heading, controls) and a footer band. The document scrolls
+ * naturally — there is no boxed sheet with its own scroller — and one shared
+ * measure keeps the seven auth screens visually identical while each page owns
+ * its own content.
  */
 
 /* ── Page surface ──────────────────────────────────────────── */
@@ -33,10 +33,27 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
-  padding: 10px clamp(14px, 3vw, 22px);
-  padding-top: max(10px, env(safe-area-inset-top));
+  padding: 8px clamp(14px, 3vw, 22px) 0;
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+
+/* On viewports wide enough to leave clear margin beside the working column,
+   pin the theme toggle into the corner so it does not consume vertical room
+   above the brand block. */
+@media (min-width: 720px) {
+  .auth-topbar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    pointer-events: none;
+  }
+
+  .auth-topbar > * {
+    pointer-events: auto;
+  }
 }
 
 .auth-escape {
@@ -72,7 +89,7 @@
   flex-direction: column;
   align-items: center;
   min-height: 0;
-  padding-block: clamp(16px, 3.5svh, 40px);
+  padding-block: clamp(12px, 2.2svh, 24px);
 }
 
 /* One measure for the whole column: the brand moment, heading, form, divider
@@ -82,15 +99,15 @@
    document scrolls naturally instead of parking the form behind an inner
    scroller. */
 .auth-col {
-  --auth-measure: 28rem;
+  --auth-measure: 26rem;
   display: flex;
   flex-direction: column;
-  gap: clamp(18px, 2.6svh, 26px);
+  gap: clamp(12px, 1.8svh, 18px);
   width: 100%;
   max-width: var(--auth-measure);
   min-width: 0;
   margin-block: auto;
-  padding-inline: clamp(20px, 5vw, 28px);
+  padding-inline: clamp(16px, 4vw, 24px);
   animation: auth-col-settle 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -101,22 +118,22 @@
   }
 }
 
-/* The wallet and account screens work a wider field. */
+/* The two-column signup and account screens work a wider field. */
 .auth-col--wide {
-  --auth-measure: 35rem;
+  --auth-measure: 34rem;
 }
 
 /* ── Brand moment ──────────────────────────────────────────── */
 /* The brand is the page's one centred gesture, and the logo is the whole of
    it: the lockup artwork draws the mark and the name together, so it is set
-   alone at a size the drawn name is actually legible, with the tagline
-   holding the line underneath. */
+   alone at a size the drawn name is legible without pushing the form off
+   a laptop or phone screen, with the tagline holding the line underneath. */
 .auth-brand {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 /* The artwork's own whites — #FDFDFD, and the off-white #FDF9F1 beside them —
@@ -133,10 +150,10 @@
   /* The sheet is added around the artwork, not painted over it, so the lockup
      keeps the size the column was measured against. */
   box-sizing: content-box;
-  width: clamp(10.5rem, 34vw, 12.5rem);
+  width: clamp(6.75rem, 24vw, 8.25rem);
   height: auto;
-  padding: 0.65rem;
-  border-radius: var(--radius-xl);
+  padding: 0.45rem;
+  border-radius: var(--radius-lg);
   background: var(--brand-sheet);
   /* A hairline, not a frame: plain alpha so the ring is one value in every
      engine instead of a colour-mix the minifier has to fall back from. */
@@ -155,6 +172,7 @@
 .auth-tagline {
   margin: 2px 0 0;
   font-size: 0.875rem;
+  line-height: 1.35;
   color: var(--muted-foreground);
 }
 
@@ -162,15 +180,15 @@
 .auth-head {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .auth-title {
   margin: 0;
-  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 1.9rem);
+  font-size: clamp(1.25rem, 1.05rem + 0.85vw, 1.55rem);
   font-weight: 700;
   letter-spacing: -0.024em;
-  line-height: 1.14;
+  line-height: 1.18;
   text-wrap: balance;
 }
 
@@ -178,7 +196,7 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 /* ── Footer band ────────────────────────────────────────────── */
@@ -188,8 +206,8 @@
      page's end. */
   flex: 0 0 auto;
   justify-content: center;
-  padding: 14px 16px;
-  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding: 10px 16px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
   text-align: center;
   font-size: 0.875rem;
 }
@@ -349,7 +367,7 @@
   overflow: hidden;
 }
 
-@media (min-width: 560px) {
+@media (min-width: 420px) {
   .auth-choice-set {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -359,10 +377,20 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 13px;
+  padding: 10px 12px;
   background: var(--card);
   cursor: pointer;
   transition: background-color 0.15s ease;
+}
+
+/* The label card itself is the full-size click/touch target, so keep the
+   radio indicator at its 16px glyph size instead of letting the global
+   button min-size inflate it on mobile. */
+.auth-choice [role="radio"] {
+  min-width: 1rem;
+  min-height: 1rem;
+  width: 1rem;
+  height: 1rem;
 }
 
 .auth-choice:hover {
@@ -455,6 +483,31 @@ button.auth-field-row:focus-visible {
 @media (max-width: 479px) {
   .auth-escape-full {
     display: none;
+  }
+}
+
+/* Tighten vertical rhythm on compact laptop and desktop windows so the
+   primary action stays comfortably above the fold. */
+@media (max-height: 700px) {
+  .auth-stage {
+    padding-block: 10px;
+  }
+
+  .auth-col {
+    gap: 10px;
+  }
+
+  .auth-brand {
+    gap: 6px;
+  }
+
+  .auth-brand-lockup {
+    width: 6.5rem;
+    padding: 0.35rem;
+  }
+
+  .auth-foot {
+    padding-block: 8px 10px;
   }
 }
 

@@ -26,12 +26,12 @@ describe("SignUpPage responsive structure", () => {
 
     const submit = screen.getByRole("button", { name: "Create account" });
     const form = submit.closest("form");
-    expect(form).toHaveClass("grid", "grid-cols-1", "min-[380px]:grid-cols-2");
-    expect(submit).toHaveClass("col-span-2", "w-full");
+    expect(form).toHaveClass("grid", "grid-cols-1", "items-start", "min-[520px]:grid-cols-2");
+    expect(submit).toHaveClass("col-span-full", "w-full");
     expect(screen.getByRole("radiogroup")).toHaveClass(
       "auth-choice-set",
       "grid-cols-1",
-      "min-[380px]:grid-cols-2",
+      "min-[420px]:grid-cols-2",
     );
     expect(fieldOrder(form!)).toEqual([
       "signup-scope-personal",
@@ -41,6 +41,9 @@ describe("SignUpPage responsive structure", () => {
       "password",
       "confirmPassword",
     ]);
+
+    const emailItem = within(form!).getByLabelText("Email").closest("[data-slot='form-item']");
+    expect(emailItem).not.toHaveClass("col-span-full");
 
     fireEvent.click(screen.getByRole("radio", { name: /Business Firm/ }));
     expect(fieldOrder(form!)).toEqual([
@@ -53,5 +56,6 @@ describe("SignUpPage responsive structure", () => {
       "confirmPassword",
     ]);
     expect(within(form!).getByLabelText("Survey firm / organization")).toBeInTheDocument();
+    expect(emailItem).toHaveClass("col-span-full");
   });
 });

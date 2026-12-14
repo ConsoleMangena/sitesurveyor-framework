@@ -152,6 +152,7 @@ export default function SignUpPage() {
 
   return (
     <AuthShell
+      wide
       title="Create your account"
       footer={
         <p className="text-sm text-muted-foreground">
@@ -165,7 +166,7 @@ export default function SignUpPage() {
         </p>
       }
     >
-      <div className="auth-content gap-3 sm:gap-4">
+      <div className="auth-content">
         {error ? (
           <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
             {error}
@@ -175,21 +176,21 @@ export default function SignUpPage() {
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(onSubmit)}
-            className="grid grid-cols-1 gap-x-3 gap-y-4 min-[380px]:grid-cols-2 sm:gap-x-4"
+            className="grid grid-cols-1 items-start gap-x-3 gap-y-3 min-[520px]:grid-cols-2 sm:gap-x-4"
             noValidate
           >
             <FormField
               control={form.control}
               name="accountType"
               render={({ field }) => (
-                <FormItem className="col-span-2 space-y-2">
+                <FormItem className="col-span-full gap-1.5">
                   <FormLabel>Account scope</FormLabel>
                   <FormControl>
                     <RadioGroup
                       value={field.value}
                       onValueChange={field.onChange}
                       disabled={submitting}
-                      className="auth-choice-set grid-cols-1 min-[380px]:grid-cols-2"
+                      className="auth-choice-set grid-cols-1 min-[420px]:grid-cols-2"
                     >
                       <LabelCard
                         id="signup-scope-personal"
@@ -256,7 +257,7 @@ export default function SignUpPage() {
               control={form.control}
               name="email"
               render={({ field }) => (
-                <FormItem>
+                <FormItem className={accountType === "business" ? "col-span-full" : undefined}>
                   <FormLabel>Email</FormLabel>
                   <FormControl>
                     <Input
@@ -311,7 +312,7 @@ export default function SignUpPage() {
               )}
             />
 
-            <Button type="submit" size="lg" className="col-span-2 w-full" disabled={submitting}>
+            <Button type="submit" size="lg" className="col-span-full w-full" disabled={submitting}>
               {submitting ? (
                 <>
                   <Loader2 className="animate-spin" aria-hidden="true" />
