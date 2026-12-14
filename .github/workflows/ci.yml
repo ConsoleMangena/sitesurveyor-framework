@@ -216,7 +216,29 @@ jobs:
       # with the captured base schema. This is the check that was missing when
       # 39 of 80 tables had no `create table` in this repository.
       - name: Apply all migrations to an empty database
-        run: supabase start
+        shell: bash
+        run: |
+          set -uo pipefail
+          # A hosted runner occasionally arrives with a Docker daemon that
+          # already has a Supabase stack on it, and then `supabase start` dies
+          # on `failed to bind host port 0.0.0.0:54322: address already in use`
+          # before a single migration is read. Clear whatever is holding the
+          # ports, and try again rather than failing the commit for it.
+          clear_stack() {
+            supabase stop --no-backup >/dev/null 2>&1 || true
+            docker ps -aq --filter "name=supabase_" | xargs -r docker rm -f >/dev/null 2>&1 || true
+          }
+          clear_stack
+          for attempt in 1 2 3; do
+            if supabase start; then
+              exit 0
+            fi
+            echo "::warning::supabase start failed on attempt $attempt; clearing the stack and retrying"
+            clear_stack
+            sleep 10
+          done
+          echo "::error::the local Supabase stack would not start after three attempts"
+          exit 1
 
       - name: Check the schema the app depends on
         shell: bash
