@@ -1650,3 +1650,15 @@
     justify-content: flex-end;
   }
 }
+
+/* Sandbox script editor: the font size is a persisted preference carried
+   as a CSS variable on the editor wrapper; this rule (two classes) beats
+   CodeMirror's generated theme class, so no !important is needed. */
+.sb-script-editor .cm-editor {
+  font-size: var(--sb-editor-font-size, 12px);
+  height: 100%;
+}
+
+.sb-script-editor .cm-scroller {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}

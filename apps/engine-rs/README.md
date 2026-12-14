@@ -52,6 +52,10 @@ The container's name, port, token file and `/state` mount are in
 | `ENGINE_SUPABASE_URL` | `https://synjfveewyoyuwytaasr.supabase.co` | the project whose session tokens are accepted as well, verified against its published JWKS (ES256) |
 | `ENGINE_JWT_AUDIENCE` | `authenticated` | the audience a session token must carry |
 | `ENGINE_CORS_ORIGIN` | `*` | the origin the Sandbox page is served from |
+| `ENGINE_DEAFRICA_WCS_URL` | `https://ows.digitalearth.africa/wcs` | coverage fetch endpoint |
+| `ENGINE_STAC_SEARCH_URL` | Earth Search v1 search | fallback catalogue when no DE Africa token is set |
+| `ENGINE_SUPABASE_SERVICE_ROLE_KEY` | unset | enables server-side `/artifacts/restore` (without it the route answers 501 and the Sandbox panel restores via signed URL + upload) |
+| `ENGINE_ARTIFACT_BUCKET` | `workspace-artifacts` | bucket `/artifacts/restore` reads |
 | `RUST_LOG` | `info` | tracing filter |
 
 With no token the engine assumes it is on an analyst's own machine, where the
@@ -60,9 +64,11 @@ filesystem boundary *is* the tenancy. The desktop shell always sets one.
 A request may present either credential: the shared secret, or a signed-in
 user's Supabase access token — the engine verifies its signature, expiry,
 audience and issuer against the project's JWKS, so a Sandbox never asks
-a visitor to hold the operator's secret. The token does not yet choose a
-workspace: every valid session reaches the same state directory, which is the
-step to take before one engine serves several tenants.
+a visitor to hold the operator's secret. The credential also chooses the
+workspace: a verified session is scoped to its subject (`user-<sub>` under
+`<state>/workspaces/`), while the shared secret honours the `X-Workspace-Id`
+header the desktop sends (absent, it means the `default` workspace, whose
+root is the state dir itself). AOI, weights and secrets are per workspace.
 
 ## What it answers
 
@@ -70,38 +76,51 @@ Implemented:
 
 | route | what it is |
 | --- | --- |
-| `GET /health` | AOI, workspace folders, cache sizes, sources in force, coverage |
+| `GET /health` | AOI, workspace id, capabilities map, workspace folders, cache sizes, sources in force, coverage |
 | `GET /status` | per-category readiness, outputs on disk |
 | `GET /sources`, `/presets`, `/constraints` | the coverage menus, weight presets, exclusion switches |
 | `GET /weights`, `POST /weights` | the four calibrated weight sets; a POST must name every input of a category and sum to 1 |
 | `POST /target` | move the AOI (latitude, longitude, half-size, drawn ring) |
-| `GET /layers`, `GET /layers/:id/stats` | the workspace's GeoTIFFs, and min/max/mean/std + histogram |
-| `/ws…` | the workspace file manager: list, folder, rename, move, copy, delete, upload, read/write text |
-| `/files`, `/files/:name` | the files in `outputs` or `data/raw`, and their bytes |
-| `GET/POST /settings/secrets`, `POST /settings/token` | the geodetic credentials a workspace saved (values never leave the engine) |
+| `GET /layers`, `GET /layers/:id/stats` | the workspace's GeoTIFFs with their own CRS/bounds (AOI fallback, flagged, when untagged), and min/max/mean/std + histogram |
+| `POST /layers/upload`, `DELETE /layers/:id` | store a validated raster under `data/raw`; remove a layer file |
+| `GET /tiles/:layer/:z/:x/:y.png`, `/tiles-rgb/...` | slippy tiles rendered from the file's georeferencing, with colormap/band/`vmin`/`vmax`/`clip` stretch; `GET /identify` samples a point |
+| `/ws…` | the workspace file manager: list, folder, rename, move, copy, delete, upload (`POST` or `PUT`), download, read/write text |
+| `GET /files`, `/files/:name` | the files in `outputs` or `data/raw`, and their bytes |
+| `GET/POST /settings/secrets`, `POST /settings/token` | the geodetic credentials a workspace saved (values never leave the engine), and its DE Africa token |
 | `GET/POST /outcomes` | field outcomes, with success rate and a Wilson interval over the predictions |
+| `POST /run` `{category, inputs, weights}` | synchronous weighted overlay of prepared 0–1 rasters (any catalogue category); output GeoTIFF copies the first input's georeferencing |
+| `POST /run` `{categories, weights}` | the same scoring as a background job, inputs found by workspace layer names |
+| `POST /fetch` | background job: DE Africa WCS coverages (dem, landcover, optical, alos, wofs, crop mask, fractional cover, 24-month CHIRPS mean) when a token is saved, public-STAC fallback (Copernicus DEM, ESA WorldCover, Sentinel-2) otherwise; provenance in `<name>.src` sidecars |
+| `POST /timeseries`, `POST /dossier` | background jobs: per-year Sentinel-2 scene inventory (`outputs/timeseries.json`); summary dossier JSON + Markdown in `outputs/` |
+| `GET /jobs/:id`, `GET /jobs/:id/events` | job status, and its log streamed as SSE |
+| `GET /sites` | candidate sites from the strongest pixels of `outputs/<category>-suitability-*.tif` |
+| `GET /geodetic?overlays=` | soft-fail readings: SlideRule ATL06 (needs `sliderule_api_key`), CMR granule counts for SWOT/GRACE-FO, provisioned GOCO grid, workspace DEM centre elevation |
+| `POST /cache/clear` | empty `data/raw` or `outputs`, reporting files and bytes freed |
+| `POST /artifacts/restore` | pull an archived file back with the service key (501 without one; the Sandbox panel falls back to signed-URL + upload) |
 
-Not ported yet — they answer `501` with a `detail` that says so:
-
-`/fetch`, `/run`, `/timeseries`, `/dossier`, `/jobs/*`, `/identify`,
-`/geodetic`, `/sites`, `/tiles/*`, `/tiles-rgb/*`, `/layers/upload`,
-`DELETE /layers/:id`, `/artifacts/restore`, `/cache/clear`.
-
-That is the raster pipeline: fetching coverages, computing survey indices and
-weights, scoring, map rendering and deliverables. The workspace and the layer
-index are real today; the numbers are not.
+Fetched files are stored as they arrive and placed by their own tags — there
+is no GDAL warp step. Derived indices/composites are the overlay and script
+layers' work over named inputs, and every overlay result says so.
 
 ## Layout
 
 ```
 src/main.rs        environment, listener, graceful shutdown
-src/state.rs       the workspace root and the settings in force
+src/state.rs       config, the per-workspace registry, the raster cache
 src/geo.rs         the AOI: bbox, UTM zone, slug, cache key
+src/geo_conv.rs    EPSG:4326/3857/6933/UTM conversions (no PROJ)
 src/catalogue.rs   the calibration data in data/catalogue.json
 src/workspace.rs   path safety, listings, file kinds
-src/api/mod.rs     the router and the catalogue/settings/outcomes routes
+src/raster.rs      GeoTIFF decode (bands + georeferencing) and the writer
+src/png.rs         the dependency-free tile PNG encoder
+src/analysis.rs    the weighted-overlay scoring every category shares
+src/jobs.rs        background jobs and their SSE event log
+src/fetch.rs       DE Africa WCS fetch + STAC fallback, time-series jobs
+src/geodetic.rs    soft-fail geodetic readings (SlideRule, CMR, grids)
+src/api/mod.rs     the router, auth/workspace middleware, job endpoints
 src/api/files.rs   the file manager
-src/api/layers.rs  the GeoTIFF index and statistics
+src/api/layers.rs  the GeoTIFF index, statistics, upload/delete
+src/api/tiles.rs   slippy tiles, RGB tiles, point identification
 ```
 
 `data/catalogue.json` carries the same calibration the Python pipeline

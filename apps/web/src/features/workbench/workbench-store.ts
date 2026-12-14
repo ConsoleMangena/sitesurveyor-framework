@@ -14,7 +14,7 @@ import { create } from "zustand";
 import { engineAccessToken } from "@/lib/auth/engine-token.ts";
 import { EngineApi, connectEngine } from "./engineApi";
 import { readMirroredSecret } from "@/lib/secrets/mirror";
-import { targetProblem } from "./aoiTarget";
+import { finiteCoordinate, targetProblem } from "./aoiTarget";
 import { clampHalfDeg } from "./vectors";
 import type {
   EngineHealth,
@@ -57,6 +57,18 @@ export const NO_AOI_MESSAGE =
  * come back, the other is a credential that never will until it is fixed.
  */
 export type Connection = "connecting" | "ready" | "offline" | "refused";
+
+/**
+ * Endpoints this engine build has already said 501 for, this connection.
+ * An older engine answers 501 on every refresh (sites on a pre-tiles
+ * build, for one); announcing it each time is spam, so each is said once
+ * and then kept silently. Cleared on (re)connect, when a newer engine may
+ * be on the other end of the same port.
+ */
+const announced501 = new Set<string>();
+
+/** Sentinel for "the engine's capabilities say this route does not exist". */
+const CAPABILITY_ABSENT = "endpoint absent from engine capabilities";
 
 /** Whether an engine failure was a refusal rather than a dead host. */
 function refused(error: unknown): boolean {
@@ -312,7 +324,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   exportSession: () => {
     const state = get();
-    const aoi = state.health?.aoi;
+    // A health AOI of exactly 0, 0 is the placeholder the old handoff bug
+    // wrote into the engine; never persist it as if it were a place.
+    const healthAoi = state.health?.aoi;
+    const aoi = healthAoi && !(healthAoi.lat === 0 && healthAoi.lon === 0) ? healthAoi : undefined;
     return {
       version: 1,
       exportedAt: new Date().toISOString(),
@@ -341,16 +356,19 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       throw new Error("That file is not a Sandbox session (no AOI found).");
     }
     const aoi = session.aoi;
-    const lat = Number(aoi.lat);
-    const lon = Number(aoi.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-      throw new Error("That session's AOI coordinates are not valid.");
-    }
+    const lat = finiteCoordinate(aoi.lat);
+    const lon = finiteCoordinate(aoi.lon);
+    const sessionHalfDeg = finiteCoordinate(aoi.half_deg);
+    const halfDeg = Number.isFinite(sessionHalfDeg) && sessionHalfDeg > 0 ? sessionHalfDeg : DEFAULT_AOI.half_deg;
+    // A poisoned session (0, 0 from the old handoff bug, or coordinates
+    // mangled in transit) must not move the AOI: import everything else and
+    // say the place was skipped, instead of throwing the whole session away.
+    const problem = targetProblem({ lat, lon, half_deg: halfDeg, polygon: aoi.polygon ?? null });
     set({
       runSources: session.sources ?? {},
       runComposite: session.composite ?? { year: 2023, window: "annual" },
       aoiPolygon: aoi.polygon ?? null,
-      aoiDefined: true,
+      aoiDefined: problem ? get().aoiDefined : true,
       styles: session.styles ?? {},
       layerOrder: session.layerOrder ?? [],
       vectors: (session.vectors ?? []).map((v, i) => ({
@@ -361,21 +379,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       })),
     });
     const api = get().api;
-    if (api) {
+    if (api && !problem) {
       await api.setTarget({
         lat,
         lon,
-        half_deg:
-          Number(aoi.half_deg) > 0
-            ? clampHalfDeg(Number(aoi.half_deg))
-            : DEFAULT_AOI.half_deg,
+        half_deg: clampHalfDeg(halfDeg),
         client: aoi.client ?? "",
         address: "",
         polygon: aoi.polygon ?? null,
       });
       await get().refresh();
     }
-    get().appendLog(`session imported: ${lat.toFixed(5)}, ${lon.toFixed(5)}`);
+    get().appendLog(
+      problem
+        ? `session imported without its AOI (${problem} Keeping the current place.)`
+        : `session imported: ${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+    );
   },
 
   resetSandbox: async () => {
@@ -459,6 +478,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       token: connection.token,
       tokenSource: engineAccessToken,
     });
+    announced501.clear();
     set({ connection: "ready", api, connectionError: null });
     await pushStoredSecrets(api);
     try {
@@ -491,13 +511,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       attempt(() => api.layers()),
       attempt(() => api.status()),
       attempt(() => api.weights()),
-      attempt(() => api.sites()),
+      // An engine advertising capabilities saves the round-trip (and the
+      // log line) for routes it does not serve; an older one without the
+      // map still gets asked, and its 501 is announced once below.
+      attempt(() =>
+        health.capabilities?.sites === false
+          ? Promise.reject(new Error(CAPABILITY_ABSENT))
+          : api.sites(),
+      ),
       attempt(() => api.files()),
       attempt(() => api.sources()),
     ]);
     const keep = <T,>(result: PromiseSettledResult<T>, name: string, fallback: T): T => {
       if (result.status === "fulfilled") return result.value;
       const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      if (reason === CAPABILITY_ABSENT) return fallback;
+      if (reason.includes("HTTP 501")) {
+        if (announced501.has(name)) return fallback;
+        announced501.add(name);
+      }
       get().appendLog(`!! ${name} unavailable: ${reason}`);
       return fallback;
     };

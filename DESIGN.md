@@ -72,7 +72,7 @@ flowchart TB
 | --- | --- |
 | `apps/web` | React SPA/PWA: workspaces, projects, jobs, files, finance |
 | `apps/desktop` | Tauri (Rust) shell over `apps/web`: native window, installers, external-link handling, the Sandbox window and the engine container it starts |
-| `apps/engine-rs` | Rust (axum) Earth Observation engine over HTTP: the workspace and its files, the layer index with statistics, the survey catalogue, weights, settings and field outcomes. The desktop shell runs it in a local Docker container, and the Sandbox is its only client — the web app has no Sandbox. The raster pipelines (water, minerals, soil, hazard), tiling and deliverables are not ported and answer `501` |
+| `apps/engine-rs` | Rust (axum) Earth Observation engine over HTTP: the workspace and its files, the layer index with real georeferencing and statistics, slippy tiles and point identification, the survey catalogue, weights, settings and field outcomes, weighted-overlay scoring for water/minerals/soil/hazard, and background jobs (fetch via DE Africa WCS with a public-STAC fallback, time-series inventory, dossier) streamed over SSE. The desktop shell runs it in a local Docker container, and the Sandbox is its only client — the web app has no Sandbox. `/health` advertises `capabilities` so the page disables what an older engine build does not serve |
 | `supabase/functions/ai-chat` | Authenticated AI endpoint; streams NDJSON events into the shared agent core |
 | `supabase/functions/_shared` | Model routing, tools, memory, skills, workflows |
 | `solana-data`, `pesepay`, `web3-auth` | RPC proxy and market cache; fiat operations; SIWS nonces and wallet linking |

@@ -78,7 +78,7 @@ export function describeEngineError(detail: unknown): string {
 }
 
 export interface WaterRunResult {
-  category: "water";
+  category: string;
   output: string;
   width: number;
   height: number;
@@ -445,8 +445,17 @@ export class EngineApi {
     return this.post<JobInfo>("/fetch", { mode, force, ...options });
   }
 
+  /** One prepared-raster weighted overlay (any catalogue category). */
+  runOverlay(
+    category: string,
+    inputs: Record<string, string>,
+    weights: Record<string, number>,
+  ): Promise<WaterRunResult> {
+    return this.post<WaterRunResult>("/run", { category, inputs, weights });
+  }
+
   runWater(inputs: Record<string, string>, weights: Record<string, number>): Promise<WaterRunResult> {
-    return this.post<WaterRunResult>("/run", { category: "water", inputs, weights });
+    return this.runOverlay("water", inputs, weights);
   }
 
   run(

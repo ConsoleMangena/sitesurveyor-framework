@@ -1,20 +1,25 @@
-//! Engine state: where the workspace lives, and the survey settings in force.
+//! Engine state: where workspaces live, and the settings each one keeps.
 //!
-//! One process serves one workspace root. The settings a project can change —
-//! the AOI on the map, the overlay weights, the tokens a workspace saved — are
-//! held here and mirrored to JSON under `<root>/config`, so a restart keeps the
-//! workspace as the analyst left it and a file is the record of what a survey
-//! ran with.
+//! One process serves many workspace roots. The desktop engine serves exactly
+//! one (the `default` workspace, whose root is `ENGINE_STATE_DIR` itself so an
+//! existing install's folders keep their meaning); a request carrying a
+//! workspace id — `X-Workspace-Id` under the shared secret, or the verified
+//! Supabase subject under a session token — gets `<root>/workspaces/<id>`.
+//! A workspace's settings (AOI, weights, secrets) live in its own root's
+//! `config` folder, so tenants never share a secrets file by accident.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex, RwLock};
 
 use serde_json::{Map, Value};
 
 use crate::auth::Verifier;
 use crate::geo::Aoi;
+use crate::jobs::JobStore;
+use crate::raster::Raster;
 
-/// Where an operator placed the workspace, and how requests are trusted.
+/// Where an operator placed the engine, and how requests are trusted.
 pub struct Config {
     pub port: u16,
     pub root: PathBuf,
@@ -72,58 +77,88 @@ impl Config {
             jwt_audience,
         })
     }
+
+    /// `<root>/workspaces/<id>`, except the default workspace, which *is* the
+    /// root: existing state dirs keep working unchanged.
+    pub fn workspace_root(&self, workspace_id: &str) -> PathBuf {
+        let id = sanitize_workspace_id(workspace_id);
+        if id == "default" {
+            self.root.clone()
+        } else {
+            self.root.join("workspaces").join(id)
+        }
+    }
 }
 
-/// The engine's mutable state.
-pub struct AppState {
-    pub config: Config,
+/// The workspace id a request is scoped to, resolved by the auth middleware
+/// and carried to handlers as an extension.
+#[derive(Debug, Clone)]
+pub struct WorkspaceId(pub String);
+
+impl Default for WorkspaceId {
+    fn default() -> Self {
+        Self("default".to_string())
+    }
+}
+
+/// Make an arbitrary id safe to use as one folder name. Anything outside a
+/// conservative set becomes `-`; `..`, `.` and the empty string are the
+/// default workspace, never a climb out of the state dir.
+pub fn sanitize_workspace_id(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.contains('/') || raw.contains('\\') || raw.contains("..") {
+        return "default".to_string();
+    }
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .take(64)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_matches('.').to_string();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "default".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// One workspace: its root on disk and the settings in force for it.
+pub struct WorkspaceState {
+    pub id: String,
+    pub root: PathBuf,
     pub aoi: RwLock<Aoi>,
     pub weights: RwLock<Value>,
-    pub verifier: Verifier,
 }
 
-impl AppState {
-    pub fn from_env() -> anyhow::Result<Self> {
-        let config = Config::from_env()?;
-        for directory in config.dirs() {
-            std::fs::create_dir_all(&directory).map_err(|error| {
-                anyhow::anyhow!("cannot create {}: {error}", directory.display())
-            })?;
+impl WorkspaceState {
+    pub fn new(id: &str, root: PathBuf) -> std::io::Result<Arc<Self>> {
+        for directory in Self::dirs_for(&root) {
+            std::fs::create_dir_all(&directory)?;
         }
-
-        let aoi = Aoi::default();
-        let weights =
-            read_json(&config.weights_path()).unwrap_or_else(crate::catalogue::default_weights);
-
-        let verifier = Verifier::new(&config.supabase_url, &config.jwt_audience);
-        Ok(Self {
-            config,
-            aoi: RwLock::new(aoi),
+        let weights = read_json(&root.join("config").join("weights.json"))
+            .unwrap_or_else(crate::catalogue::default_weights);
+        Ok(Arc::new(Self {
+            id: sanitize_workspace_id(id),
+            root,
+            aoi: RwLock::new(Aoi::default()),
             weights: RwLock::new(weights),
-            verifier,
-        })
+        }))
     }
 
-    /// The AOI as the client renders it.
-    pub fn aoi_info(&self) -> crate::geo::AoiInfo {
-        let aoi = self.aoi.read().expect("aoi lock");
-        aoi.info(self.config.cell_m)
-    }
-
-    /// The four overlay weight sets, category -> input -> weight.
-    pub fn weight_sets(&self) -> Value {
-        self.weights.read().expect("weights lock").clone()
-    }
-}
-
-impl Config {
     /// `<root>/data/raw`, `<root>/data/external`, `<root>/outputs`, `<root>/config`.
-    pub fn dirs(&self) -> Vec<PathBuf> {
+    pub fn dirs_for(root: &Path) -> Vec<PathBuf> {
         vec![
-            self.raw_dir(),
-            self.external_dir(),
-            self.out_dir(),
-            self.config_dir(),
+            root.join("data").join("raw"),
+            root.join("data").join("external"),
+            root.join("outputs"),
+            root.join("config"),
         ]
     }
 
@@ -164,6 +199,95 @@ impl Config {
             _ => None,
         }
     }
+
+    /// The AOI as the client renders it.
+    pub fn aoi_info(&self, cell_m: f64) -> crate::geo::AoiInfo {
+        let aoi = self.aoi.read().expect("aoi lock");
+        aoi.info(cell_m)
+    }
+
+    /// The four overlay weight sets, category -> input -> weight.
+    pub fn weight_sets(&self) -> Value {
+        self.weights.read().expect("weights lock").clone()
+    }
+}
+
+/// The engine's mutable state: config, the workspace registry, the job store
+/// and a small decoded-raster cache for tile rendering.
+pub struct AppState {
+    pub config: Config,
+    pub verifier: Verifier,
+    pub jobs: JobStore,
+    workspaces: Mutex<HashMap<String, Arc<WorkspaceState>>>,
+    raster_cache: Mutex<Vec<(PathBuf, String, Arc<Raster>)>>,
+}
+
+impl AppState {
+    pub fn from_env() -> anyhow::Result<Self> {
+        Self::new(Config::from_env()?)
+    }
+
+    pub fn new(config: Config) -> anyhow::Result<Self> {
+        let state = Self {
+            verifier: Verifier::new(&config.supabase_url, &config.jwt_audience),
+            jobs: JobStore::default(),
+            workspaces: Mutex::new(HashMap::new()),
+            raster_cache: Mutex::new(Vec::new()),
+            config,
+        };
+        // The default workspace's folders exist before the first request.
+        state.workspace("default")?;
+        Ok(state)
+    }
+
+    /// The workspace for an id, created (folders included) on first use.
+    pub fn workspace(&self, workspace_id: &str) -> anyhow::Result<Arc<WorkspaceState>> {
+        let id = sanitize_workspace_id(workspace_id);
+        if let Some(found) = self.workspaces.lock().expect("workspaces lock").get(&id) {
+            return Ok(found.clone());
+        }
+        let created = WorkspaceState::new(&id, self.config.workspace_root(&id))
+            .map_err(|error| anyhow::anyhow!("cannot create workspace {id}: {error}"))?;
+        self.workspaces
+            .lock()
+            .expect("workspaces lock")
+            .insert(id, created.clone());
+        Ok(created)
+    }
+
+    pub fn default_workspace(&self) -> Arc<WorkspaceState> {
+        self.workspace("default").expect("default workspace")
+    }
+
+    /// A decoded raster, reused while the file's size and mtime are unchanged.
+    /// Tile rendering asks for the same file hundreds of times per pan; without
+    /// this every tile re-decodes the whole GeoTIFF.
+    pub fn cached_raster(&self, path: &Path) -> Result<Arc<Raster>, String> {
+        let meta = std::fs::metadata(path)
+            .map_err(|error| format!("cannot stat {}: {error}", path.display()))?;
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs(), d.subsec_nanos()))
+            .unwrap_or((0, 0));
+        let key = format!("{}:{}:{}", meta.len(), mtime.0, mtime.1);
+        {
+            let cache = self.raster_cache.lock().expect("raster cache lock");
+            for (cached_path, cached_key, raster) in cache.iter() {
+                if cached_path == path && *cached_key == key {
+                    return Ok(raster.clone());
+                }
+            }
+        }
+        let raster = Arc::new(crate::raster::decode(path)?);
+        let mut cache = self.raster_cache.lock().expect("raster cache lock");
+        cache.push((path.to_path_buf(), key, raster.clone()));
+        while cache.len() > 4 {
+            cache.remove(0);
+        }
+        Ok(raster)
+    }
 }
 
 /// Read a JSON file, or `None` when it is absent or unreadable.
@@ -186,4 +310,44 @@ pub fn write_json(path: &Path, value: &Value) -> std::io::Result<()> {
 /// A JSON object's keys, for the catalogue's fixed shapes.
 pub fn as_object(value: &Value) -> Map<String, Value> {
     value.as_object().cloned().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_cannot_climb_out_of_the_state_dir() {
+        assert_eq!(sanitize_workspace_id("../../etc"), "default");
+        assert_eq!(sanitize_workspace_id(".."), "default");
+        assert_eq!(sanitize_workspace_id(""), "default");
+        assert_eq!(sanitize_workspace_id("  "), "default");
+        assert_eq!(
+            sanitize_workspace_id("550e8400-e29b-41d4-a716-446655440000"),
+            "550e8400-e29b-41d4-a716-446655440000"
+        );
+        assert!(!sanitize_workspace_id("a/b\\c:d").contains('/'));
+    }
+
+    #[test]
+    fn the_default_workspace_is_the_root_itself() {
+        let dir = std::env::temp_dir().join(format!("engine-ws-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = Config {
+            port: 0,
+            root: dir.clone(),
+            token: None,
+            cors_origin: "*".into(),
+            cell_m: 30.0,
+            supabase_url: "https://example.supabase.co".into(),
+            jwt_audience: "authenticated".into(),
+        };
+        let state = AppState::new(config).expect("state");
+        assert_eq!(state.default_workspace().root, dir);
+        assert!(dir.join("data/raw").is_dir());
+        let other = state.workspace("team-a").expect("workspace");
+        assert_eq!(other.root, dir.join("workspaces").join("team-a"));
+        assert!(other.raw_dir().is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

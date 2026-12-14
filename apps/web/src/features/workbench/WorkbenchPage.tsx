@@ -39,6 +39,7 @@ import { getProject } from "@/lib/repositories/projects";
 import { sandboxSessionKey, useWorkbenchStore } from "./workbench-store";
 import { desktopEngineStats, type EngineStats } from "./engineApi";
 import { clampHalfDeg } from "./vectors";
+import { finiteCoordinate } from "./aoiTarget";
 type BottomTab = "log" | "code" | "sites" | "files";
 /** A hairline between tool clusters — grouping without drawing boxes. */
 function Divider() {
@@ -352,9 +353,12 @@ export default function WorkbenchPage() {
     if (connection !== "ready" || handoffApplied.current) return;
     handoffApplied.current = true;
     const params = new URLSearchParams(window.location.search);
-    let lat = Number(params.get("lat"));
-    let lon = Number(params.get("lon"));
-    let halfDeg = Number(params.get("halfDeg"));
+    // finiteCoordinate, not Number(...): Number(null) is 0, which is
+    // finite, so absent params used to target 0°, 0° and the localStorage
+    // handoff below (the desktop shell's only channel) never ran at all.
+    let lat = finiteCoordinate(params.get("lat"));
+    let lon = finiteCoordinate(params.get("lon"));
+    let halfDeg = finiteCoordinate(params.get("halfDeg"));
     let client = params.get("client") ?? "";
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
       try {
@@ -362,9 +366,9 @@ export default function WorkbenchPage() {
         if (raw) {
           localStorage.removeItem("wb:handoff-aoi");
           const parsed = JSON.parse(raw) as { lat?: unknown; lon?: unknown; halfDeg?: unknown; client?: unknown };
-          lat = Number(parsed.lat);
-          lon = Number(parsed.lon);
-          halfDeg = Number(parsed.halfDeg);
+          lat = finiteCoordinate(parsed.lat);
+          lon = finiteCoordinate(parsed.lon);
+          halfDeg = finiteCoordinate(parsed.halfDeg);
           client = typeof parsed.client === "string" ? parsed.client : "";
         }
       } catch { /* no handoff -- start at the engine's current AOI */ }

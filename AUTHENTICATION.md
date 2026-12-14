@@ -220,12 +220,14 @@ credential: it reads and writes files under `ENGINE_STATE_DIR` and never touches
 secret, `ENGINE_API_TOKEN`: when set, every route but `/health` needs `Authorization: Bearer <token>`
 or `?token=`, and `/health` stays open so a health check can tell a wrong token from a dead process.
 The second is a signed-in user's Supabase session, verified against the project's published JWKS
-(signature, expiry, audience and issuer); it is not yet used to choose a workspace.
+(signature, expiry, audience and issuer) and is used to choose the workspace: a verified
+session is scoped to `user-<sub>` under `<state>/workspaces/`, while the shared secret honours
+the `X-Workspace-Id` header (absent: the `default` workspace).
 
 The engine runs in a local Docker container that the desktop shell starts, so on a user's machine the
 token is never typed: the shell generates it per machine, passes it as `ENGINE_API_TOKEN` and keeps it
 in `<app data>/engine/token`, so a second window or a later launch reaches the container that is
-already up. The tenancy it can enforce is still the filesystem — the state directory the shell mounts
-at `/state`. The routes that would have to know who is asking — fetching coverages, running a survey,
-map tiling, dossiers — are the ones still answering `501`, so a run filed by `satellite-survey` has
-nothing to execute it.
+already up. Tenancy is enforced by the state directory layout above — the shell mounts one
+workspace at `/state`, and a hosted engine would scope by the same ids. Fetching, tiling,
+overlay runs and dossiers are implemented in the engine; a guided run filed by
+`satellite-survey` from the web still has no hosted executor.

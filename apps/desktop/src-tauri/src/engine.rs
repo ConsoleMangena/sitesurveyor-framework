@@ -396,6 +396,60 @@ async fn container_running(docker: &Docker) -> bool {
     }
 }
 
+/// The image the named container was created from, if it can be inspected.
+async fn container_image(docker: &Docker) -> Option<String> {
+    let info = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        docker.inspect_container(CONTAINER_NAME, None::<InspectContainerOptions>),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    info.config.and_then(|config| config.image)
+}
+
+/// Whether a running container may be reused for the image a start wants.
+/// Only an exact match may: a container left by an older shell release
+/// keeps serving its old binary forever otherwise, and the status line
+/// would report the *desired* image while the old engine answers.
+fn image_matches(running: Option<&str>, desired: &str) -> bool {
+    running == Some(desired)
+}
+
+/// The image ID the named container was created from.
+async fn container_image_id(docker: &Docker) -> Option<String> {
+    let info = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        docker.inspect_container(CONTAINER_NAME, None::<InspectContainerOptions>),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    info.image
+}
+
+/// The local image ID a name currently resolves to.
+async fn local_image_id(docker: &Docker, image: &str) -> Option<String> {
+    let info = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        docker.inspect_image(image, None::<InspectImageOptions>),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    info.id
+}
+
+/// Whether two image IDs are the same image. Unknown on either side trusts
+/// the name match that came before it: an uninspectable daemon must not
+/// recreate-loop a working engine, it just loses the same-tag freshness.
+fn image_ids_match(running: Option<&str>, local: Option<&str>) -> bool {
+    match (running, local) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
+}
+
 /// The host port the container publishes for its `8642/tcp`, if it publishes
 /// one.
 async fn published_port(docker: &Docker) -> Option<u16> {
@@ -464,7 +518,11 @@ fn registry_auth() -> Option<DockerCredentials> {
     })
 }
 
-/// Makes the image present locally, pulling it when it is not.
+/// Pulls the image, so a tag that moved (a republished release) or a
+/// locally built lookalike is verified against the registry instead of
+/// trusted by name. When the pull fails but an image is already local,
+/// that image is used and the pull failure is streamed to the page —
+/// an offline start beats no start.
 ///
 /// Pull progress streams to the page as `engine://pull-progress` events, so a
 /// first start shows a live line instead of a frozen button. This is where a
@@ -476,14 +534,14 @@ async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(
         docker.inspect_image(image, None::<InspectImageOptions>),
     )
     .await;
-    match inspect {
-        Ok(Ok(_)) => return Ok(()),
+    let local_exists = match inspect {
+        Ok(Ok(_)) => true,
         Ok(Err(error)) if !is_not_found(&error) => {
             // Present but not readable is still a daemon problem, not a pull.
             return Err(format!("could not inspect {image}: {error}"));
         }
-        _ => {}
-    }
+        _ => false,
+    };
 
     let options = CreateImageOptions {
         from_image: Some(image.to_string()),
@@ -495,6 +553,11 @@ async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(
         while let Some(item) = stream.next().await {
             let info = item?;
             let status = info.status.unwrap_or_default();
+            // An up-to-date pull is a daemon round-trip, not news: saying so
+            // on every start would put a pull line in the log every open.
+            if status.contains("up to date") {
+                continue;
+            }
             let _ = app.emit(
                 "engine://pull-progress",
                 serde_json::json!({
@@ -512,14 +575,35 @@ async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(
 
     // Wrap the whole pull in the pull timeout: a stalled registry must not
     // hang the start forever.
+    let local_fallback = |why: String| {
+        let _ = app.emit(
+            "engine://pull-progress",
+            serde_json::json!({
+                "image": image,
+                "status": format!("{why}; using the local {image}"),
+            }),
+        );
+    };
+
     match tokio::time::timeout(PULL_TIMEOUT, async { result }).await {
         Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) if local_exists => {
+            local_fallback(format!("pull failed ({error})"));
+            Ok(())
+        }
         Ok(Err(error)) if is_unauthorized(&error) => Err(format!(
             "could not pull {image}: the registry asked for a login, so the package is private. Make ghcr.io/{IMAGE_REPOSITORY} public, point {IMAGE_OVERRIDE_ENV} at a public image, or set {REGISTRY_AUTH_ENV} to username:token."
         )),
         Ok(Err(error)) => Err(format!(
             "could not pull {image}: {error}. Check the network connection and that the tag exists."
         )),
+        Err(_) if local_exists => {
+            local_fallback(format!(
+                "pull did not finish within {} seconds",
+                PULL_TIMEOUT.as_secs()
+            ));
+            Ok(())
+        }
         Err(_) => Err(format!(
             "pulling {image} did not finish within {} seconds. Check the connection and try again.",
             PULL_TIMEOUT.as_secs()
@@ -841,12 +925,31 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
     let engine_dir = engine_dir(app)?;
     let state = state_dir(&engine_dir)?;
     let token = ensure_token(&engine_dir)?;
+    seed_script_scaffold(&state)?;
+
+    // Pull first: freshness is decided against the image as it is now, not
+    // as it was when some earlier launch fetched it. A failed pull with no
+    // local image errors — unless the container already running can simply
+    // be reused below, which is checked before the error propagates.
+    let pull = ensure_image(app, docker, &image).await;
 
     // A container of that name that is already up was started by an earlier
     // launch. Its port and its token were fixed at create time, so reuse
-    // both — the page needs the token the engine actually has — and only check
-    // that the engine behind them is alive.
-    if container_running(docker).await {
+    // both — the page needs the token the engine actually has — and only
+    // check that the engine behind them is alive. But only when it runs the
+    // image this start wants, by name and by ID: a container from an older
+    // shell release would otherwise keep answering with its old binary
+    // forever while the status line reports the new image, and a rebuilt
+    // image under the same tag (the local dev loop) is the same trap. A
+    // mismatch falls through to recreate below, with the pull already done
+    // and the old container untouched until the new image is in hand.
+    if container_running(docker).await
+        && image_matches(container_image(docker).await.as_deref(), &image)
+        && image_ids_match(
+            container_image_id(docker).await.as_deref(),
+            local_image_id(docker, &image).await.as_deref(),
+        )
+    {
         let port = published_port(docker).await.ok_or_else(|| {
             format!("the {CONTAINER_NAME} container is running but publishes no port")
         })?;
@@ -862,10 +965,7 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
         return Ok(EngineStatus::up(&image, token, port, found.runtime));
     }
 
-    // The pull is the slow, fallible half of a start, so it happens before
-    // anything is removed: a user whose image cannot be fetched keeps the
-    // container they already had.
-    ensure_image(app, docker, &image).await?;
+    pull?;
 
     // A stopped container keeps the name and create refuses a name that
     // exists, so anything left behind — by a crash, by a quit that could not
@@ -1214,6 +1314,10 @@ where
 /// Runs a host command with the console window suppressed and a timeout,
 /// returning its combined output.
 fn run_host(args: &[&str], timeout: Duration) -> Result<String, String> {
+    run_host_in(None, args, timeout)
+}
+
+fn run_host_in(cwd: Option<&Path>, args: &[&str], timeout: Duration) -> Result<String, String> {
     use std::process::{Command, Stdio};
     let mut command = Command::new(args[0]);
     command
@@ -1221,6 +1325,9 @@ fn run_host(args: &[&str], timeout: Duration) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(dir) = cwd {
+        command.current_dir(dir);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1273,6 +1380,51 @@ fn run_host(args: &[&str], timeout: Duration) -> Result<String, String> {
 /// to the page as `sandbox://script-log` events. A machine without a Rust
 /// toolchain gets a sentence that says to install one — nothing is pulled and
 /// no second container is started.
+/// Seed the Cargo script project on first start: `scripts/Cargo.toml` with
+/// `tiff` + `serde_json` so a script under `scripts/src/bin/` can do real
+/// raster work, which a bare `rustc` single file (std only) cannot. Never
+/// overwrites: an existing `Cargo.toml` is the user's own project now.
+fn seed_script_scaffold(state: &Path) -> Result<(), String> {
+    let scripts = state.join("scripts");
+    if scripts.join("Cargo.toml").is_file() {
+        return Ok(());
+    }
+    let bins = scripts.join("src").join("bin");
+    std::fs::create_dir_all(&bins)
+        .map_err(|error| format!("could not create {}: {error}", bins.display()))?;
+    let write = |relative: &str, text: &str| -> Result<(), String> {
+        let target = scripts.join(relative);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+        }
+        std::fs::write(&target, text)
+            .map_err(|error| format!("could not seed {}: {error}", target.display()))
+    };
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"sandbox-scripts\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\ntiff = \"0.9\"\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n",
+    )?;
+    write(
+        "src/lib.rs",
+        "//! Shared helpers for Sandbox scripts. Scripts run with the workspace\n//! as working directory, so paths like `data/raw` and `outputs` are\n//! relative to the project being surveyed.\n",
+    )?;
+    write(
+        "src/bin/hello.rs",
+        "fn main() {\n    println!(\"hello from the Sandbox cargo project\");\n    match std::fs::read_dir(\"data/raw\") {\n        Ok(entries) => println!(\"{} entr(ies) in data/raw\", entries.count()),\n        Err(error) => println!(\"no data/raw yet: {error}\"),\n    }\n}\n",
+    )?;
+    write(
+        "README.md",
+        "# Sandbox scripts\n\nTwo ways to write Rust here:\n\n- **Single file** (`scripts/<name>.rs`): compiled with bare `rustc`, std only. Quick checks.\n- **Cargo project** (`scripts/src/bin/<name>.rs`): built with Cargo using the\n  dependencies in `Cargo.toml` (`tiff`, `serde`, `serde_json` are seeded;\n  add your own). The first build downloads crates; later builds reuse the cache.\n\nScripts run with the workspace root as working directory, so read and\nwrite `data/raw`, `data/external`, `outputs` and `scripts` by relative path.\n",
+    )?;
+    Ok(())
+}
+
+/// Is this path a Cargo bin of the seeded project (not a single-file script)?
+fn is_cargo_bin(path: &str, cargo_toml: &Path) -> bool {
+    path.starts_with("scripts/src/bin/") && cargo_toml.is_file()
+}
+
 #[tauri::command]
 pub async fn sandbox_run_script(app: AppHandle, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || run_script(&app, &path))
@@ -1311,6 +1463,60 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("script");
+
+    // Cargo bins (`scripts/src/bin/<name>.rs` in the seeded project) get
+    // crates; single files under `scripts/` stay bare-rustc std-only.
+    let cargo_toml = state.join("scripts").join("Cargo.toml");
+    if is_cargo_bin(path, &cargo_toml) {
+        if run_host(&["cargo", "--version"], PROBE_TIMEOUT).is_err() {
+            return Err(
+                "no Cargo on this machine: install the Rust toolchain from rustup.rs, then run the script again. The engine container stays toolchain-free on purpose."
+                    .to_string(),
+            );
+        }
+        let toml = cargo_toml
+            .to_str()
+            .ok_or("script path is not UTF-8")?
+            .to_string();
+        let target_dir = state.join("scripts").join(".target");
+        let target_dir = target_dir
+            .to_str()
+            .ok_or("script path is not UTF-8")?
+            .to_string();
+        emit(format!(
+            "cargo run --bin {stem} (cwd = workspace; first build downloads crates) …"
+        ));
+        let run = run_host_in(
+            Some(&state),
+            &[
+                "cargo",
+                "run",
+                "--quiet",
+                "--manifest-path",
+                &toml,
+                "--target-dir",
+                &target_dir,
+                "--bin",
+                stem,
+            ],
+            SCRIPT_RUN_TIMEOUT,
+        );
+        return match run {
+            Ok(output) => {
+                for line in output.lines().take(400) {
+                    emit(line.to_string());
+                }
+                emit(format!("done: {path} exited 0"));
+                Ok(format!("{path} ran to completion"))
+            }
+            Err(output) => {
+                for line in output.lines().take(40) {
+                    emit(format!("cargo: {line}"));
+                }
+                Err(format!("cargo run of {path} failed — see the log"))
+            }
+        };
+    }
     let bin_dir = state.join("scripts").join(".bin");
     std::fs::create_dir_all(&bin_dir)
         .map_err(|error| format!("could not create {}: {error}", bin_dir.display()))?;
@@ -1399,6 +1605,51 @@ fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod script_tests {
     use super::*;
+
+    #[test]
+    fn the_scaffold_seeds_once_and_never_overwrites() {
+        let dir =
+            std::env::temp_dir().join(format!("sandbox-scaffold-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        seed_script_scaffold(&dir).expect("seed");
+        assert!(dir.join("scripts/Cargo.toml").is_file());
+        assert!(dir.join("scripts/src/bin/hello.rs").is_file());
+        assert!(dir.join("scripts/README.md").is_file());
+        let edited = "# mine
+";
+        std::fs::write(dir.join("scripts/Cargo.toml"), edited).expect("edit");
+        seed_script_scaffold(&dir).expect("reseed");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("scripts/Cargo.toml")).expect("read"),
+            edited
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cargo_bins_are_only_cargo_bins_with_a_project() {
+        let dir = std::env::temp_dir().join(format!("sandbox-cargo-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let toml = dir.join("Cargo.toml");
+        assert!(!is_cargo_bin("scripts/src/bin/analyse.rs", &toml));
+        std::fs::write(&toml, "").expect("toml");
+        assert!(is_cargo_bin("scripts/src/bin/analyse.rs", &toml));
+        assert!(!is_cargo_bin("scripts/analyse.rs", &toml));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_running_container_is_reused_only_for_the_desired_image() {
+        assert!(image_matches(Some("img:2.2.5"), "img:2.2.5"));
+        assert!(!image_matches(Some("img:2.2.3"), "img:2.2.5"));
+        assert!(!image_matches(None, "img:2.2.5"));
+        // Same tag, rebuilt image: the ID is what tells them apart.
+        assert!(image_ids_match(Some("sha256:aaa"), Some("sha256:aaa")));
+        assert!(!image_ids_match(Some("sha256:aaa"), Some("sha256:bbb")));
+        assert!(image_ids_match(None, Some("sha256:bbb")));
+    }
 
     #[test]
     fn script_paths_stay_in_the_workspace() {

@@ -69,8 +69,9 @@ Beyond the window and installers, the shell now provides (all granted in
   hands the page its port and shared token; see
   [The Sandbox engine](#the-sandbox-engine). What the window can do is what the
   engine answers: folders, the layer index with statistics, snippets, the saved
-  settings; tiling, identify, fetching and the console runner answer `501` until
-  the raster pipeline is ported. The sandbox is category-free by design; guided
+  settings; tiling, identify, fetching, overlay scoring and the script runner (single-file
+  `rustc` or the seeded Cargo project under `scripts/src/bin/`) are implemented.
+  The sandbox is category-free by design; guided
   survey categories live in the workspace EO flow.
 - **Offline outbox** — when offline, attachment uploads are staged under the
   app data dir and flushed automatically when connectivity returns (the

@@ -141,6 +141,52 @@ describe("workbench store", () => {
     });
   });
 
+  it("announces a 501 endpoint once per connection, not on every refresh", async () => {
+    // An older engine build (the published 2.2.3 image) answers 501 for
+    // /sites; the operator saw the same line three times per visit.
+    useWorkbenchStore.setState({
+      log: [],
+      api: {
+        health: async () => ({}) as EngineHealth,
+        layers: async () => [],
+        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        weights: async () => ({}),
+        sites: async () => {
+          throw new Error(
+            "/sites → HTTP 501 — Survey site tables is part of the raster pipeline, which this engine build does not carry yet.",
+          );
+        },
+        files: async () => [],
+      } as unknown as EngineApi,
+    });
+    const store = useWorkbenchStore.getState();
+    await store.refresh();
+    await store.refresh();
+    await store.refresh();
+    const announcements = useWorkbenchStore
+      .getState()
+      .log.filter((line) => line.includes("/sites unavailable"));
+    expect(announcements).toHaveLength(1);
+  });
+
+  it("does not ask for sites at all when the engine advertises no sites capability", async () => {
+    const sites = vi.fn(async () => []);
+    useWorkbenchStore.setState({
+      log: [],
+      api: {
+        health: async () => ({ capabilities: { sites: false } }) as EngineHealth,
+        layers: async () => [],
+        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        weights: async () => ({}),
+        sites,
+        files: async () => [],
+      } as unknown as EngineApi,
+    });
+    await useWorkbenchStore.getState().refresh();
+    expect(sites).not.toHaveBeenCalled();
+    expect(useWorkbenchStore.getState().log.some((line) => line.includes("/sites unavailable"))).toBe(false);
+  });
+
   it("capacitates the log and appends lines in order", () => {
     const store = useWorkbenchStore.getState();
     store.appendLog("first");
@@ -218,6 +264,40 @@ describe("workbench store", () => {
     await useWorkbenchStore.getState().resetSandbox();
     expect(useWorkbenchStore.getState().vectors).toHaveLength(0);
     expect(useWorkbenchStore.getState().aoiPolygon).toBeNull();
+  });
+
+  it("imports a poisoned 0, 0 session without moving the AOI there", async () => {
+    // Sessions saved while the handoff bug was live hold exactly this AOI.
+    const setTarget = vi.fn().mockResolvedValue({});
+    useWorkbenchStore.setState({
+      log: [],
+      aoiDefined: false,
+      api: { setTarget } as unknown as EngineApi,
+    });
+    await useWorkbenchStore.getState().importSession({
+      version: 1,
+      aoi: { lat: 0, lon: 0, half_deg: 0.02 },
+      sources: { dem: "dem_srtm" },
+      styles: {},
+    });
+    expect(setTarget).not.toHaveBeenCalled();
+    expect(useWorkbenchStore.getState().aoiDefined).toBe(false);
+    // The rest of the session still lands.
+    expect(useWorkbenchStore.getState().runSources.dem).toBe("dem_srtm");
+    const lines = useWorkbenchStore.getState().log;
+    expect(lines[lines.length - 1]).toContain("session imported without its AOI");
+  });
+
+  it("never exports a 0, 0 health AOI as the session place", () => {
+    useWorkbenchStore.setState({
+      health: {
+        aoi: { lat: 0, lon: 0, half_deg: 0.02 },
+        client: "",
+      } as unknown as EngineHealth,
+    });
+    const exported = useWorkbenchStore.getState().exportSession();
+    expect(exported.aoi.lat).toBe(-19.50487);
+    expect(exported.aoi.lon).toBe(29.84598);
   });
 
   it("carries the drawn polygon, vectors and run options", () => {

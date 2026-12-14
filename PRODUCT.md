@@ -11,8 +11,12 @@ mobile-web layouts. `apps/desktop` is a Tauri (Rust) shell that packages the sam
 native desktop window; `apps/mobile` is a placeholder for the mobile shell. The Earth Observation
 Sandbox exists only in the desktop app: the shell runs the Rust (axum) engine at `apps/engine-rs` in
 a local Docker container on the user's machine, which is why the desktop app requires Docker and the
-web app offers no Sandbox at all. The engine's raster pipeline is not ported yet, so the routes that
-would fetch imagery or score a survey answer `501`.
+web app offers no Sandbox at all. The engine's raster pipeline runs in that container: coverage
+fetch (DE Africa WCS with a public-STAC fallback), tiling from each layer's own georeferencing,
+weighted-overlay scoring over prepared rasters for every catalogue category, and background jobs
+over SSE. `/health` advertises `capabilities` so the page disables what an older engine build
+does not serve. The guided web survey flow's scoring remains unported — a run filed from the web
+form is recorded, not executed.
 
 ## Users
 

@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EngineApi } from "./engineApi";
+import { finiteCoordinate } from "./aoiTarget";
 import { useWorkbenchStore } from "./workbench-store";
 
 describe("applyTarget", () => {
@@ -45,6 +46,15 @@ describe("applyTarget", () => {
     });
   });
 
+  it("refuses exactly 0, 0 — the placeholder every missing value becomes", async () => {
+    await expect(
+      useWorkbenchStore
+        .getState()
+        .applyTarget({ lat: 0, lon: 0, half_deg: 0.02, client: "", address: "" }),
+    ).rejects.toThrow(/placeholder, not a place/);
+    expect(setTarget).not.toHaveBeenCalled();
+  });
+
   it("posts a target inside the engine's range", async () => {
     await useWorkbenchStore
       .getState()
@@ -57,5 +67,23 @@ describe("applyTarget", () => {
       address: "",
     });
     expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe("finiteCoordinate", () => {
+  // The handoff bug: Number(null) is 0 (finite), so absent query params
+  // read as a real Gulf of Guinea target and the localStorage handoff
+  // behind them never ran.
+  it("reads absent values as NaN, not zero", () => {
+    expect(finiteCoordinate(null)).toBeNaN();
+    expect(finiteCoordinate(undefined)).toBeNaN();
+    expect(finiteCoordinate("")).toBeNaN();
+    expect(finiteCoordinate("   ")).toBeNaN();
+  });
+
+  it("reads present values as numbers", () => {
+    expect(finiteCoordinate("-19.50487")).toBe(-19.50487);
+    expect(finiteCoordinate(29.84598)).toBe(29.84598);
+    expect(finiteCoordinate("abc")).toBeNaN();
   });
 });

@@ -73,11 +73,12 @@ that directory. The container CI builds is
 repository root, and that is the image the desktop shell pulls from
 `ghcr.io/consolemangena/sitesurveyor-engine` — so exercising the Sandbox
 yourself needs Docker installed and running, with the desktop app started by
-`npm run dev:desktop`. Most of the raster pipeline is **not ported yet** —
-fetching coverages, survey scoring, map tiling, dossiers and the console runner
-answer `501` — so a green engine job says nothing about surveys;
+`npm run dev:desktop`. The raster pipeline — fetching coverages, overlay
+scoring, map tiling, dossiers, jobs — is implemented in Rust behind the
+engine's `/health` capabilities; the guided web survey scoring is not.
 [`apps/engine-rs/README.md`](apps/engine-rs/README.md) lists what is
-implemented.
+implemented; the HTTP contract test in `src/api/mod.rs` exercises the routes
+the Sandbox speaks.
 
 ## Database changes
 

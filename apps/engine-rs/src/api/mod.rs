@@ -1,20 +1,25 @@
 //! The HTTP surface the Sandbox speaks.
 //!
 //! Field for field, this is the contract in `apps/web/src/features/workbench/types.ts`.
-//! The routes that need the raster pipeline answer `501` with a message naming
-//! what is missing rather than an empty result, so the client can say so.
+//! `/health` advertises `capabilities` so the client can disable what an
+//! older engine build does not carry instead of presenting dead controls;
+//! the few routes that still answer `501` say in `detail` what is missing
+//! (artifact restore without a Supabase service key is the current one).
 
 pub mod files;
 pub mod layers;
+pub mod tiles;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use axum::extract::Extension;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
+use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -22,11 +27,14 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::catalogue;
+use crate::fetch::FetchPayload;
 use crate::geo::TargetRequest;
-use crate::state::{self, AppState};
+use crate::jobs::{self, SharedJob};
+use crate::state::{self, AppState, WorkspaceId, WorkspaceState};
 use crate::workspace;
 
 /// A failure the client can show: FastAPI's shape, `{"detail": "..."}`.
+#[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
     message: String,
@@ -85,6 +93,49 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// The workspace a request is scoped to (the auth middleware resolved it).
+fn ws_of(state: &Arc<AppState>, ws_id: &WorkspaceId) -> Result<Arc<WorkspaceState>, ApiError> {
+    state
+        .workspace(&ws_id.0)
+        .map_err(|error| ApiError::internal(error.to_string()))
+}
+
+/// The `X-Workspace-Id` header, sanitised by the registry on use.
+fn header_workspace(headers: &HeaderMap) -> String {
+    headers
+        .get("x-workspace-id")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("default")
+        .to_string()
+}
+
+/// What this build serves, advertised on `/health` so the Sandbox can hide
+/// controls an older engine does not carry rather than offering them.
+fn capabilities(_state: &AppState) -> Value {
+    let restore = std::env::var("SUPABASE_SERVICE_ROLE_KEY").is_ok()
+        || std::env::var("ENGINE_SUPABASE_SERVICE_ROLE_KEY").is_ok();
+    json!({
+        "fetch": true,
+        "run": true,
+        "run_categories": catalogue::CATEGORIES,
+        "jobs": true,
+        "tiles": true,
+        "identify": true,
+        "geodetic": true,
+        "sites": true,
+        "timeseries": true,
+        "dossier": true,
+        "layer_upload": true,
+        "layer_delete": true,
+        "cache_clear": true,
+        "artifact_restore": restore,
+        "workspace_scoping": true,
+        "workspace_download": true,
+    })
+}
+
 /// The whole engine, with CORS for a browser Sandbox and a trace per request.
 pub fn router(state: Arc<AppState>) -> Router {
     let origin = state.config.cors_origin.clone();
@@ -109,48 +160,43 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/presets", get(presets))
         .route("/constraints", get(constraints))
         .route("/coverage", get(coverage))
-        .route("/weights", get(weights).post(set_weights))
+        .route("/weights", get(weights_route).post(set_weights))
         .route("/target", post(set_target))
         .route("/layers", get(scan_layers))
-        .route(
-            "/layers/upload",
-            post(not_ported("Uploading a raster layer")),
-        )
+        .route("/layers/upload", post(layer_upload))
         .route("/layers/:id/stats", get(layer_stats))
-        .route("/layers/:id", delete(not_ported("Deleting a layer")))
-        .route("/tiles/:layer/:z/:x/:y", get(not_ported("Map tiling")))
-        .route("/tiles-rgb/:layer/:z/:x/:y", get(not_ported("Map tiling")))
-        .route("/identify", get(not_ported("Identify at a point")))
-        .route("/geodetic", get(not_ported("Geodetic reads")))
-        .route("/sites", get(not_ported("Survey site tables")))
+        .route("/layers/:id", delete(layer_delete))
+        .route("/tiles/:layer/:z/:x/:y", get(tiles::tile))
+        .route("/tiles-rgb/:layer/:z/:x/:y", get(tiles::tile_rgb))
+        .route("/identify", get(tiles::identify))
+        .route("/geodetic", get(crate::geodetic::geodetic))
+        .route("/sites", get(sites))
         .route("/files", get(files::list))
         .route("/files/:name", get(files::download))
-        .route(
-            "/artifacts/restore",
-            post(not_ported("Restoring from the archive")),
-        )
+        .route("/artifacts/restore", post(restore_artifact))
         .route("/ws", get(files::ws_listing).delete(files::ws_delete))
+        .route("/ws/download", get(files::ws_download))
         .route("/ws/folder", post(files::ws_folder))
         .route("/ws/rename", post(files::ws_rename))
         .route("/ws/move", post(files::ws_move))
         .route("/ws/copy", post(files::ws_copy))
-        .route("/ws/upload", put(files::ws_upload))
+        .route("/ws/upload", post(files::ws_upload).put(files::ws_upload))
         .route(
             "/ws/text",
             get(files::ws_text)
                 .post(files::ws_create_text)
                 .put(files::ws_save_text),
         )
-        .route("/settings/secrets", get(secrets).post(set_secrets))
+        .route("/settings/secrets", get(secrets_route).post(set_secrets))
         .route("/settings/token", post(set_token))
         .route("/outcomes", get(outcomes).post(record_outcome))
-        .route("/cache/clear", post(not_ported("Clearing the fetch cache")))
-        .route("/fetch", post(not_ported("Fetching layers")))
-        .route("/run", post(run_analysis))
-        .route("/timeseries", post(not_ported("The time-series tool")))
-        .route("/dossier", post(not_ported("Building a dossier")))
-        .route("/jobs/:id", get(not_ported("Job results")))
-        .route("/jobs/:id/events", get(not_ported("Job events")))
+        .route("/cache/clear", post(clear_cache))
+        .route("/fetch", post(start_fetch))
+        .route("/run", post(run_dispatch))
+        .route("/timeseries", post(start_timeseries))
+        .route("/dossier", post(start_dossier))
+        .route("/jobs/:id", get(job_info))
+        .route("/jobs/:id/events", get(job_events))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
 
     Router::new()
@@ -162,15 +208,25 @@ pub fn router(state: Arc<AppState>) -> Router {
 }
 
 /// A bearer token, or `?token=`, when the operator set a shared secret.
+/// On the way through it resolves the workspace this request belongs to:
+/// a verified session token scopes to its subject (`user-<sub>`), the
+/// operator's shared secret honours the `X-Workspace-Id` the desktop sends,
+/// and a tokenless local engine does the same. The id rides to handlers as
+/// an extension so no handler re-derives tenancy from raw headers.
 async fn require_token(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    request: axum::extract::Request,
+    mut request: axum::extract::Request,
     next: middleware::Next,
 ) -> Result<Response, ApiError> {
     let expected = match &state.config.token {
         Some(token) => token.clone(),
-        None => return Ok(next.run(request).await),
+        None => {
+            request
+                .extensions_mut()
+                .insert(WorkspaceId(header_workspace(&headers)));
+            return Ok(next.run(request).await);
+        }
     };
 
     let presented = headers
@@ -201,14 +257,22 @@ async fn require_token(
         }
     };
 
-    // The operator's secret first: it is a constant comparison and needs no
-    // network. Then the caller's own Supabase session, which is what a browser
-    // has and what the engine verifies against the project's published keys.
     if presented == expected {
+        request
+            .extensions_mut()
+            .insert(WorkspaceId(header_workspace(&headers)));
         return Ok(next.run(request).await);
     }
     match state.verifier.verify(&presented).await {
-        Ok(_claims) => Ok(next.run(request).await),
+        Ok(claims) => {
+            let subject = claims
+                .get("sub")
+                .and_then(Value::as_str)
+                .map(|sub| format!("user-{sub}"))
+                .unwrap_or_else(|| header_workspace(&headers));
+            request.extensions_mut().insert(WorkspaceId(subject));
+            Ok(next.run(request).await)
+        }
         Err(rejection) => Err(ApiError::unauthorized(format!(
             "this engine did not accept that token: {rejection}"
         ))),
@@ -239,8 +303,8 @@ fn directory_size(directory: &std::path::Path) -> (u64, u64) {
     (bytes, files)
 }
 
-fn coverage_for(state: &AppState, lat: f64, lon: f64, half_deg: f64) -> Value {
-    let saved = state::read_json(&state.config.secrets_path()).unwrap_or(Value::Null);
+fn coverage_for(ws: &WorkspaceState, lat: f64, lon: f64, half_deg: f64) -> Value {
+    let saved = state::read_json(&ws.secrets_path()).unwrap_or(Value::Null);
     let has_de_africa = saved
         .get("de_africa_token")
         .and_then(Value::as_str)
@@ -277,16 +341,19 @@ fn coverage_for(state: &AppState, lat: f64, lon: f64, half_deg: f64) -> Value {
             },
         ],
         "recommended": "de_africa",
-        "note": "Which coverages can serve this AOI. Fetching them arrives with the raster pipeline.",
+        "note": "Which coverages can serve this AOI. DE Africa WCS is tried first when a token is saved; the public STAC fallback serves DEM, landcover and Sentinel-2 without one.",
     })
 }
 
-async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
+async fn health(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Json<Value> {
     let config = &state.config;
-    let (raw_bytes, raw_files) = directory_size(&config.raw_dir());
-    let (out_bytes, out_files) = directory_size(&config.out_dir());
-    let aoi = state.aoi_info();
-    let saved = state::read_json(&config.secrets_path()).unwrap_or(Value::Null);
+    let ws = state
+        .workspace(&header_workspace(&headers))
+        .unwrap_or_else(|_| state.default_workspace());
+    let (raw_bytes, raw_files) = directory_size(&ws.raw_dir());
+    let (out_bytes, out_files) = directory_size(&ws.out_dir());
+    let aoi = ws.aoi_info(config.cell_m);
+    let saved = state::read_json(&ws.secrets_path()).unwrap_or(Value::Null);
     let has_api_key = saved
         .get("de_africa_token")
         .and_then(Value::as_str)
@@ -298,14 +365,16 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({
         "status": "ok",
         "runtime": format!("sitesurveyor-engine {}", env!("CARGO_PKG_VERSION")),
+        "workspace_id": ws.id,
         "aoi": aoi,
-        "client": state.aoi.read().expect("aoi lock").client.clone(),
+        "client": ws.aoi.read().expect("aoi lock").client.clone(),
         "has_api_key": has_api_key,
         "auth_required": config.token.is_some(),
+        "capabilities": capabilities(&state),
         "dirs": {
-            "raw": config.raw_dir().display().to_string(),
-            "external": config.external_dir().display().to_string(),
-            "out": config.out_dir().display().to_string(),
+            "raw": ws.raw_dir().display().to_string(),
+            "external": ws.external_dir().display().to_string(),
+            "out": ws.out_dir().display().to_string(),
         },
         "cache": {
             "raw_bytes": raw_bytes,
@@ -315,7 +384,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
         },
         "sources": sources["active"]["sources"],
         "composite": sources["active"]["composite"],
-        "coverage": coverage_for(&state, aoi.lat, aoi.lon, aoi.half_deg),
+        "coverage": coverage_for(&ws, aoi.lat, aoi.lon, aoi.half_deg),
     }))
 }
 
@@ -329,17 +398,23 @@ struct CoverageQuery {
 
 async fn coverage(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Query(query): Query<CoverageQuery>,
-) -> Json<Value> {
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
     let half_deg = query
         .half_deg
-        .unwrap_or_else(|| state.aoi.read().expect("aoi lock").half_deg);
-    Json(coverage_for(&state, query.lat, query.lon, half_deg))
+        .unwrap_or_else(|| ws.aoi.read().expect("aoi lock").half_deg);
+    Ok(Json(coverage_for(&ws, query.lat, query.lon, half_deg)))
 }
 
-async fn status(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let aoi = state.aoi_info();
-    let found = layers::scan(&state.config.root, aoi.bbox_wgs84, aoi.epsg);
+async fn status(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let found = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg);
     let names: Vec<String> = found
         .iter()
         .map(|layer| layer.name.to_ascii_lowercase())
@@ -367,11 +442,11 @@ async fn status(State(state): State<Arc<AppState>>) -> Json<Value> {
         })
         .collect();
 
-    let outputs = workspace::artifacts(&state.config.out_dir())
+    let outputs = workspace::artifacts(&ws.out_dir())
         .into_iter()
         .map(|artifact| artifact.name)
         .collect::<Vec<_>>();
-    let saved = state::read_json(&state.config.secrets_path()).unwrap_or(Value::Null);
+    let saved = state::read_json(&ws.secrets_path()).unwrap_or(Value::Null);
     let has_api_key = saved
         .get("de_africa_token")
         .and_then(Value::as_str)
@@ -379,11 +454,11 @@ async fn status(State(state): State<Arc<AppState>>) -> Json<Value> {
         .unwrap_or(false)
         || std::env::var("DEAFRICA_SANDBOX_API_KEY").is_ok();
 
-    Json(json!({
+    Ok(Json(json!({
         "categories": categories,
         "has_api_key": has_api_key,
         "outputs": outputs,
-    }))
+    })))
 }
 
 async fn sources() -> Json<Value> {
@@ -398,8 +473,11 @@ async fn constraints() -> Json<Value> {
     Json(catalogue::constraints())
 }
 
-async fn weights(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(state.weight_sets())
+async fn weights_route(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(ws_of(&state, &ws_id)?.weight_sets()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -412,8 +490,10 @@ struct WeightPayload {
 /// wrong map that looks right.
 async fn set_weights(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<WeightPayload>,
 ) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
     let defaults = catalogue::default_weights();
     let submitted = payload
         .weights
@@ -477,55 +557,48 @@ async fn set_weights(
     }
 
     let next = Value::Object(cleaned);
-    state::write_json(&state.config.weights_path(), &next).map_err(ApiError::internal)?;
-    *state.weights.write().expect("weights lock") = next.clone();
+    state::write_json(&ws.weights_path(), &next).map_err(ApiError::internal)?;
+    *ws.weights.write().expect("weights lock") = next.clone();
     Ok(Json(next))
 }
 
 #[derive(Debug, Deserialize)]
 struct RunRequest {
     category: String,
+    #[serde(default)]
     inputs: BTreeMap<String, String>,
     #[serde(default)]
     weights: BTreeMap<String, f64>,
 }
 
-async fn run_analysis(
-    State(state): State<Arc<AppState>>,
-    Json(request): Json<RunRequest>,
-) -> Result<Json<Value>, ApiError> {
-    if request.category != "water" {
-        return Err(ApiError::bad_request(
-            "the first implemented analysis is 'water'; other categories are not supported yet",
-        ));
-    }
-    let result = crate::analysis::run_water(&state.config.root, &request.inputs, &request.weights)
-        .map_err(ApiError::bad_request)?;
-    Ok(Json(json!(result)))
-}
-
 async fn set_target(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(request): Json<TargetRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let applied = state
+    let ws = ws_of(&state, &ws_id)?;
+    let applied = ws
         .aoi
         .read()
         .expect("aoi lock")
         .apply(&request)
         .map_err(ApiError::bad_request)?;
     let info = applied.info(state.config.cell_m);
-    *state.aoi.write().expect("aoi lock") = applied;
+    *ws.aoi.write().expect("aoi lock") = applied;
     Ok(Json(json!(info)))
 }
 
-async fn scan_layers(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let aoi = state.aoi_info();
-    Json(json!(layers::scan(
-        &state.config.root,
+async fn scan_layers(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let aoi = ws.aoi_info(state.config.cell_m);
+    Ok(Json(json!(layers::scan(
+        &ws.root,
         aoi.bbox_wgs84,
         aoi.epsg
-    )))
+    ))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -536,19 +609,602 @@ struct StatsQuery {
 
 async fn layer_stats(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     AxumPath(id): AxumPath<String>,
     Query(query): Query<StatsQuery>,
 ) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
     let id = percent_decode(&id);
-    let stats = layers::stats(&state.config.root, &id, query.cmap)?;
+    let stats = layers::stats(&ws.root, &id, query.cmap)?;
     Ok(Json(json!(stats)))
+}
+
+async fn layer_delete(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let id = percent_decode(&id);
+    layers::delete_layer(&ws.root, &id).map_err(|e| {
+        if e.starts_with("no layer") {
+            ApiError::not_found(e)
+        } else {
+            ApiError::bad_request(e)
+        }
+    })?;
+    Ok(Json(json!({ "removed": id })))
+}
+
+async fn layer_upload(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    mut multipart: axum::extract::Multipart,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let field = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::bad_request(format!("the upload did not parse: {e}")))?
+        .ok_or_else(|| ApiError::bad_request("the upload carried no file"))?;
+    let filename = field
+        .file_name()
+        .map(str::to_string)
+        .unwrap_or_else(|| "upload.tif".to_string());
+    let bytes = field
+        .bytes()
+        .await
+        .map_err(|e| ApiError::bad_request(format!("the upload did not arrive: {e}")))?;
+    let stored =
+        layers::store_upload(&ws.root, &filename, &bytes).map_err(ApiError::bad_request)?;
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let entry = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg)
+        .into_iter()
+        .find(|layer| layer.id == stored);
+    match entry {
+        Some(layer) => Ok(Json(json!(layer))),
+        None => Ok(Json(
+            json!({ "name": filename, "path": stored, "bytes": bytes.len() }),
+        )),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct CachePayload {
+    target: String,
+}
+
+fn clear_directory(directory: &std::path::Path) -> (u64, u64) {
+    let (mut files, mut bytes) = (0u64, 0u64);
+    let Ok(read) = std::fs::read_dir(directory) else {
+        return (0, 0);
+    };
+    for item in read.flatten() {
+        let path = item.path();
+        if path.is_dir() {
+            let (f, b) = clear_directory(&path);
+            files += f;
+            bytes += b;
+            let _ = std::fs::remove_dir(&path);
+        } else {
+            bytes += item.metadata().map(|m| m.len()).unwrap_or(0);
+            files += 1;
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    (files, bytes)
+}
+
+async fn clear_cache(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Json(payload): Json<CachePayload>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    if payload.target != "raw" && payload.target != "outputs" && payload.target != "out" {
+        return Err(ApiError::bad_request(format!(
+            "'{}' is not a cache folder; choose raw or outputs",
+            payload.target
+        )));
+    }
+    let directory = ws.named_dir(&payload.target).ok_or_else(|| {
+        ApiError::bad_request(format!(
+            "'{}' is not a cache folder; choose raw or outputs",
+            payload.target
+        ))
+    })?;
+    let (files_removed, bytes_freed) = clear_directory(&directory);
+    Ok(Json(json!({
+        "target": payload.target,
+        "files_removed": files_removed,
+        "bytes_freed": bytes_freed,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+struct RestorePayload {
+    path: String,
+}
+
+/// `POST /artifacts/restore` — pull an archived file back with the engine's
+/// own Supabase service key. Without one this answers 501 and the client's
+/// signed-URL-plus-upload fallback takes over.
+async fn restore_artifact(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Json(payload): Json<RestorePayload>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let service_key = std::env::var("ENGINE_SUPABASE_SERVICE_ROLE_KEY")
+        .or_else(|_| std::env::var("SUPABASE_SERVICE_ROLE_KEY"))
+        .ok()
+        .filter(|k| !k.trim().is_empty());
+    let Some(service_key) = service_key else {
+        return Err(ApiError::not_ported(
+            "Restoring an archived artifact with the service key (set ENGINE_SUPABASE_SERVICE_ROLE_KEY on the engine, or restore from the Sandbox panel, which fetches a signed URL and uploads it)",
+        ));
+    };
+    let bucket = std::env::var("ENGINE_ARTIFACT_BUCKET")
+        .unwrap_or_else(|_| "workspace-artifacts".to_string());
+    let url = format!(
+        "{}/storage/v1/object/{}/{}",
+        state.config.supabase_url.trim_end_matches('/'),
+        bucket,
+        payload.path.trim_start_matches('/')
+    );
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .unwrap_or_default();
+    let response = client
+        .get(&url)
+        .header("apikey", &service_key)
+        .header("Authorization", format!("Bearer {service_key}"))
+        .send()
+        .await
+        .map_err(|e| ApiError::internal(format!("archive fetch failed: {e}")))?;
+    if !response.status().is_success() {
+        return Err(ApiError::not_found(format!(
+            "the archive answered HTTP {} for '{}'",
+            response.status(),
+            payload.path
+        )));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| ApiError::internal(format!("archive download interrupted: {e}")))?;
+    // Archived keys are <workspace>/<kind>/.../<name>.
+    let segments: Vec<&str> = payload.path.split('/').collect();
+    let kind = segments.get(1).copied().unwrap_or("output");
+    let name = segments.last().copied().unwrap_or("artifact.bin");
+    let folder = if kind == "raw" {
+        ws.raw_dir()
+    } else {
+        ws.out_dir()
+    };
+    std::fs::create_dir_all(&folder).map_err(ApiError::internal)?;
+    let target = folder.join(name);
+    std::fs::write(&target, &bytes).map_err(ApiError::internal)?;
+    Ok(Json(json!({
+        "name": name,
+        "path": workspace::relative(&ws.root, &target),
+        "bytes": bytes.len(),
+    })))
+}
+
+/// Scores every catalogue category from prepared rasters, as a job: inputs
+/// are found by the same name matching `/status` reports readiness with.
+async fn run_run_job(
+    state: Arc<AppState>,
+    ws: Arc<WorkspaceState>,
+    job: SharedJob,
+    payload: Value,
+) {
+    let categories: Vec<String> = payload
+        .get("categories")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let found = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg);
+    let mut successes = 0u32;
+    let mut failures: Vec<String> = Vec::new();
+    for category in &categories {
+        if !catalogue::CATEGORIES.contains(&category.as_str()) {
+            jobs::log(&job, format!("!! {category}: not a survey category"));
+            failures.push(category.clone());
+            continue;
+        }
+        let mut inputs: BTreeMap<String, String> = BTreeMap::new();
+        let mut missing: Vec<String> = Vec::new();
+        for input in catalogue::category_inputs(category) {
+            let needle = input.replace('_', " ").to_ascii_lowercase();
+            let found_layer = found
+                .iter()
+                .filter(|layer| layer.group != "output")
+                .find(|layer| {
+                    let name = layer.name.to_ascii_lowercase();
+                    name == input
+                        || name.contains(&needle)
+                        || name.contains(&input.to_ascii_lowercase())
+                });
+            match found_layer {
+                Some(layer) => {
+                    inputs.insert(input.clone(), layer.id.clone());
+                }
+                None => missing.push(input),
+            }
+        }
+        if !missing.is_empty() {
+            jobs::log(&job, format!("!! {category}: missing prepared inputs {}; fetch them or drop 0-1 rasters named for each into data/raw", missing.join(", ")));
+            failures.push(category.clone());
+            continue;
+        }
+        let weights: BTreeMap<String, f64> = payload
+            .get("weights")
+            .and_then(|w| w.get(category.as_str()))
+            .and_then(|w| serde_json::from_value(w.clone()).ok())
+            .or_else(|| {
+                ws.weight_sets()
+                    .get(category.as_str())
+                    .and_then(|w| serde_json::from_value(w.clone()).ok())
+            })
+            .unwrap_or_default();
+        match crate::analysis::run_overlay(category, &ws.root, &inputs, &weights) {
+            Ok(result) => {
+                jobs::log(
+                    &job,
+                    format!(
+                        "{category} overlay: {} valid pixels, mean {:.3}, output {}",
+                        result.valid_pixels, result.mean, result.output
+                    ),
+                );
+                successes += 1;
+            }
+            Err(e) => {
+                jobs::log(&job, format!("!! {category} overlay failed: {e}"));
+                failures.push(category.clone());
+            }
+        }
+    }
+    if successes > 0 {
+        jobs::finish(&job, Ok(()));
+    } else {
+        jobs::finish(
+            &job,
+            Err(format!(
+                "no category could be scored from prepared rasters (failed: {})",
+                failures.join(", ")
+            )),
+        );
+    }
+}
+
+/// `POST /run` — two shapes, one route: `{category, inputs, weights}` scores
+/// synchronously (the water client's first contract), `{categories, weights}`
+/// starts a job the console watches over SSE.
+async fn run_dispatch(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    if payload.get("categories").is_some() {
+        let job = state.jobs.create("run", "Survey run", &ws.id);
+        jobs::begin(&job);
+        let state_clone = state.clone();
+        let ws_clone = ws.clone();
+        let job_clone = job.clone();
+        tokio::spawn(async move {
+            run_run_job(state_clone, ws_clone, job_clone, payload).await;
+        });
+        return {
+            let info = job.lock().expect("job lock").info();
+            Ok(Json(info))
+        };
+    }
+    let request: RunRequest = serde_json::from_value(payload).map_err(|e| {
+        ApiError::bad_request(format!("a run needs category, inputs and weights: {e}"))
+    })?;
+    let result = crate::analysis::run_overlay(
+        &request.category,
+        &ws.root,
+        &request.inputs,
+        &request.weights,
+    )
+    .map_err(ApiError::bad_request)?;
+    Ok(Json(json!(result)))
+}
+
+async fn start_fetch(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Json(payload): Json<FetchPayload>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let job = state.jobs.create("fetch", "Fetch coverages", &ws.id);
+    jobs::begin(&job);
+    let state_clone = state.clone();
+    let ws_clone = ws.clone();
+    let job_clone = job.clone();
+    tokio::spawn(async move {
+        crate::fetch::run_fetch_job(state_clone, ws_clone, job_clone, payload).await;
+    });
+    {
+        let info = job.lock().expect("job lock").info();
+        Ok(Json(info))
+    }
+}
+
+async fn start_timeseries(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Json(payload): Json<FetchPayload>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let job = state
+        .jobs
+        .create("timeseries", "Time-series inventory", &ws.id);
+    jobs::begin(&job);
+    let state_clone = state.clone();
+    let ws_clone = ws.clone();
+    let job_clone = job.clone();
+    tokio::spawn(async move {
+        crate::fetch::run_timeseries_job(state_clone, ws_clone, job_clone, payload).await;
+    });
+    {
+        let info = job.lock().expect("job lock").info();
+        Ok(Json(info))
+    }
+}
+
+async fn run_dossier_job(state: Arc<AppState>, ws: Arc<WorkspaceState>, job: SharedJob) {
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let found = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg);
+    let layer_summaries: Vec<Value> = found
+        .iter()
+        .map(|layer| {
+            json!({
+                "name": layer.name,
+                "id": layer.id,
+                "group": layer.group,
+                "crs": layer.crs,
+                "bounds_wgs84": layer.bounds_wgs84,
+                "georeferenced": layer.georeferenced,
+                "width": layer.width,
+                "height": layer.height,
+                "bands": layer.bands,
+                "size_bytes": layer.size_bytes,
+            })
+        })
+        .collect();
+    let records = read_outcomes(&ws.outcomes_path());
+    let stamp = jobs::now_ms();
+    let dossier = json!({
+        "generated_by": format!("sitesurveyor-engine {}", env!("CARGO_PKG_VERSION")),
+        "generated_at_ms": stamp,
+        "aoi": aoi,
+        "sources": catalogue::sources(),
+        "weights": ws.weight_sets(),
+        "coverage": coverage_for(&ws, aoi.lat, aoi.lon, aoi.half_deg),
+        "layers": layer_summaries,
+        "outcomes_summary": outcome_summary(&records),
+        "limitations": "Summary dossier from the workspace as it stands: AOI, catalogue sources, weights in force, layer index and the outcomes ledger. Suitability scores live in outputs/<category>-suitability-*.tif; this file does not recompute them.",
+    });
+    let out_dir = ws.out_dir();
+    if let Err(e) = std::fs::create_dir_all(&out_dir) {
+        jobs::finish(&job, Err(format!("cannot create outputs: {e}")));
+        return;
+    }
+    let json_name = format!("dossier-{stamp}.json");
+    let md_name = format!("dossier-{stamp}.md");
+    if let Err(e) = std::fs::write(out_dir.join(&json_name), format!("{dossier}\n")) {
+        jobs::finish(&job, Err(format!("cannot write dossier: {e}")));
+        return;
+    }
+    let md = format!(
+        "# Site dossier — {} ({:.5}, {:.5})\n\nGenerated by sitesurveyor-engine {} at {}.\n\n## Layers ({})\n{}\n\n## Limitations\n{}\n",
+        aoi.slug,
+        aoi.lat,
+        aoi.lon,
+        env!("CARGO_PKG_VERSION"),
+        stamp,
+        layer_summaries.len(),
+        layer_summaries
+            .iter()
+            .map(|l| format!("- {} ({}, {}, {}x{})", l["name"], l["group"], l["crs"], l["width"], l["height"]))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        dossier["limitations"].as_str().unwrap_or_default(),
+    );
+    let _ = std::fs::write(out_dir.join(&md_name), md);
+    jobs::log(
+        &job,
+        format!("dossier written to outputs/{json_name} and outputs/{md_name}"),
+    );
+    jobs::finish(&job, Ok(()));
+}
+
+async fn start_dossier(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let job = state.jobs.create("dossier", "Build dossier", &ws.id);
+    jobs::begin(&job);
+    let state_clone = state.clone();
+    let ws_clone = ws.clone();
+    let job_clone = job.clone();
+    tokio::spawn(async move {
+        run_dossier_job(state_clone, ws_clone, job_clone).await;
+    });
+    {
+        let info = job.lock().expect("job lock").info();
+        Ok(Json(info))
+    }
+}
+
+fn job_for(state: &AppState, ws: &WorkspaceState, id: &str) -> Result<SharedJob, ApiError> {
+    state.jobs.get(id, &ws.id).ok_or_else(|| {
+        ApiError::not_found(format!(
+            "no job '{id}' in this workspace (the engine may have restarted)"
+        ))
+    })
+}
+
+async fn job_info(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let job = job_for(&state, &ws, &percent_decode(&id))?;
+    {
+        let info = job.lock().expect("job lock").info();
+        Ok(Json(info))
+    }
+}
+
+async fn job_events(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>>>, ApiError>
+{
+    let ws = ws_of(&state, &ws_id)?;
+    let job = job_for(&state, &ws, &percent_decode(&id))?;
+    let stream =
+        futures_util::stream::unfold((job, 0usize, false), |(job, cursor, sent_end)| async move {
+            loop {
+                let snapshot = {
+                    let guard = job.lock().expect("job lock");
+                    (
+                        guard.events.clone(),
+                        guard.status.clone(),
+                        guard.error.clone(),
+                    )
+                };
+                let (events, status, error) = snapshot;
+                if cursor < events.len() {
+                    let event = events[cursor].clone();
+                    let data = serde_json::to_string(&event.to_json())
+                        .unwrap_or_else(|_| "{}".to_string());
+                    return Some((Ok(Event::default().data(data)), (job, cursor + 1, sent_end)));
+                }
+                if status.is_terminal() {
+                    if !sent_end {
+                        let data = serde_json::to_string(&json!({
+                            "type": "end",
+                            "status": status.as_str(),
+                            "error": error,
+                        }))
+                        .unwrap_or_else(|_| "{}".to_string());
+                        return Some((Ok(Event::default().data(data)), (job, cursor, true)));
+                    }
+                    return None;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+        });
+    Ok(Sse::new(stream))
+}
+
+/// `GET /sites` — candidate sites read back from the suitability rasters in
+/// `outputs`: the strongest pixels, greedily separated, geolocated from the
+/// raster's own tags (or its layer bounds for an untagged file).
+async fn sites(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let found = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg);
+    let mut tables: Vec<Value> = Vec::new();
+    for layer in found
+        .iter()
+        .filter(|l| l.group == "output" && l.id.contains("-suitability-"))
+    {
+        let path = workspace::resolve(&ws.root, &layer.id).map_err(ApiError::bad_request)?;
+        let Ok(raster) = state.cached_raster(&path) else {
+            continue;
+        };
+        let category = layer
+            .name
+            .split("-suitability-")
+            .next()
+            .unwrap_or(&layer.name)
+            .to_string();
+        let values = raster.band(0).unwrap_or(&[]);
+        let mut ranked: Vec<(f64, usize)> = values
+            .iter()
+            .enumerate()
+            .filter_map(|(index, value)| (!raster.is_nodata(*value)).then_some((*value, index)))
+            .collect();
+        ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let radius = (raster.width.min(raster.height) / 40).max(2) as i64;
+        let mut picked: Vec<(i64, i64)> = Vec::new();
+        let mut rows: Vec<Value> = Vec::new();
+        for (value, index) in ranked {
+            if rows.len() >= 20 {
+                break;
+            }
+            let col = (index % raster.width as usize) as i64;
+            let row = (index / raster.width as usize) as i64;
+            if picked
+                .iter()
+                .any(|(pc, pr)| (pc - col).abs() <= radius && (pr - row).abs() <= radius)
+            {
+                continue;
+            }
+            picked.push((col, row));
+            let (lon, lat) = match &raster.georef {
+                Some(g) => {
+                    let (x, y) = g.pixel_center(col as f64, row as f64);
+                    crate::geo_conv::to_lonlat(g.epsg, x, y)
+                        .unwrap_or((layer.bounds_wgs84[0], layer.bounds_wgs84[1]))
+                }
+                None => {
+                    let fx = (col as f64 + 0.5) / raster.width as f64;
+                    let fy = (row as f64 + 0.5) / raster.height as f64;
+                    (
+                        layer.bounds_wgs84[0]
+                            + fx * (layer.bounds_wgs84[2] - layer.bounds_wgs84[0]),
+                        layer.bounds_wgs84[3]
+                            - fy * (layer.bounds_wgs84[3] - layer.bounds_wgs84[1]),
+                    )
+                }
+            };
+            rows.push(json!({
+                "rank": (rows.len() + 1).to_string(),
+                "category": category.clone(),
+                "score": format!("{value:.4}"),
+                "latitude": format!("{lat:.6}"),
+                "longitude": format!("{lon:.6}"),
+                "row": row.to_string(),
+                "col": col.to_string(),
+            }));
+        }
+        tables.push(json!({
+            "name": layer.name,
+            "columns": ["rank", "category", "score", "latitude", "longitude", "row", "col"],
+            "rows": rows.clone(),
+            "count": rows.len(),
+        }));
+    }
+    Ok(Json(json!(tables)))
 }
 
 /// The engine secret names the Settings → Secrets panel can set.
 const SECRET_KEYS: [&str; 2] = ["sliderule_api_key", "earthdata_token"];
 
-fn secrets_report(state: &AppState) -> Value {
-    let saved = state::read_json(&state.config.secrets_path()).unwrap_or(Value::Null);
+fn secrets_report(ws: &WorkspaceState) -> Value {
+    let saved = state::read_json(&ws.secrets_path()).unwrap_or(Value::Null);
     let mut report = Map::new();
     for key in SECRET_KEYS {
         let from_file = saved
@@ -572,15 +1228,21 @@ fn secrets_report(state: &AppState) -> Value {
     json!({ "secrets": report })
 }
 
-async fn secrets(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(secrets_report(&state))
+async fn secrets_route(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    Ok(Json(secrets_report(&ws)))
 }
 
 async fn set_secrets(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<Map<String, Value>>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = state.config.secrets_path();
+    let ws = ws_of(&state, &ws_id)?;
+    let path = ws.secrets_path();
     let mut saved = state::read_json(&path).unwrap_or_else(|| json!({}));
     let stored = saved
         .as_object_mut()
@@ -602,7 +1264,7 @@ async fn set_secrets(
     }
 
     state::write_json(&path, &saved).map_err(ApiError::internal)?;
-    Ok(Json(secrets_report(&state)))
+    Ok(Json(secrets_report(&ws)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -614,9 +1276,11 @@ struct TokenPayload {
 /// The DE Africa token a workspace saved: the one credential a survey needs.
 async fn set_token(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<TokenPayload>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = state.config.secrets_path();
+    let ws = ws_of(&state, &ws_id)?;
+    let path = ws.secrets_path();
     let mut saved = state::read_json(&path).unwrap_or_else(|| json!({}));
     let stored = saved
         .as_object_mut()
@@ -733,9 +1397,11 @@ fn read_outcomes(path: &std::path::Path) -> Vec<Value> {
 
 async fn outcomes(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Query(query): Query<OutcomeQuery>,
-) -> Json<Value> {
-    let records = read_outcomes(&state.config.outcomes_path());
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let records = read_outcomes(&ws.outcomes_path());
     let selected: Vec<Value> = match &query.category {
         Some(category) => records
             .iter()
@@ -766,13 +1432,15 @@ async fn outcomes(
         summary["by_category"] = Value::Object(per_category);
     }
 
-    Json(json!({ "records": selected, "summary": summary }))
+    Ok(Json(json!({ "records": selected, "summary": summary })))
 }
 
 async fn record_outcome(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(record): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
     let mut stored = record
         .as_object()
         .cloned()
@@ -803,7 +1471,7 @@ async fn record_outcome(
     let now = chrono::Utc::now().to_rfc3339();
     stored.insert("recorded_at".to_string(), json!(now));
 
-    let path = state.config.outcomes_path();
+    let path = ws.outcomes_path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
     }
@@ -818,12 +1486,6 @@ async fn record_outcome(
         .map_err(ApiError::internal)?;
 
     Ok(Json(json!({ "record": Value::Object(stored) })))
-}
-
-fn not_ported(
-    what: &'static str,
-) -> impl Fn() -> std::future::Ready<Result<Json<Value>, ApiError>> + Clone {
-    move || std::future::ready(Err(ApiError::not_ported(what)))
 }
 
 /// `%2F` and friends arrive still encoded in a path parameter.
@@ -870,6 +1532,293 @@ mod tests {
         let interval = wilson(0, 3).expect("an interval");
         assert!(interval[0] >= 0.0 && interval[1] <= 1.0);
         assert!(wilson(0, 0).is_none());
+    }
+
+    /// The contract the web client actually speaks, over real HTTP: the
+    /// methods and paths in `engineApi.ts` against this router. The web
+    /// suites mock `EngineApi`, so a drift here (a `POST` where the engine
+    /// registered `PUT`, a download URL with no route) ships silently —
+    /// this test is the other half of that handshake.
+    #[tokio::test]
+    async fn the_http_contract_the_sandbox_speaks() {
+        use crate::raster::{write_geotiff_f32, GeoRef};
+        use std::collections::BTreeMap;
+
+        let root = std::env::temp_dir().join(format!(
+            "engine-contract-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let config = crate::state::Config {
+            port: 0,
+            root: root.clone(),
+            token: Some("test-token".to_string()),
+            cors_origin: "*".to_string(),
+            cell_m: 30.0,
+            supabase_url: "https://example.supabase.co".to_string(),
+            jwt_audience: "authenticated".to_string(),
+        };
+        let state = Arc::new(AppState::new(config).expect("state"));
+        let app = router(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve");
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        let client = reqwest::Client::new();
+        let auth = |req: reqwest::RequestBuilder| req.bearer_auth("test-token");
+
+        // /health is public and advertises capabilities + workspace.
+        let health: Value = client
+            .get(format!("{base}/health"))
+            .send()
+            .await
+            .expect("health")
+            .json()
+            .await
+            .expect("health json");
+        assert_eq!(health["capabilities"]["tiles"], json!(true));
+        assert_eq!(health["capabilities"]["workspace_scoping"], json!(true));
+        assert_eq!(health["workspace_id"], json!("default"));
+
+        // Guarded routes refuse a missing token.
+        let refused = client
+            .get(format!("{base}/layers"))
+            .send()
+            .await
+            .expect("layers");
+        assert_eq!(refused.status().as_u16(), 401);
+
+        // The file manager round-trip, including the download route the
+        // preview pane uses and the upload method the client sends (POST).
+        let made: Value = auth(client.post(format!("{base}/ws/text")))
+            .json(&json!({ "path": "outputs/note.txt", "text": "hello sandbox" }))
+            .send()
+            .await
+            .expect("create text")
+            .json()
+            .await
+            .expect("create");
+        assert_eq!(made["path"], json!("outputs/note.txt"));
+        let downloaded = auth(client.get(format!("{base}/ws/download?path=outputs/note.txt")))
+            .send()
+            .await
+            .expect("download");
+        assert_eq!(downloaded.status().as_u16(), 200);
+        assert_eq!(downloaded.text().await.expect("body"), "hello sandbox");
+
+        let boundary = "contract-boundary";
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"up.txt\"\r\nContent-Type: text/plain\r\n\r\nuploaded-bytes\r\n--{boundary}--\r\n"
+        );
+        let uploaded: Value = auth(client.post(format!("{base}/ws/upload?path=outputs")))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .send()
+            .await
+            .expect("upload")
+            .json()
+            .await
+            .expect("upload json");
+        assert_eq!(uploaded["name"], json!("up.txt"));
+
+        // Workspace scoping: a header-named workspace sees its own folders.
+        let scoped_health: Value = client
+            .get(format!("{base}/health"))
+            .header("x-workspace-id", "team-a")
+            .send()
+            .await
+            .expect("scoped health")
+            .json()
+            .await
+            .expect("scoped json");
+        assert_eq!(scoped_health["workspace_id"], json!("team-a"));
+        let scoped_listing: Value = auth(
+            client
+                .get(format!("{base}/ws?path=outputs"))
+                .header("x-workspace-id", "team-a"),
+        )
+        .send()
+        .await
+        .expect("scoped listing")
+        .json()
+        .await
+        .expect("scoped listing json");
+        let names: Vec<String> = scoped_listing["entries"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|e| e.get("name").and_then(Value::as_str).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(
+            !names.contains(&"note.txt".to_string()),
+            "team-a must not see default's files: {names:?}"
+        );
+
+        // A prepared, georeferenced raster: indexed with its real bounds,
+        // rendered as a PNG tile and identified at a point.
+        let georef = GeoRef {
+            epsg: 4326,
+            origin_x: 29.7,
+            origin_y: -19.4,
+            scale_x: 0.01,
+            scale_y: 0.01,
+            nodata: Some(f64::NAN),
+        };
+        let values: Vec<f32> = (0..100).map(|i| i as f32 / 100.0).collect();
+        write_geotiff_f32(
+            &root.join("data/raw/dem.tif"),
+            10,
+            10,
+            &values,
+            Some(&georef),
+        )
+        .expect("write dem");
+        let layers: Vec<Value> = auth(client.get(format!("{base}/layers")))
+            .send()
+            .await
+            .expect("layers")
+            .json()
+            .await
+            .expect("layers json");
+        let dem = layers
+            .iter()
+            .find(|l| l["name"] == json!("dem"))
+            .expect("dem listed");
+        assert_eq!(dem["georeferenced"], json!(true));
+        assert_eq!(dem["crs"], json!("EPSG:4326"));
+        let bounds = dem["bounds_wgs84"].as_array().expect("bounds");
+        assert!((bounds[0].as_f64().expect("w") - 29.7).abs() < 1e-9);
+        assert!((bounds[2].as_f64().expect("e") - 29.8).abs() < 1e-9);
+
+        // Slippy tile containing (29.75, -19.45) at z=12.
+        let z = 12u32;
+        let n = 2f64.powi(z as i32);
+        let tx = (((29.75 + 180.0) / 360.0) * n).floor() as u32;
+        let lat_rad = (-19.45f64).to_radians();
+        let ty = (((1.0 - (lat_rad.tan() + 1.0 / lat_rad.cos()).ln() / std::f64::consts::PI) / 2.0)
+            * n)
+            .floor() as u32;
+        let tile = auth(client.get(format!(
+            "{base}/tiles/data%2Fraw%2Fdem.tif/{z}/{tx}/{ty}.png?cmap=terrain&clip=2,98"
+        )))
+        .send()
+        .await
+        .expect("tile");
+        assert_eq!(tile.status().as_u16(), 200);
+        assert_eq!(tile.headers()["content-type"], "image/png");
+        let png_bytes = tile.bytes().await.expect("tile bytes");
+        assert_eq!(&png_bytes[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+
+        let identified: Vec<Value> = auth(client.get(format!(
+            "{base}/identify?layers=data%2Fraw%2Fdem.tif&lat=-19.455&lon=29.755"
+        )))
+        .send()
+        .await
+        .expect("identify")
+        .json()
+        .await
+        .expect("identify json");
+        assert_eq!(
+            identified.len(),
+            1,
+            "point should land in the dem: {identified:?}"
+        );
+
+        // The synchronous overlay contract, then sites read back from it.
+        let mut inputs = BTreeMap::new();
+        let mut weights = BTreeMap::new();
+        for name in crate::catalogue::category_inputs("water") {
+            let rel = format!("data/raw/{name}.tif");
+            write_geotiff_f32(&root.join(&rel), 4, 4, &[0.5f32; 16], Some(&georef))
+                .expect("write input");
+            inputs.insert(name.clone(), rel);
+            weights.insert(name, 1.0 / 7.0);
+        }
+        let run: Value = auth(client.post(format!("{base}/run")))
+            .json(&json!({ "category": "water", "inputs": inputs, "weights": weights }))
+            .send()
+            .await
+            .expect("run")
+            .json()
+            .await
+            .expect("run json");
+        assert_eq!(run["category"], json!("water"));
+        assert!(run["output"]
+            .as_str()
+            .expect("output")
+            .starts_with("outputs/water-suitability-"));
+
+        let sites: Vec<Value> = auth(client.get(format!("{base}/sites")))
+            .send()
+            .await
+            .expect("sites")
+            .json()
+            .await
+            .expect("sites json");
+        assert_eq!(sites.len(), 1);
+        assert!(sites[0]["count"].as_u64().expect("count") >= 1);
+
+        // The job contract: categories run as a job that terminates.
+        let job: Value = auth(client.post(format!("{base}/run")))
+            .json(&json!({ "categories": ["soil"] }))
+            .send()
+            .await
+            .expect("run job")
+            .json()
+            .await
+            .expect("run job json");
+        let job_id = job["id"].as_str().expect("job id").to_string();
+        let mut final_status = String::new();
+        for _ in 0..50 {
+            let info: Value = auth(client.get(format!("{base}/jobs/{job_id}")))
+                .send()
+                .await
+                .expect("job info")
+                .json()
+                .await
+                .expect("job json");
+            final_status = info["status"].as_str().unwrap_or("").to_string();
+            if final_status == "done" || final_status == "error" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert_eq!(
+            final_status, "error",
+            "soil has no prepared inputs here, so the job must say so"
+        );
+
+        // Layer delete + cache clear round out the formerly-501 file ops.
+        let removed = auth(client.request(
+            reqwest::Method::DELETE,
+            format!("{base}/layers/data%2Fraw%2Fdem.tif"),
+        ))
+        .send()
+        .await
+        .expect("delete");
+        assert_eq!(removed.status().as_u16(), 200);
+        let cleared: Value = auth(client.post(format!("{base}/cache/clear")))
+            .json(&json!({ "target": "outputs" }))
+            .send()
+            .await
+            .expect("clear")
+            .json()
+            .await
+            .expect("clear json");
+        assert!(cleared["files_removed"].as_u64().expect("removed") >= 1);
+
+        server.abort();
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

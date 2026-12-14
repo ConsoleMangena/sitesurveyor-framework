@@ -1,19 +1,17 @@
 //! The layer index: the GeoTIFFs a workspace holds, and their statistics.
 //!
 //! A layer is a file, so the index is a walk of the workspace's three folders.
-//! The header is read with a pure-Rust TIFF decoder — the Python engine needed
-//! GDAL just to open a file, which is what made the installer impossible.
-//!
-//! What is *not* here yet is the pixel pipeline: rendering tiles and computing
-//! survey indices arrive with `fetch`/`run`. `/layers` and `/layers/:id/stats`
-//! are real, so a workspace's files can be inspected while that lands.
+//! The header — and the GeoTIFF georeferencing tags — are read with a
+//! pure-Rust TIFF decoder: the Python engine needed GDAL just to open a file,
+//! which is what made the installer impossible. A layer with real tags
+//! reports its own CRS and WGS84 bounds; one without falls back to the AOI
+//! extent and says so (`georeferenced: false`) rather than inventing tags.
 
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tiff::decoder::DecodingResult;
-use tiff::ColorType;
 
 use crate::workspace::{self, relative};
 
@@ -39,6 +37,8 @@ pub struct LayerInfo {
     pub dtype: String,
     pub nodata: Option<f64>,
     pub suggested_cmap: String,
+    /// True when the file's own GeoTIFF tags supplied the CRS and bounds.
+    pub georeferenced: bool,
     pub size_bytes: u64,
     pub mtime: i64,
 }
@@ -81,40 +81,9 @@ pub fn suggested_cmap(name: &str) -> &'static str {
     }
 }
 
-fn channels(color: &ColorType) -> u32 {
-    match color {
-        ColorType::Gray(_) | ColorType::Palette(_) => 1,
-        ColorType::GrayA(_) => 2,
-        ColorType::RGB(_) | ColorType::YCbCr(_) => 3,
-        ColorType::RGBA(_) | ColorType::CMYK(_) => 4,
-    }
-}
-
-fn dtype_name(color: &ColorType) -> &'static str {
-    match color {
-        ColorType::Gray(8)
-        | ColorType::RGB(8)
-        | ColorType::Palette(8)
-        | ColorType::GrayA(8)
-        | ColorType::RGBA(8) => "uint8",
-        ColorType::Gray(16) | ColorType::RGB(16) | ColorType::GrayA(16) => "uint16",
-        ColorType::Gray(32) | ColorType::GrayA(32) => "float32",
-        _ => "other",
-    }
-}
-
 /// Read a GeoTIFF's header: size, band count and sample type.
-///
-/// The georeferencing tags a COG carries are not read yet, so a layer's extent
-/// is the AOI it was fetched for — which is what the map draws anyway.
 fn header(path: &Path) -> Option<(u32, u32, u32, String, Vec<String>)> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut decoder = tiff::decoder::Decoder::new(BufReader::new(file)).ok()?;
-    let (width, height) = decoder.dimensions().ok()?;
-    let color = decoder.colortype().ok()?;
-    let count = channels(&color);
-    let bands = (1..=count).map(|index| index.to_string()).collect();
-    Some((width, height, count, dtype_name(&color).to_string(), bands))
+    crate::raster::probe(path)
 }
 
 /// Walk one folder and collect its rasters.
@@ -171,13 +140,25 @@ pub fn scan(root: &Path, bounds: [f64; 4], epsg: u32) -> Vec<LayerInfo> {
             let (width, height, count, dtype, bands) =
                 header(&path).unwrap_or((0, 0, 1, "other".to_string(), vec!["1".to_string()]));
 
+            // The file's own georeferencing wins; the AOI extent is only the
+            // fallback for an untagged file, and the flag says which happened.
+            let georef = crate::raster::read_georef(&path);
+            let (crs, layer_bounds, georeferenced) = match &georef {
+                Some(g) if crate::geo_conv::supported(g.epsg) => (
+                    format!("EPSG:{}", g.epsg),
+                    g.bounds_wgs84(width, height).unwrap_or(bounds),
+                    true,
+                ),
+                _ => (format!("EPSG:{epsg}"), bounds, false),
+            };
+
             layers.push(LayerInfo {
                 id: relative_path.clone(),
                 name,
                 group: group.to_string(),
                 path: relative_path.clone(),
-                crs: format!("EPSG:{epsg}"),
-                bounds_wgs84: bounds,
+                crs,
+                bounds_wgs84: layer_bounds,
                 width,
                 height,
                 count,
@@ -185,6 +166,7 @@ pub fn scan(root: &Path, bounds: [f64; 4], epsg: u32) -> Vec<LayerInfo> {
                 dtype,
                 nodata: None,
                 suggested_cmap: suggested_cmap(&relative_path).to_string(),
+                georeferenced,
                 size_bytes,
                 mtime: mtime_of(&path),
             });
@@ -230,9 +212,10 @@ pub fn stats(root: &Path, id: &str, cmap: Option<String>) -> Result<LayerStats, 
         ));
     }
 
+    let nodata = crate::raster::read_georef(&path).and_then(|g| g.nodata);
     let finite: Vec<f64> = samples
         .into_iter()
-        .filter(|value| value.is_finite())
+        .filter(|value| value.is_finite() && nodata != Some(*value))
         .collect();
     if finite.is_empty() {
         return Ok(LayerStats {
@@ -297,6 +280,47 @@ pub fn stats(root: &Path, id: &str, cmap: Option<String>) -> Result<LayerStats, 
         histogram,
         edges,
     })
+}
+
+/// Remove one layer file from the workspace's layer folders.
+pub fn delete_layer(root: &Path, id: &str) -> Result<(), String> {
+    let path = workspace::resolve(root, id)?;
+    let relative = workspace::relative(root, &path);
+    if !(relative.starts_with("data/raw/")
+        || relative.starts_with("data/external/")
+        || relative.starts_with("outputs/"))
+    {
+        return Err(format!("'{id}' is not a layer in this workspace"));
+    }
+    if !path.is_file() {
+        return Err(format!("no layer '{id}'"));
+    }
+    std::fs::remove_file(&path).map_err(|e| format!("cannot delete '{id}': {e}"))
+}
+
+/// Store an uploaded raster under `data/raw`, validated as a readable TIFF.
+pub fn store_upload(root: &Path, filename: &str, bytes: &[u8]) -> Result<String, String> {
+    let name = Path::new(filename)
+        .file_name()
+        .map(|v| v.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let lowered = name.to_ascii_lowercase();
+    if name.is_empty() || !(lowered.ends_with(".tif") || lowered.ends_with(".tiff")) {
+        return Err("a raster upload must be a .tif or .tiff file".to_string());
+    }
+    let target = root.join("data").join("raw").join(&name);
+    if target.exists() {
+        return Err(format!("'{name}' already exists in data/raw"));
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&target, bytes).map_err(|e| format!("cannot store '{name}': {e}"))?;
+    if crate::raster::probe(&target).is_none() {
+        let _ = std::fs::remove_file(&target);
+        return Err(format!("'{name}' is not a readable GeoTIFF"));
+    }
+    Ok(workspace::relative(root, &target))
 }
 
 #[cfg(test)]

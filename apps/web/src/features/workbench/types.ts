@@ -53,6 +53,28 @@ export interface EngineHealth {
   composite?: { year: number; window: string };
   coverage?: CoverageInfo;
   auth_required?: boolean;
+  workspace_id?: string;
+  capabilities?: EngineCapabilities;
+}
+
+/** What an engine build serves, from `/health`. Absent on an older engine. */
+export interface EngineCapabilities {
+  fetch?: boolean;
+  run?: boolean;
+  run_categories?: string[];
+  jobs?: boolean;
+  tiles?: boolean;
+  identify?: boolean;
+  geodetic?: boolean;
+  sites?: boolean;
+  timeseries?: boolean;
+  dossier?: boolean;
+  layer_upload?: boolean;
+  layer_delete?: boolean;
+  cache_clear?: boolean;
+  artifact_restore?: boolean;
+  workspace_scoping?: boolean;
+  workspace_download?: boolean;
 }
 
 export interface LayerInfo {
@@ -67,6 +89,8 @@ export interface LayerInfo {
   count: number;
   /** Band descriptions (or "1".."n" when unnamed) -- the band picker's options. */
   bands?: string[];
+  /** True when the file's own GeoTIFF tags supplied its CRS/bounds. */
+  georeferenced?: boolean;
   dtype: string;
   nodata: number | null;
   suggested_cmap: string;

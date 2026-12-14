@@ -72,8 +72,9 @@ with this app — see the [desktop shell guide](../desktop/README.md).
 The Sandbox — the `/workbench` page: layer tree, map, files and the run panel — exists only in the
 desktop app. `apps/engine-rs` is the Rust (axum) Earth Observation engine behind it, and the Tauri
 shell runs that engine in a local Docker container on the user's own machine, so the desktop app
-needs Docker installed. Its workspace, layer-index and settings routes work; fetching, scoring and
-tiling answer `501` until the raster pipeline is ported.
+needs Docker installed. Its workspace, layer-index (with per-file georeferencing), settings,
+fetch, tiling, scoring and job routes are implemented; `/health` capabilities gate the controls
+an older engine build does not serve.
 
 The web app does not ship the page: no button, no link and no menu item offers it, and `/workbench`
 in a browser redirects to the workspace. A browser therefore has no engine to talk to and nothing to

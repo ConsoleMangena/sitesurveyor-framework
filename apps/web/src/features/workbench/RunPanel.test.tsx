@@ -52,8 +52,8 @@ describe("sandbox RunPanel", () => {
   });
 
   it("runs the water overlay on matching prepared layers and reveals its output", async () => {
-    const runWater = vi.fn(async () => ({
-      category: "water" as const,
+    const runOverlay = vi.fn(async () => ({
+      category: "water",
       output: "outputs/water-suitability-test.tif",
       width: 2,
       height: 2,
@@ -67,7 +67,7 @@ describe("sandbox RunPanel", () => {
     const refresh = vi.fn(async () => undefined);
     const revealLayer = vi.fn();
     useWorkbenchStore.setState({
-      api: { runWater } as unknown as EngineApi,
+      api: { runOverlay } as unknown as EngineApi,
       layers: [
         "drainage_density", "landcover_infiltration", "lineament_density", "ndvi", "rainfall", "slope", "twi",
       ].map((name) => ({ name, id: `data/raw/${name}.tif`, group: "raw" })) as never,
@@ -80,7 +80,7 @@ describe("sandbox RunPanel", () => {
     openSection(/Water suitability/);
     fireEvent.click(screen.getByRole("button", { name: /Run water overlay/ }));
 
-    await waitFor(() => expect(runWater).toHaveBeenCalled());
+    await waitFor(() => expect(runOverlay).toHaveBeenCalledWith("water", expect.anything(), expect.anything()));
     await waitFor(() => expect(revealLayer).toHaveBeenCalledWith("outputs/water-suitability-test.tif"));
     expect(refresh).toHaveBeenCalled();
   });

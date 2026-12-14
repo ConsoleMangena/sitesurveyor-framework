@@ -9,7 +9,7 @@ use std::path::Path as FsPath;
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
-use axum::extract::{Multipart, Path as AxumPath, Query, State};
+use axum::extract::{Extension, Multipart, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -17,7 +17,13 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::ApiError;
-use crate::state::AppState;
+use crate::state::{AppState, WorkspaceId, WorkspaceState};
+
+fn ws_for(state: &Arc<AppState>, ws_id: &WorkspaceId) -> Result<Arc<WorkspaceState>, ApiError> {
+    state
+        .workspace(&ws_id.0)
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
 use crate::workspace;
 
 /// Text files the editor will open. A survey writes CSV and GeoJSON too, so the
@@ -54,11 +60,12 @@ pub struct DirectoryQuery {
 /// `/files?dir=out|raw` — the files in one engine folder.
 pub async fn list(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Query(query): Query<DirectoryQuery>,
 ) -> Result<Json<Value>, ApiError> {
+    let ws = ws_for(&state, &ws_id)?;
     let name = query.dir.unwrap_or_else(|| "out".to_string());
-    let directory = state
-        .config
+    let directory = ws
         .named_dir(&name)
         .ok_or_else(|| ApiError::bad_request(format!("'{name}' is not an engine folder")))?;
     Ok(Json(json!(workspace::artifacts(&directory))))
@@ -67,13 +74,14 @@ pub async fn list(
 /// `/files/:name?dir=out|raw` — one file, as bytes.
 pub async fn download(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     AxumPath(name): AxumPath<String>,
     Query(query): Query<DirectoryQuery>,
 ) -> Result<Response, ApiError> {
+    let ws = ws_for(&state, &ws_id)?;
     let name = super::percent_decode(&name);
     let directory = query.dir.unwrap_or_else(|| "out".to_string());
-    let root = state
-        .config
+    let root = ws
         .named_dir(&directory)
         .ok_or_else(|| ApiError::bad_request(format!("'{directory}' is not an engine folder")))?;
     let path = workspace::resolve(&root, &name)?;
@@ -100,23 +108,27 @@ pub struct PathQuery {
 /// `/ws?path=` — one folder of the workspace.
 pub async fn ws_listing(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Query(query): Query<PathQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let listing = workspace::listing(&state.config.root, &query.path)?;
+    let ws = ws_for(&state, &ws_id)?;
+    let listing = workspace::listing(&ws.root, &query.path)?;
     Ok(Json(json!(listing)))
 }
 
 /// `DELETE /ws?path=&recursive=` — remove a file, or a folder when allowed.
 pub async fn ws_delete(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Query(query): Query<PathQuery>,
 ) -> Result<Json<Value>, ApiError> {
+    let ws = ws_for(&state, &ws_id)?;
     if query.path.trim().is_empty() {
         return Err(ApiError::bad_request(
             "the workspace root cannot be deleted",
         ));
     }
-    let path = workspace::resolve(&state.config.root, &query.path)?;
+    let path = workspace::resolve(&ws.root, &query.path)?;
     let meta = std::fs::symlink_metadata(&path)
         .map_err(|error| ApiError::not_found(format!("no entry '{}': {error}", query.path)))?;
 
@@ -145,9 +157,11 @@ pub struct FolderPayload {
 /// `POST /ws/folder` — make a folder, parents included.
 pub async fn ws_folder(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<FolderPayload>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = workspace::resolve(&state.config.root, &payload.path)?;
+    let ws = ws_for(&state, &ws_id)?;
+    let path = workspace::resolve(&ws.root, &payload.path)?;
     std::fs::create_dir_all(&path).map_err(ApiError::internal)?;
     Ok(Json(json!({ "path": payload.path })))
 }
@@ -161,13 +175,15 @@ pub struct RenamePayload {
 /// `POST /ws/rename` — rename in place.
 pub async fn ws_rename(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<RenamePayload>,
 ) -> Result<Json<Value>, ApiError> {
+    let ws = ws_for(&state, &ws_id)?;
     let name = payload.name.trim();
     if name.is_empty() || name.contains('/') || name.contains('\\') || name == ".." || name == "." {
         return Err(ApiError::bad_request("a name is one file name, not a path"));
     }
-    let from = workspace::resolve(&state.config.root, &payload.path)?;
+    let from = workspace::resolve(&ws.root, &payload.path)?;
     let to = from
         .parent()
         .ok_or_else(|| ApiError::bad_request("the workspace root cannot be renamed"))?
@@ -177,7 +193,7 @@ pub async fn ws_rename(
     }
     std::fs::rename(&from, &to).map_err(ApiError::internal)?;
     Ok(Json(json!({
-        "path": workspace::relative(&state.config.root, &to),
+        "path": workspace::relative(&ws.root, &to),
     })))
 }
 
@@ -202,9 +218,11 @@ fn copy_tree(from: &FsPath, to: &FsPath) -> std::io::Result<()> {
 /// `POST /ws/move` — move an entry into another folder, keeping its name.
 pub async fn ws_move(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<TransferPayload>,
 ) -> Result<Json<Value>, ApiError> {
-    let root = &state.config.root;
+    let ws = ws_for(&state, &ws_id)?;
+    let root = &ws.root;
     let from = workspace::resolve(root, &payload.path)?;
     let into = workspace::resolve(root, &payload.to)?;
     let name = from
@@ -231,9 +249,11 @@ pub async fn ws_move(
 /// `POST /ws/copy` — copy a file, or a folder with its tree.
 pub async fn ws_copy(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<TransferPayload>,
 ) -> Result<Json<Value>, ApiError> {
-    let root = &state.config.root;
+    let ws = ws_for(&state, &ws_id)?;
+    let root = &ws.root;
     let from = workspace::resolve(root, &payload.path)?;
     let into = workspace::resolve(root, &payload.to)?;
     let name = from
@@ -260,10 +280,12 @@ pub async fn ws_copy(
 /// `POST /ws/upload?path=<folder>` — a browser upload into that folder.
 pub async fn ws_upload(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Query(query): Query<PathQuery>,
     mut multipart: Multipart,
 ) -> Result<Json<Value>, ApiError> {
-    let folder = workspace::resolve(&state.config.root, &query.path)?;
+    let ws = ws_for(&state, &ws_id)?;
+    let folder = workspace::resolve(&ws.root, &query.path)?;
     if !folder.is_dir() {
         return Err(ApiError::bad_request(format!(
             "'{}' is not a folder",
@@ -297,7 +319,7 @@ pub async fn ws_upload(
     std::fs::write(&target, &bytes).map_err(ApiError::internal)?;
     Ok(Json(json!({
         "name": name,
-        "path": workspace::relative(&state.config.root, &target),
+        "path": workspace::relative(&ws.root, &target),
         "bytes": bytes.len(),
     })))
 }
@@ -305,9 +327,11 @@ pub async fn ws_upload(
 /// `GET /ws/text?path=` — a text file, for the editor and the preview pane.
 pub async fn ws_text(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Query(query): Query<PathQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = workspace::resolve(&state.config.root, &query.path)?;
+    let ws = ws_for(&state, &ws_id)?;
+    let path = workspace::resolve(&ws.root, &query.path)?;
     let meta = std::fs::metadata(&path)
         .map_err(|error| ApiError::not_found(format!("no file '{}': {error}", query.path)))?;
     if meta.len() > MAX_TEXT_BYTES {
@@ -337,9 +361,11 @@ pub struct TextPayload {
 /// `POST /ws/text` — create a text file, never over one.
 pub async fn ws_create_text(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<TextPayload>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = workspace::resolve(&state.config.root, &payload.path)?;
+    let ws = ws_for(&state, &ws_id)?;
+    let path = workspace::resolve(&ws.root, &payload.path)?;
     if path.exists() {
         return Err(ApiError::bad_request(format!(
             "'{}' already exists",
@@ -358,9 +384,11 @@ pub async fn ws_create_text(
 /// `PUT /ws/text` — save a file that is already there.
 pub async fn ws_save_text(
     State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
     Json(payload): Json<TextPayload>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = workspace::resolve(&state.config.root, &payload.path)?;
+    let ws = ws_for(&state, &ws_id)?;
+    let path = workspace::resolve(&ws.root, &payload.path)?;
     if !path.is_file() {
         return Err(ApiError::not_found(format!(
             "'{}' does not exist; create it first",
@@ -371,4 +399,36 @@ pub async fn ws_save_text(
     Ok(Json(
         json!({ "path": payload.path, "bytes": payload.text.len() }),
     ))
+}
+
+/// `GET /ws/download?path=` — one workspace file, as bytes (the preview
+/// pane's image and the manager's download link both land here).
+pub async fn ws_download(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Query(query): Query<PathQuery>,
+) -> Result<Response, ApiError> {
+    let ws = ws_for(&state, &ws_id)?;
+    let path = workspace::resolve(&ws.root, &query.path)?;
+    if !path.is_file() {
+        return Err(ApiError::not_found(format!("no file '{}'", query.path)));
+    }
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|error| ApiError::not_found(format!("no file '{}': {error}", query.path)))?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let mut response = (StatusCode::OK, Body::from(bytes)).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(content_type(&query.path)),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("inline; filename=\"{name}\""))
+            .unwrap_or_else(|_| HeaderValue::from_static("inline")),
+    );
+    Ok(response)
 }

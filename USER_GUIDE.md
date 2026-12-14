@@ -72,17 +72,18 @@ labelled **unencrypted (legacy)**. Deleting a record removes private copies only
 observation extent (AOI) — those two inputs measure the ground the survey covers — pick the survey
 type and launch. Surveying is free: no credits are charged, however many surveys you run.
 
-The engine behind that form is `apps/engine-rs`, a Rust service, and it has the workspace half of
-the work only. **It runs on a desktop install and nowhere else**: the shell starts it in a local
-Docker container on your own machine, so the desktop app needs Docker installed and running. The web
-app keeps the survey form and the run record; there is no hosted engine behind it, and nothing
-executes a run filed there. The engine answers the catalogue (sources, presets, constraints, the four
-weight sets), moves the AOI, indexes and measures the workspace's GeoTIFFs, keeps the settings a
-project saved and records field outcomes. Fetching Digital Earth Africa coverages, scoring a survey,
-draping the result over the basemap, tiling, dossiers and map-sheet export all answer **501 Not
-Implemented** with a detail naming what is missing, so no survey can be scored or mapped today. Earth
-Observation reads Digital Earth Africa coverages with a sandbox token the operator supplies to the
-engine; without one the coverages cannot be fetched. When the pipeline returns, a mineral run screens
+The engine behind the Sandbox is `apps/engine-rs`, a Rust service. **It runs on a desktop install
+and nowhere else**: the shell starts it in a local Docker container on your own machine, so the
+desktop app needs Docker installed and running. The web app keeps this survey form and the run
+record; there is no hosted engine behind it, and nothing executes a guided run filed there — the
+guided mineral screening, sensitivity reads and map-sheet export described below are still not
+ported. The desktop engine answers the catalogue (sources, presets, constraints, the four weight
+sets), moves the AOI, indexes and measures the workspace's GeoTIFFs from their own georeferencing,
+keeps the settings a project saved, records field outcomes, fetches coverages (DE Africa WCS with
+the operator's sandbox token when one is saved, otherwise the public STAC fallback for DEM,
+landcover and Sentinel-2), tiles layers onto the map, scores prepared 0–1 rasters with the
+per-category weighted overlays, and writes a summary dossier. A guided survey filed from the web
+form is still not scored by anything. When the pipeline returns, a mineral run screens
 nine deposit styles (gold, iron ore, nickel and PGM, chromium, copper-zinc-lead, lithium pegmatite,
 manganese, bauxite, REE) and lists what this sensor set cannot screen (kimberlite diamonds, coal,
 gemstones) rather than scoring them, and a system is only **indicated** when its top decile clears the
@@ -102,12 +103,13 @@ that machine, so a browser is never offered one. There is no engine URL to type 
 starts the container, picks a loopback port and generates the shared secret the page presents. The
 sandbox is deliberately category-free — it opens on a blank canvas with no preset survey type, so you
 start afresh; guided categories (water, minerals, soil, hazard, with their weights and exclusions)
-belong to the Earth Observation flow above. What it does today is the workspace side: the
-engine's folders, the layer index with a band picker and real
-min/max/mean/std and histograms, saved console snippets, and the engine's saved settings. Map
-tiling, click-to-identify, layer fetching, layer upload, drawn polygon AOIs, the console runner,
-dossiers and the geodetic reads answer **501** until the raster pipeline is ported, so the canvas has
-no imagery to draw yet. Your session (place, sources, styles, vectors) auto-saves and restores on
+belong to the guided Earth Observation flow above. The Sandbox itself does the workspace side
+in full: the engine's folders, layer upload, the layer index with a band picker and real
+min/max/mean/std and histograms, fetched coverages draped on the map from their own
+georeferencing, click-to-identify, per-category weighted overlays over prepared rasters, Rust
+scripts (single-file or the seeded Cargo project), geodetic reads, and a summary dossier — all
+gated on the engine's advertised capabilities, so an older engine build disables what it does
+not serve. Your session (place, sources, styles, vectors) auto-saves and restores on
 reopen; **New** in the header resets to a blank canvas, and the save/load buttons export/import it as
 a `.sandbox.json` file.
 
@@ -172,8 +174,11 @@ wants a free API key (get one at slideruleearth.io); the engine holds such crede
 mirror; the 30 m DEM is land-only, so an AOI over water reports that it has no tile instead of a
 broken link.
 
-These reads are not ported yet: `/geodetic`, `/timeseries` and `/sites` answer **501**, so the datum
-handling above is what the pipeline is meant to do, not something this engine does today.
+In the Sandbox these reads run today, soft-fail style: `/geodetic` returns a labelled
+not-judged reading when a credential or grid is missing instead of failing, `/timeseries`
+inventories Sentinel-2 scenes per year, and `/sites` lists the strongest pixels of your latest
+suitability outputs. The datum handling above is what the guided pipeline does with them once
+it returns; the Sandbox panel shows each reading with its datum so the distinction stays visible.
 
 A satellite gravity layer is written and tagged as a **modelled** field, so the gravity engine maps
 it and reports it but never lets it score a prospectivity result.

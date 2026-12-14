@@ -96,15 +96,19 @@ docker run --rm -p 127.0.0.1:8642:8642 -e ENGINE_API_TOKEN=… \
   -v sitesurveyor-state:/state sitesurveyor-engine:dev
 ```
 
-What it answers is the workspace half of the Sandbox: `/health`, `/status`, the
-catalogue (`/sources`, `/presets`, `/constraints`, `/weights`, `/coverage`),
-`/target`, the layer index with statistics, `/files`, the `/ws` file manager,
-`/scripts`, the settings routes and `/outcomes`. Everything that needs the raster
-pipeline — fetching coverages, scoring a survey, map tiling, dossiers, the console
-runner, layer upload, artifact restore, cache clear — answers `501` with a
-`detail` naming what is missing, so an install cannot look like a working survey
-engine when it is not. [`apps/engine-rs/README.md`](apps/engine-rs/README.md) has
-the route table.
+What it answers is the whole Sandbox surface: `/health` (with a `capabilities`
+map the page gates controls on), `/status`, the catalogue (`/sources`,
+`/presets`, `/constraints`, `/weights`, `/coverage`), `/target`, the layer index
+with statistics and per-file georeferencing, `/tiles`/`/tiles-rgb` and
+`/identify`, `/files`, the `/ws` file manager, the settings routes, `/outcomes`,
+weighted-overlay `/run` for every catalogue category, and the job routes
+(`/fetch`, `/timeseries`, `/dossier`, `/jobs/:id`, `/jobs/:id/events` over SSE).
+Fetch tries DE Africa WCS when the workspace token is saved and falls back to
+public STAC (Earth Search) for DEM, landcover and Sentinel-2; fetched files are
+stored as they arrive and placed by their own GeoTIFF tags. The one route that
+still answers `501` is `/artifacts/restore` without a Supabase service key on
+the engine. [`apps/engine-rs/README.md`](apps/engine-rs/README.md) has the
+route table.
 
 ## Where the engine's data lives
 
@@ -114,9 +118,11 @@ empty, and a state directory removed between launches loses the folders, the
 outputs and the settings a project saved.
 
 The Python engine also mirrored what it produced into the `workspace-artifacts`
-bucket in Supabase Storage and could pull a file back from that archive; both
-went with it, and `/artifacts/restore` is one of the `501`s. The Sandbox's file
-manager works against the engine's own disk.
+bucket in Supabase Storage. Restoring from that archive happens two ways: the
+engine itself when `ENGINE_SUPABASE_SERVICE_ROLE_KEY` is set (service-key
+download), or — the desktop default — the Sandbox panel, which fetches a
+signed URL and uploads the bytes into the workspace. The Sandbox's file
+manager works against the engine's own disk either way.
 
 ## Hostnames and DNS
 

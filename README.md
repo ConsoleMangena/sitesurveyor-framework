@@ -44,8 +44,11 @@ allowlisted tool surface scoped to the caller's workspace, reads its own writes 
 reporting success, and requires explicit confirmation for destructive operations. The Earth
 Observation engine is a Rust (axum) service in `apps/engine-rs`, which the desktop shell runs as a
 local Docker container on the user's own machine — the Sandbox is a desktop feature, not a web one,
-and the raster pipeline that screens open imagery into ranked field targets is not ported yet, so
-those routes answer `501`.
+and its raster pipeline — coverage fetch (DE Africa WCS with a public-STAC fallback), slippy
+map tiling from each layer's own georeferencing, weighted-overlay scoring for every catalogue
+category, background jobs over SSE, and a summary dossier — runs in that container.
+`/health` advertises `capabilities`, so a Sandbox talking to an older engine build disables
+what that build does not serve instead of offering dead controls.
 
 ## Contributions
 
@@ -105,7 +108,7 @@ needs **Docker** installed and running for that.
 | Projects & teams | Projects, jobs, clients, quotes, invoices, crew assignment, scheduling, time and expenses |
 | Evidence | File manager with versions and soft delete; hash-only or optional encrypted full-file anchoring on Solana |
 | AI | Streaming chat with conversation memory and allowlisted tools over workspace data, files and CAD records |
-| Surveying tools | Project CAD models (drawings, layers, entity metrics) readable by the AI, and — in the desktop app only — a Sandbox over the Rust Earth Observation engine running in a local Docker container: workspace files, the layer index with real statistics, the survey catalogue and the outcomes ledger. Fetching coverages, scoring a survey, map tiling, layer upload and the console runner answer `501` until the raster pipeline is ported |
+| Surveying tools | Project CAD models (drawings, layers, entity metrics) readable by the AI, and — in the desktop app only — a Sandbox over the Rust Earth Observation engine running in a local Docker container: workspace files, the layer index with real statistics and georeferencing, the survey catalogue and the outcomes ledger, coverage fetch (DE Africa WCS, public-STAC fallback), map tiling and point identification, weighted-overlay scoring for water/minerals/soil/hazard over prepared rasters, background jobs with a live console, a Rust script editor (single-file or Cargo project), and a summary dossier |
 | Workspaces | Personal and business workspaces with row-level security, plus platform administration views |
 
 The **web app is the shared frontend**. `apps/desktop` is a Tauri (Rust) shell that packages it as a
@@ -190,7 +193,7 @@ npm run build:desktop      # installers in apps/desktop/src-tauri/target/release
 | [Product brief](PRODUCT.md) | Users, positioning and constraints |
 | [Web app guide](apps/web/README.md) | Frontend setup, structure, PWA and testing |
 | [Desktop shell guide](apps/desktop/README.md) | Tauri shell: toolchain, dev loop, installers |
-| [Engine guide](apps/engine-rs/README.md) | Rust Earth Observation engine: routes, configuration, what is not ported |
+| [Engine guide](apps/engine-rs/README.md) | Rust Earth Observation engine: routes, configuration, capabilities and workspace scoping |
 | [Contributing](CONTRIBUTING.md) | Setup, checks and pull request expectations |
 | [Paper](paper/README.md) | Preprint source, Zenodo deposit metadata and build instructions |
 

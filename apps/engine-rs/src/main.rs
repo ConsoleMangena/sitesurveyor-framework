@@ -5,11 +5,14 @@
 //! single Rust service — the Python pipeline it replaced needed a GDAL/PROJ
 //! installation beside it, which meant an installer could never carry it.
 //!
-//! What this service answers today is the half that needs no raster maths:
-//! health, the layer index, the workspace file manager, settings and secrets,
-//! the weight catalogue, and field outcomes. The processing endpoints (fetch,
-//! run, tiles, dossiers) answer `501` with a message naming what is missing, so
-//! the Sandbox says so instead of showing an empty result.
+//! What this service answers: health (with a capabilities map), the layer
+//! index with real georeferencing, slippy tiles and point identification,
+//! the workspace file manager, settings and secrets, the weight catalogue,
+//! field outcomes, weighted-overlay runs for every catalogue category, and
+//! background jobs (fetch via DE Africa WCS with a public-STAC fallback,
+//! time-series inventory, dossier) streamed over SSE. The one route that
+//! still answers `501` is artifact restore without a Supabase service key
+//! on the engine — the Sandbox panel restores those itself.
 //!
 //! Configuration is environment only:
 //!
@@ -25,7 +28,13 @@ mod analysis;
 mod api;
 mod auth;
 mod catalogue;
+mod fetch;
 mod geo;
+mod geo_conv;
+mod geodetic;
+mod jobs;
+mod png;
+mod raster;
 mod state;
 mod workspace;
 
