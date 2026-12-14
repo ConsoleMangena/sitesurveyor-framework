@@ -463,26 +463,45 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   refresh: async () => {
     const api = get().api;
     if (!api) return;
-    const [health, layers, status, weights, sites, files] = await Promise.all([
-      api.health(),
-      api.layers(),
-      api.status(),
-      api.weights(),
-      api.sites(),
-      api.files(),
+    // Health is the one call that decides the connection lives. Everything
+    // else is best-effort: an engine build that does not carry part of the
+    // pipeline yet answers 501 there (survey site tables, raster fetches),
+    // and one such answer must not blank the whole workbench — it is logged
+    // and the previous value is kept.
+    const health = await api.health();
+    // An older engine may not serve an endpoint at all; call each through a
+    // guard so a missing method is just another tolerated failure.
+    const attempt = <T,>(fn: (() => Promise<T>) | undefined): Promise<T> =>
+      Promise.resolve().then(() =>
+        fn ? fn() : Promise.reject(new Error("this engine build does not serve it")),
+      );
+    const [layersR, statusR, weightsR, sitesR, filesR, sourcesR] = await Promise.allSettled([
+      attempt(() => api.layers()),
+      attempt(() => api.status()),
+      attempt(() => api.weights()),
+      attempt(() => api.sites()),
+      attempt(() => api.files()),
+      attempt(() => api.sources()),
     ]);
+    const keep = <T,>(result: PromiseSettledResult<T>, name: string, fallback: T): T => {
+      if (result.status === "fulfilled") return result.value;
+      const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      get().appendLog(`!! ${name} unavailable: ${reason}`);
+      return fallback;
+    };
+    const state = get();
+    const layers = keep(layersR, "/layers", state.layers);
+    const status = keep(statusR, "/status", null);
+    const weights = keep(weightsR, "/weights", state.weights);
+    const sites = keep(sitesR, "/sites", state.sites);
+    const files = keep(filesR, "/files", state.files);
     // The source registry is additive: an older engine without it must not
     // blank the workbench.
-    let sources: SourceRegistry | null = get().sources;
-    try {
-      sources = await api.sources();
-    } catch {
-      /* keep previous */
-    }
-    set((state) => {
+    const sources = keep(sourcesR, "/sources", state.sources);
+    set((prev) => {
       const styles: Record<string, LayerStyle> = {};
       for (const layer of layers) {
-        const previous = state.styles[layer.id];
+        const previous = prev.styles[layer.id];
         styles[layer.id] = previous
           ? {
               ...previous,
@@ -494,35 +513,35 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           : { visible: false, opacity: 1, cmap: layer.suggested_cmap };
       }
       const activeSources =
-        sources?.active.sources ?? health.sources ?? state.runSources;
+        sources?.active.sources ?? health.sources ?? prev.runSources;
       const activeComposite =
-        sources?.active.composite ?? health.composite ?? state.runComposite;
+        sources?.active.composite ?? health.composite ?? prev.runComposite;
       const known = new Set(layers.map((l) => l.id));
       const layerOrder = [
-        ...state.layerOrder.filter((id) => known.has(id)),
+        ...prev.layerOrder.filter((id) => known.has(id)),
         ...layers
           .map((l) => l.id)
-          .filter((id) => !state.layerOrder.includes(id)),
+          .filter((id) => !prev.layerOrder.includes(id)),
       ];
       return {
         health,
         layers,
         layerOrder,
-        hasApiKey: status.has_api_key,
+        hasApiKey: status?.has_api_key ?? prev.hasApiKey,
         weights,
         sites,
         files,
         styles,
         sources,
-        runSources: Object.keys(state.runSources).length
-          ? state.runSources
+        runSources: Object.keys(prev.runSources).length
+          ? prev.runSources
           : activeSources,
-        runComposite: state.runComposite.year
-          ? state.runComposite
+        runComposite: prev.runComposite.year
+          ? prev.runComposite
           : activeComposite,
         aoiPolygon: health.aoi?.polygon
           ? (health.aoi.polygon as Array<[number, number]>)
-          : state.aoiPolygon,
+          : prev.aoiPolygon,
       };
     });
   },
