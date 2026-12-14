@@ -121,6 +121,5 @@ The PWA auto-updates the shell and caches static assets and selected public imag
 objects; authenticated Supabase REST responses are `NetworkOnly`. Offline status and cached sessions
 add resilience but do not make live data, AI, uploads or transactions offline-capable.
 
-`npm run build` writes `dist/`. The host must rewrite SPA routes to `index.html` — see `nginx.conf` and
-`render.yaml`. Build-time `VITE_*` values become part of the public bundle: review deployment defaults
+`npm run build` writes `dist/`. The host must rewrite SPA routes to `index.html` — see `render.yaml`. Build-time `VITE_*` values become part of the public bundle: review deployment defaults
 before release.
