@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Microsoft Store signs MSIX packages for you, which is why this path needs
+  no code signing certificate: policy 10.2.9 applies to the MSI/EXE submission
+  route, where the publisher must be signed by a CA in the Trusted Root Program.
+
+  Identity Name, Publisher and Publisher display name are not chosen here. They
+  are assigned by Partner Center under Product management > Product identity,
+  and the Store rejects a package whose identity differs from them by one
+  character.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity
+    Name="__IDENTITY_NAME__"
+    Publisher="__PUBLISHER__"
+    Version="__VERSION__"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>__DISPLAY_NAME__</DisplayName>
+    <PublisherDisplayName>__PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+    <!--
+      WebView2 travels as a framework dependency rather than being installed by
+      the app: the Store publishes that framework, so a customer who already has
+      it downloads nothing, and one who does not gets it from the Store itself.
+      This is also what makes the package install with no internet connection.
+    -->
+    <PackageDependency
+      Name="Microsoft.WebView2"
+      MinVersion="1.0.2210.55"
+      Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <!--
+      Windows.FullTrustApplication: the app is a desktop shell with its own
+      window, a Python sidecar and files on disk. It is not a UWP app in a
+      sandbox, and it does not pretend to be.
+    -->
+    <Application Id="SiteSurveyor" Executable="sitesurveyor-desktop.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="__DISPLAY_NAME__"
+        Description="__DESCRIPTION__"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

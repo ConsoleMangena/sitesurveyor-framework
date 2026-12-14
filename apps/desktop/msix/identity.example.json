@@ -1,0 +1,7 @@
+{
+  "identityName": "Put the Package/Identity/Name from Partner Center here, e.g. 1234ABCD.SiteSurveyor",
+  "publisher": "CN=PUT-THE-GUID-OR-NAME-FROM-PARTNER-CENTER-HERE",
+  "publisherDisplayName": "Eineva Labs",
+  "displayName": "SiteSurveyor",
+  "description": "Geospatial survey workspace"
+}

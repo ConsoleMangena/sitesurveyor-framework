@@ -126,3 +126,6 @@ apps/engine/geodetic/
 
 # Engine satellite layer cache (fetched DE Africa rasters, per AOI)
 apps/engine/data/raw/
+
+# Filled per submission from Partner Center > Product identity
+identity.json
