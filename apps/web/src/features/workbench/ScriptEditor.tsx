@@ -19,7 +19,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 
 import { Button } from "@/components/ui/button";
-import { useThemeMode } from "@/hooks/use-theme";
+
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { runScript } from "./engineApi";
@@ -147,7 +147,22 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
   const api = useWorkbenchStore((s) => s.api);
   const connection = useWorkbenchStore((s) => s.connection);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
-  const { theme } = useThemeMode();
+  // Follow the theme actually painted on <html>, not a stored preference: the
+  // Sandbox runs in its own desktop window, and a storage/THEME_EVENT that
+  // arrives without applyTheme would leave this window's CSS variables
+  // light. A MutationObserver can never disagree with the DOM.
+  const [dark, setDark] = useState(
+    () => document.documentElement.classList.contains("dark"),
+  );
+  useEffect(() => {
+    const sync = () => setDark(document.documentElement.classList.contains("dark"));
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme"],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   const [scripts, setScripts] = useState<string[]>([]);
   const [tabs, setTabs] = useState<ScriptTab[]>([]);
@@ -419,7 +434,7 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     ]),
     // Dark mode: oneDark's syntax highlighting plus the app-token chrome on
     // top (later extensions win), so the frame matches the panel.
-    ...(theme === "dark" ? [oneDark, darkChrome] : [lightTheme]),
+    ...(dark ? [oneDark, darkChrome] : [lightTheme]),
   ];
 
   if (connection !== "ready" || !api) {

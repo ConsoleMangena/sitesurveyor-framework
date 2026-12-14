@@ -43,7 +43,14 @@ export function setTheme(theme: ThemeMode): void {
   applyTheme(theme)
 }
 
-/** Initializes the theme pre-render; safe to call multiple times. */
+/** Initializes the theme pre-render; safe to call multiple times. Every window
+ * (the desktop app opens the Sandbox in its own webview) re-applies the theme
+ * when another window changes it — the `storage` event crosses windows of
+ * the same origin, and without this the second window's <html> keeps the
+ * class it booted with while its React state says otherwise. */
 export function initTheme(): void {
   applyTheme(resolveTheme())
+  window.addEventListener("storage", (event) => {
+    if (event.key === THEME_STORAGE_KEY) applyTheme(resolveTheme())
+  })
 }
