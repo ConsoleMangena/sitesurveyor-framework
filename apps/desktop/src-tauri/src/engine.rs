@@ -49,7 +49,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bollard::{Docker, API_DEFAULT_VERSION};
 use bollard::auth::DockerCredentials;
 use bollard::models::{
     ContainerCreateBody, HostConfig, HostConfigLogConfig, PortBinding, RestartPolicy,
@@ -59,6 +58,7 @@ use bollard::query_parameters::{
     CreateContainerOptions, CreateImageOptions, InspectContainerOptions, InspectImageOptions,
     LogsOptions, RemoveContainerOptions, StartContainerOptions, StatsOptions,
 };
+use bollard::{Docker, API_DEFAULT_VERSION};
 use futures_util::StreamExt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -285,7 +285,10 @@ fn candidate_endpoints() -> Vec<(&'static str, Endpoint)> {
     #[cfg(windows)]
     {
         out.push(("kiri", Endpoint::Npipe("//./pipe/kiri".to_string())));
-        out.push(("docker", Endpoint::Npipe("//./pipe/docker_engine".to_string())));
+        out.push((
+            "docker",
+            Endpoint::Npipe("//./pipe/docker_engine".to_string()),
+        ));
     }
     #[cfg(target_os = "macos")]
     {
@@ -326,9 +329,17 @@ async fn client() -> Result<Client, String> {
     }
 
     for (label, endpoint) in candidate_endpoints() {
-        let Ok(docker) = endpoint.connect() else { continue };
-        if tokio::time::timeout(PROBE_TIMEOUT, docker.ping()).await.is_ok() {
-            let found = Client { docker, runtime: label };
+        let Ok(docker) = endpoint.connect() else {
+            continue;
+        };
+        if tokio::time::timeout(PROBE_TIMEOUT, docker.ping())
+            .await
+            .is_ok()
+        {
+            let found = Client {
+                docker,
+                runtime: label,
+            };
             *CLIENT.lock().await = Some(found.clone());
             return Ok(found);
         }
@@ -348,7 +359,10 @@ fn is_not_found(error: &bollard::errors::Error) -> bool {
 /// Whether a bollard error is the registry refusing an anonymous pull.
 fn is_unauthorized(error: &bollard::errors::Error) -> bool {
     match error {
-        bollard::errors::Error::DockerResponseServerError { status_code, message } => {
+        bollard::errors::Error::DockerResponseServerError {
+            status_code,
+            message,
+        } => {
             *status_code == 403
                 || message.contains("unauthorized")
                 || message.contains("denied")
@@ -886,7 +900,12 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
 
     tokio::time::timeout(RUN_TIMEOUT, docker.create_container(Some(options), config))
         .await
-        .map_err(|_| format!("creating the {CONTAINER_NAME} container did not finish within {} seconds", RUN_TIMEOUT.as_secs()))?
+        .map_err(|_| {
+            format!(
+                "creating the {CONTAINER_NAME} container did not finish within {} seconds",
+                RUN_TIMEOUT.as_secs()
+            )
+        })?
         .map_err(|error| format!("could not create the engine container: {error}"))?;
 
     tokio::time::timeout(
@@ -894,7 +913,12 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
         docker.start_container(CONTAINER_NAME, None::<StartContainerOptions>),
     )
     .await
-    .map_err(|_| format!("starting the {CONTAINER_NAME} container did not finish within {} seconds", RUN_TIMEOUT.as_secs()))?
+    .map_err(|_| {
+        format!(
+            "starting the {CONTAINER_NAME} container did not finish within {} seconds",
+            RUN_TIMEOUT.as_secs()
+        )
+    })?
     .map_err(|error| format!("could not start the engine container: {error}"))?;
 
     if !engine_is_ready(port) {
@@ -920,7 +944,11 @@ pub fn stop_container() -> Result<(), String> {
         .build()
     {
         Ok(runtime) => runtime,
-        Err(error) => return Err(format!("could not start a runtime to stop the engine: {error}")),
+        Err(error) => {
+            return Err(format!(
+                "could not start a runtime to stop the engine: {error}"
+            ))
+        }
     };
 
     runtime.block_on(async {
@@ -1012,10 +1040,18 @@ pub async fn engine_stats() -> Option<EngineStats> {
 
     let cpu = stats.cpu_stats.unwrap_or_default();
     let precpu = stats.precpu_stats.unwrap_or_default();
-    let cpu_delta = cpu.cpu_usage.as_ref().and_then(|u| u.total_usage).unwrap_or(0) as f64
-        - precpu.cpu_usage.as_ref().and_then(|u| u.total_usage).unwrap_or(0) as f64;
-    let system_delta = cpu.system_cpu_usage.unwrap_or(0) as f64
-        - precpu.system_cpu_usage.unwrap_or(0) as f64;
+    let cpu_delta = cpu
+        .cpu_usage
+        .as_ref()
+        .and_then(|u| u.total_usage)
+        .unwrap_or(0) as f64
+        - precpu
+            .cpu_usage
+            .as_ref()
+            .and_then(|u| u.total_usage)
+            .unwrap_or(0) as f64;
+    let system_delta =
+        cpu.system_cpu_usage.unwrap_or(0) as f64 - precpu.system_cpu_usage.unwrap_or(0) as f64;
     let online_cpus = cpu.online_cpus.unwrap_or(1) as f64;
     let cpu_percent = if system_delta > 0.0 {
         (cpu_delta / system_delta) * online_cpus * 100.0
