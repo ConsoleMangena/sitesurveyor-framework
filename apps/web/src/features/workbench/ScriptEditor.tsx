@@ -77,6 +77,60 @@ const lightTheme = EditorView.theme(
 );
 
 /**
+ * Dark chrome for the dark mode: keeps oneDark's syntax colors (they read
+ * fine on the app's near-black ground) but repaints the frame — editor
+ * ground, gutters, active line, selection, cursor, tooltips — with the app's
+ * own dark tokens, so the editor sits inside the panel instead of showing
+ * oneDark's blue-grey (#282c34) next to --background #1a1a1a. Listed after
+ * oneDark in the extensions, so these rules win.
+ */
+const darkChrome = EditorView.theme(
+  {
+    "&": { backgroundColor: "var(--background)", color: "var(--foreground)" },
+    ".cm-content": { caretColor: "var(--foreground)" },
+    ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
+    ".cm-gutters": {
+      backgroundColor: "var(--muted)",
+      color: "var(--muted-foreground)",
+      border: "none",
+      borderRight: "1px solid var(--border)",
+    },
+    ".cm-activeLine": { backgroundColor: "var(--accent)" },
+    ".cm-activeLineGutter": { backgroundColor: "var(--accent)", color: "var(--foreground)" },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
+      backgroundColor: "color-mix(in srgb, var(--primary) 30%, transparent)",
+    },
+    ".cm-selectionMatch": {
+      backgroundColor: "color-mix(in srgb, var(--primary) 22%, transparent)",
+    },
+    ".cm-matchingBracket": {
+      backgroundColor: "color-mix(in srgb, var(--primary) 35%, transparent)",
+      outline: "none",
+    },
+    ".cm-tooltip": {
+      backgroundColor: "var(--popover)",
+      color: "var(--popover-foreground)",
+      border: "1px solid var(--border)",
+    },
+    ".cm-tooltip.cm-tooltip-autocomplete": {
+      "& > ul > li[aria-selected]": {
+        backgroundColor: "var(--accent)",
+        color: "var(--accent-foreground)",
+      },
+    },
+    ".cm-panels": {
+      backgroundColor: "var(--popover)",
+      color: "var(--popover-foreground)",
+    },
+    ".cm-searchMatch": {
+      backgroundColor: "color-mix(in srgb, var(--primary) 40%, transparent)",
+    },
+    ".cm-placeholder": { color: "var(--muted-foreground)" },
+  },
+  { dark: true },
+);
+
+/**
  * The Rust editor in the Sandbox's bottom panel — an editor, not a select
  * box: a script explorer (single-file `rustc` scripts and Cargo bins),
  * open-file tabs whose buffers survive switching, dirty markers, a status
@@ -363,7 +417,9 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         },
       },
     ]),
-    theme === "dark" ? oneDark : lightTheme,
+    // Dark mode: oneDark's syntax highlighting plus the app-token chrome on
+    // top (later extensions win), so the frame matches the panel.
+    ...(theme === "dark" ? [oneDark, darkChrome] : [lightTheme]),
   ];
 
   if (connection !== "ready" || !api) {
