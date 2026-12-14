@@ -140,6 +140,8 @@ fn capabilities(_state: &AppState) -> Value {
         "run": true,
         "run_categories": catalogue::CATEGORIES,
         "jobs": true,
+        "indices": true,
+        "clip": true,
         "tiles": true,
         "identify": true,
         "geodetic": true,
@@ -197,9 +199,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/outcomes", get(outcomes).post(record_outcome))
         .route("/cache/clear", post(clear_cache))
         .route("/fetch", post(start_fetch))
+        .route("/indices", post(start_indices))
+        .route("/layers/clip", post(start_clip))
         .route("/run", post(run_dispatch))
         .route("/timeseries", post(start_timeseries))
         .route("/dossier", post(start_dossier))
+        .route("/jobs", get(job_list))
         .route("/jobs/:id", get(job_info))
         .route("/jobs/:id/events", get(job_events))
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
@@ -650,6 +655,9 @@ struct StatsQuery {
     cmap: Option<String>,
     #[serde(default)]
     band: Option<String>,
+    /// `?aoi=true` restricts the sampled pixels to the workspace's AOI bbox.
+    #[serde(default)]
+    aoi: Option<bool>,
 }
 
 async fn layer_stats(
@@ -659,9 +667,17 @@ async fn layer_stats(
     Query(query): Query<StatsQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let ws = ws_of(&state, &ws_id)?;
+    let aoi_bbox = if query.aoi.unwrap_or(false) {
+        Some(ws.aoi_info(state.config.cell_m).bbox_wgs84)
+    } else {
+        None
+    };
     // Axum's Path extractor already percent-decodes once; decoding again
     // would make a literal `a%20b.txt` unreachable.
-    let stats = layers::stats(&ws.root, &id, query.cmap, query.band)?;
+    let stats = match aoi_bbox {
+        Some(bbox) => layers::stats_with_aoi(&ws.root, &id, query.cmap, query.band, Some(bbox))?,
+        None => layers::stats(&ws.root, &id, query.cmap, query.band)?,
+    };
     Ok(Json(json!(stats)))
 }
 
@@ -1037,6 +1053,72 @@ async fn start_timeseries(
     }
 }
 
+/// `POST /indices` — `{"index": "ndvi"|"ndwi"|"ndbi", "out"?: "<name>.tif"}`.
+/// The required `data/raw/optical_<band>.tif` files are checked before the
+/// job starts, so a missing composite is a 400, not a failed job.
+async fn start_indices(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Json(payload): Json<crate::indices::IndicesPayload>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let index = crate::indices::canonical_index(&payload.index).map_err(ApiError::bad_request)?;
+    crate::indices::output_file_name(index, payload.out.as_deref())
+        .map_err(ApiError::bad_request)?;
+    crate::indices::resolve_band_files(index, &ws.raw_dir()).map_err(ApiError::bad_request)?;
+    let job = state
+        .jobs
+        .create("indices", &format!("Compute {index}"), &ws.id);
+    jobs::begin(&job);
+    let state_clone = state.clone();
+    let ws_clone = ws.clone();
+    let job_clone = job.clone();
+    tokio::spawn(async move {
+        crate::indices::run_indices_job(state_clone, ws_clone, job_clone, payload).await;
+    });
+    {
+        let info = job.lock().expect("job lock").info();
+        Ok(Json(info))
+    }
+}
+
+/// `POST /layers/clip` — `{"id": "data/raw/x.tif", "out"?: "<name>.tif"}`: clip
+/// the layer to the current AOI as a job.
+async fn start_clip(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Json(payload): Json<crate::clip::ClipPayload>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let path = workspace::resolve(&ws.root, &payload.id).map_err(ApiError::bad_request)?;
+    let relative = workspace::relative(&ws.root, &path);
+    if !(relative.starts_with("data/raw/")
+        || relative.starts_with("data/external/")
+        || relative.starts_with("outputs/"))
+    {
+        return Err(ApiError::bad_request(format!(
+            "'{}' is not a layer in this workspace",
+            payload.id
+        )));
+    }
+    if !path.is_file() {
+        return Err(ApiError::not_found(format!("no layer '{}'", payload.id)));
+    }
+    crate::clip::output_name(&payload.id, payload.out.as_deref()).map_err(ApiError::bad_request)?;
+    let job = state.jobs.create("clip", "Clip layer to AOI", &ws.id);
+    jobs::begin(&job);
+    let state_clone = state.clone();
+    let ws_clone = ws.clone();
+    let job_clone = job.clone();
+    tokio::spawn(async move {
+        crate::clip::run_clip_job(state_clone, ws_clone, job_clone, payload).await;
+    });
+    {
+        let info = job.lock().expect("job lock").info();
+        Ok(Json(info))
+    }
+}
+
 async fn run_dossier_job(state: Arc<AppState>, ws: Arc<WorkspaceState>, job: SharedJob) {
     let aoi = ws.aoi_info(state.config.cell_m);
     let found = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg);
@@ -1129,6 +1211,16 @@ fn job_for(state: &AppState, ws: &WorkspaceState, id: &str) -> Result<SharedJob,
             "no job '{id}' in this workspace (the engine may have restarted)"
         ))
     })
+}
+
+/// `GET /jobs` — the workspace's finished jobs, most recent first, from
+/// `<ws.root>/jobs.json` (appended on every job finish, capped at 200).
+async fn job_list(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    Ok(Json(Value::Array(jobs::read_job_log(&ws.jobs_path()))))
 }
 
 async fn job_info(

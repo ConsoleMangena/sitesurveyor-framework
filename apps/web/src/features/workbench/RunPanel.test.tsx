@@ -224,4 +224,65 @@ describe("sandbox RunPanel", () => {
     expect(screen.getByRole("button", { name: /^Dossier/ })).toBeEnabled();
     expect(screen.getByText(/no timeseries endpoint/i)).toBeInTheDocument();
   });
+
+  it("starts the NDVI, NDWI and NDBI index jobs from the Products section", async () => {
+    const indices = vi.fn(async (index: string) => ({ id: `job-${index}`, status: "queued" }) as never);
+    const api = { indices } as unknown as EngineApi;
+    // The store owns the guard; the mock just runs the submit the panel hands
+    // it, against the panel's api, like the real startJob does.
+    const startJob = vi.fn(async (submit: (a: EngineApi) => Promise<unknown>) => {
+      await submit(api);
+    });
+    useWorkbenchStore.setState({
+      api,
+      startJob: startJob as never,
+      aoiDefined: true,
+    });
+    render(<RunPanel />);
+    openSection(/Products/);
+
+    fireEvent.click(screen.getByRole("button", { name: "NDVI" }));
+    await waitFor(() =>
+      expect(startJob).toHaveBeenCalledWith(expect.any(Function), "NDVI", { needsAoi: true }),
+    );
+    expect(indices).toHaveBeenCalledWith("ndvi");
+
+    fireEvent.click(screen.getByRole("button", { name: "NDWI" }));
+    await waitFor(() =>
+      expect(startJob).toHaveBeenCalledWith(expect.any(Function), "NDWI", { needsAoi: true }),
+    );
+    expect(indices).toHaveBeenCalledWith("ndwi");
+
+    fireEvent.click(screen.getByRole("button", { name: "NDBI" }));
+    await waitFor(() =>
+      expect(startJob).toHaveBeenCalledWith(expect.any(Function), "NDBI", { needsAoi: true }),
+    );
+    expect(indices).toHaveBeenCalledWith("ndbi");
+    expect(indices).toHaveBeenCalledTimes(3);
+  });
+
+  it("disables the index buttons without an AOI, and says why", () => {
+    useWorkbenchStore.setState({ aoiDefined: false });
+    render(<RunPanel />);
+    openSection(/Products/);
+
+    expect(screen.getByRole("button", { name: "NDVI" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "NDWI" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "NDBI" })).toBeDisabled();
+    expect(screen.getByText(/No AOI yet/i)).toBeInTheDocument();
+  });
+
+  it("disables the index buttons when this engine build does not serve indices", () => {
+    useWorkbenchStore.setState({
+      aoiDefined: true,
+      health: { capabilities: { indices: false } } as never,
+    });
+    render(<RunPanel />);
+    openSection(/Products/);
+
+    expect(screen.getByRole("button", { name: "NDVI" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "NDWI" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "NDBI" })).toBeDisabled();
+    expect(screen.getByText(/no indices endpoint/i)).toBeInTheDocument();
+  });
 });

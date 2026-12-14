@@ -8,8 +8,15 @@
  * and per-layer band/stretch/RGB tile URLs from the layer tree.
  */
 
-import { Download, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronsLeftRight, Download, X } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
@@ -28,7 +35,13 @@ import {
 import { publicBasemapById } from "@/components/map/basemap";
 import BasemapSwitcher from "@/components/map/BasemapSwitcher";
 import { NO_AOI_MESSAGE, useWorkbenchStore } from "./workbench-store";
-import type { IdentifyResult, SiteTable } from "./types";
+import type { EngineApi } from "./engineApi";
+import type {
+  IdentifyResult,
+  LayerInfo,
+  LayerStyle,
+  SiteTable,
+} from "./types";
 import { dropRepeatedCorners, ringAoi } from "./vectors";
 import { lineLengthKm, ringAreaKm2, type LatLon } from "./measure";
 
@@ -70,6 +83,49 @@ function parseSites(tables: SiteTable[]): Site[] {
   return sites;
 }
 
+/** Tile URL for a layer under its current style (band/stretch or RGB). */
+function tileUrlFor(
+  api: EngineApi,
+  layer: LayerInfo,
+  style: LayerStyle,
+): string {
+  return style.rgb
+    ? api.rgbTileUrl(layer.id)
+    : api.tileUrl(layer.id, style.cmap, "2,98", {
+        band: style.band,
+        vmin: style.vmin ?? undefined,
+        vmax: style.vmax ?? undefined,
+      });
+}
+
+/**
+ * The swipe-compare pane: the compare layer renders in its own Leaflet pane
+ * (above the tile pane, below vector overlays) and the pane element itself is
+ * clipped with a CSS clip-path, so only the strip left of the divider shows
+ * the compare layer while the base stack renders full underneath.
+ */
+function ComparePane({ position }: { position: number }) {
+  const map = useMap();
+  const paneRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const pane = map.createPane("workbench-compare");
+    // Above the tile pane (200), below the overlay pane (400) so AOI/vector
+    // overlays stay on top of the compare layer.
+    pane.style.zIndex = "300";
+    paneRef.current = pane;
+  }, [map]);
+
+  useEffect(() => {
+    if (paneRef.current) {
+      // Keep only the left `position`% of the compare layer.
+      paneRef.current.style.clipPath = `inset(0 ${100 - position}% 0 0)`;
+    }
+  }, [position]);
+
+  return null;
+}
+
 /** Watches the store's flyTo request (sites table row click). */
 function FlyToController() {
   const map = useMap();
@@ -107,14 +163,21 @@ function FitAoi({ bounds }: { bounds: [number, number, number, number] }) {
   return null;
 }
 
-/** Click → pixel values from every visible layer. */
+/**
+ * Click → pixel values from every visible layer, shown as a small
+ * absolutely-positioned card at the clicked point. Clicking elsewhere on the
+ * map (or the card's X) closes it.
+ */
 function Identify({ enabled }: { enabled: boolean }) {
   const api = useWorkbenchStore((s) => s.api);
   const layers = useWorkbenchStore((s) => s.layers);
   const styles = useWorkbenchStore((s) => s.styles);
+  const map = useMap();
   const [point, setPoint] = useState<{ lat: number; lon: number } | null>(null);
   const [results, setResults] = useState<IdentifyResult[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // The card is positioned in container pixels, so pan/zoom must re-render it.
+  const [, nudge] = useReducer((x: number) => x + 1, 0);
 
   const visibleIds = useMemo(
     () =>
@@ -124,6 +187,11 @@ function Identify({ enabled }: { enabled: boolean }) {
         .reverse(),
     [layers, styles],
   );
+
+  const close = useCallback(() => {
+    setPoint(null);
+    setResults(null);
+  }, []);
 
   const onClick = useCallback(
     async (lat: number, lon: number) => {
@@ -144,32 +212,78 @@ function Identify({ enabled }: { enabled: boolean }) {
 
   useMapEvents({
     click(event) {
-      if (enabled) void onClick(event.latlng.lat, event.latlng.lng);
+      if (!enabled) return;
+      // A click while the card is open dismisses it instead of moving it.
+      if (point) {
+        close();
+        return;
+      }
+      void onClick(event.latlng.lat, event.latlng.lng);
+    },
+    move() {
+      nudge();
+    },
+    zoom() {
+      nudge();
+    },
+    resize() {
+      nudge();
     },
   });
 
   if (!point) return null;
 
+  const pos = map.latLngToContainerPoint([point.lat, point.lon]);
+  const size = map.getSize();
+  // Keep the card inside the canvas: clamp horizontally, and flip it below
+  // the point when there is no room above.
+  const flip = pos.y < 170;
   return (
-    <Popup position={[point.lat, point.lon]}>
-      <div className="min-w-48 space-y-1 font-mono text-xs">
+    <div
+      className="absolute z-[600] w-60 rounded-md border border-border bg-background/95 p-2 font-mono text-xs shadow-xl"
+      style={{
+        left: Math.min(Math.max(pos.x, 72), Math.max(size.x - 72, 72)),
+        top: pos.y,
+        transform: flip
+          ? "translate(-50%, 12px)"
+          : "translate(-50%, calc(-100% - 12px))",
+      }}
+    >
+      <div className="flex items-start justify-between gap-2">
         <p className="font-semibold">
           {point.lat.toFixed(5)}, {point.lon.toFixed(5)}
         </p>
+        <button
+          type="button"
+          aria-label="Close identify"
+          onClick={close}
+          className="rounded p-0.5 text-muted-foreground hover:bg-accent"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+      <div className="space-y-1 pt-1">
         {busy && <p className="text-muted-foreground">sampling…</p>}
         {results?.length === 0 && !busy && (
           <p className="text-muted-foreground">no data here</p>
         )}
-        {results?.map((result) => (
-          <p key={result.id} className="flex justify-between gap-2">
-            <span className="max-w-32 truncate" title={result.name}>
-              {result.name}
-            </span>
-            <span className="tabular-nums">{result.value.toFixed(3)}</span>
-          </p>
-        ))}
+        {results?.map((result) => {
+          // The engine may attach a unit to the payload; show it when present.
+          const unit = (result as IdentifyResult & { unit?: string }).unit;
+          return (
+            <p key={result.id} className="flex justify-between gap-2">
+              <span className="max-w-32 truncate" title={result.name}>
+                {result.name}
+              </span>
+              <span className="tabular-nums">
+                {result.value.toFixed(3)}
+                {unit ? ` ${unit}` : ""}
+              </span>
+            </p>
+          );
+        })}
       </div>
-    </Popup>
+    </div>
   );
 }
 
@@ -449,6 +563,9 @@ export default function WorkbenchMap({
   const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
+  // The layer being swiped against the base stack (store contract).
+  const compareWith = useWorkbenchStore((s) => s.compareWith);
+  const setCompareWith = useWorkbenchStore((s) => s.setCompareWith);
   const sites = useMemo(() => parseSites(siteTables), [siteTables]);
   const rootRef = useRef<HTMLDivElement>(null);
   // The basemap is a viewing choice, not part of the session: remembered per
@@ -487,6 +604,51 @@ export default function WorkbenchMap({
       .sort((a, b) => rank(a.id) - rank(b.id));
   }, [layers, styles, layerOrder]);
 
+  // Swipe compare is active only when the named layer exists and is visible;
+  // it then renders alone in the clipped compare pane, the rest full-stack.
+  const compareLayer = useMemo(
+    () =>
+      compareWith
+        ? (visible.find((layer) => layer.id === compareWith) ?? null)
+        : null,
+    [compareWith, visible],
+  );
+  const baseVisible = useMemo(
+    () =>
+      compareLayer
+        ? visible.filter((layer) => layer.id !== compareLayer.id)
+        : visible,
+    [visible, compareLayer],
+  );
+  // Divider position as a percentage of the map width; 50% = half swiped.
+  const [dividerPos, setDividerPos] = useState(50);
+  const draggingDivider = useRef(false);
+
+  const dividerFromClientX = (clientX: number) => {
+    const root = rootRef.current;
+    if (!root) return;
+    const rect = root.getBoundingClientRect();
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    setDividerPos(Math.min(98, Math.max(2, pct)));
+  };
+  const onDividerPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    draggingDivider.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onDividerPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingDivider.current) dividerFromClientX(event.clientX);
+  };
+  const onDividerPointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+    draggingDivider.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+  /** Clear the store's compareWith so every view leaves compare mode. */
+  const exitCompare = useCallback(() => {
+    setCompareWith(null);
+  }, [setCompareWith]);
+
   const dismissStarter = () => {
     setStarterDismissed(true);
     try {
@@ -517,6 +679,9 @@ export default function WorkbenchMap({
     ctx.fillStyle = ground || "#f8f9fa";
     ctx.fillRect(0, 0, width, height);
     const scale = width / (container.clientWidth || width);
+    // Only raster tiles are stitched onto the canvas. Vector overlays (AOI
+    // ring, uploaded GeoJSON, site markers) live as SVG in the overlay pane
+    // and are not captured by drawImage — the PNG is the raster view only.
     const containerRect = container.getBoundingClientRect();
     let drawn = 0;
     root
@@ -620,19 +785,14 @@ export default function WorkbenchMap({
           />
         ) : null}
 
-        {visible.map((layer, index) => {
+        {compareLayer ? <ComparePane position={dividerPos} /> : null}
+
+        {baseVisible.map((layer, index) => {
           const style = styles[layer.id];
-          const url = style.rgb
-            ? api!.rgbTileUrl(layer.id)
-            : api!.tileUrl(layer.id, style.cmap, "2,98", {
-                band: style.band,
-                vmin: style.vmin ?? undefined,
-                vmax: style.vmax ?? undefined,
-              });
           return (
             <TileLayer
               key={`${layer.id}-${style.rgb ? "rgb" : (style.band ?? "b1")}-${style.vmin ?? ""}-${style.vmax ?? ""}`}
-              url={url}
+              url={tileUrlFor(api!, layer, style)}
               opacity={style.opacity}
               zIndex={100 + index}
               maxNativeZoom={MAX_NATIVE_ZOOM}
@@ -641,6 +801,21 @@ export default function WorkbenchMap({
             />
           );
         })}
+
+        {/* The compare layer renders nowhere in the full stack: it lives in
+            its own pane, clipped to the left of the divider (ComparePane). */}
+        {compareLayer ? (
+          <TileLayer
+            key={`compare-${compareLayer.id}-${styles[compareLayer.id].rgb ? "rgb" : (styles[compareLayer.id].band ?? "b1")}-${styles[compareLayer.id].vmin ?? ""}-${styles[compareLayer.id].vmax ?? ""}`}
+            url={tileUrlFor(api!, compareLayer, styles[compareLayer.id])}
+            opacity={styles[compareLayer.id].opacity}
+            pane="workbench-compare"
+            zIndex={1}
+            maxNativeZoom={MAX_NATIVE_ZOOM}
+            maxZoom={19}
+            crossOrigin
+          />
+        ) : null}
 
         {bounds && !polygonPositions ? (
           <Rectangle
@@ -749,6 +924,31 @@ export default function WorkbenchMap({
           <Measure key={measureMode} mode={measureMode} onMeasure={onMeasure} />
         ) : null}
       </MapContainer>
+      {compareLayer ? (
+        <>
+          <div
+            title="Drag to swipe between the base and compare layers"
+            className="absolute inset-y-0 z-[500] w-6 -translate-x-1/2 cursor-ew-resize touch-none select-none"
+            style={{ left: `${dividerPos}%` }}
+            onPointerDown={onDividerPointerDown}
+            onPointerMove={onDividerPointerMove}
+            onPointerUp={onDividerPointerEnd}
+            onPointerCancel={onDividerPointerEnd}
+          >
+            <div className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-foreground/60" />
+            <div className="absolute left-1/2 top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/95 shadow-lg">
+              <ChevronsLeftRight className="h-4 w-4" />
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={exitCompare}
+            className="absolute right-2 top-10 z-[500] flex items-center gap-1 rounded border border-border bg-background/90 px-2 py-1 text-[11px] shadow hover:bg-accent"
+          >
+            <X className="h-3.5 w-3.5" /> Exit compare
+          </button>
+        </>
+      ) : null}
       {drawMode ? (
         <div className="pointer-events-none absolute left-1/2 top-2 z-[500] -translate-x-1/2 rounded bg-background/90 px-2.5 py-1 text-[11px] shadow">
           Click to add polygon corners — double-click to finish

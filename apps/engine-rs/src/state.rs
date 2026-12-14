@@ -195,6 +195,11 @@ impl WorkspaceState {
         self.root.join("data").join("outcomes.jsonl")
     }
 
+    /// The finished-job log `GET /jobs` reads, appended on every job finish.
+    pub fn jobs_path(&self) -> PathBuf {
+        self.root.join("jobs.json")
+    }
+
     /// A directory the workspace exposes by name, never a path from a request.
     pub fn named_dir(&self, name: &str) -> Option<PathBuf> {
         match name {
@@ -248,6 +253,9 @@ impl AppState {
     /// The workspace for an id, created (folders included) on first use.
     pub fn workspace(&self, workspace_id: &str) -> anyhow::Result<Arc<WorkspaceState>> {
         let id = sanitize_workspace_id(workspace_id);
+        // Finished jobs of this workspace append to <root>/jobs.json.
+        self.jobs
+            .register_workspace(&id, &self.config.workspace_root(&id));
         if let Some(found) = self.workspaces.lock().expect("workspaces lock").get(&id) {
             return Ok(found.clone());
         }

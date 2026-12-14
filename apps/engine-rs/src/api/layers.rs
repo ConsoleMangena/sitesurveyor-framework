@@ -182,6 +182,21 @@ pub fn stats(
     cmap: Option<String>,
     band: Option<String>,
 ) -> Result<LayerStats, String> {
+    stats_with_aoi(root, id, cmap, band, None)
+}
+
+/// The same statistics, restricted to the pixels whose WGS84 centre falls
+/// inside `aoi_bbox` — what `?aoi=true` on `/layers/:id/stats` asks for. The
+/// pixel centres come from the file's own georeferencing; an untagged file
+/// falls back to the AOI extent in the layer index, so all its pixels count
+/// as inside and the bbox changes nothing.
+pub fn stats_with_aoi(
+    root: &Path,
+    id: &str,
+    cmap: Option<String>,
+    band: Option<String>,
+    aoi_bbox: Option<[f64; 4]>,
+) -> Result<LayerStats, String> {
     let path = workspace::resolve(root, id)?;
     let suggested = cmap.unwrap_or_else(|| suggested_cmap(id).to_string());
 
@@ -235,7 +250,31 @@ pub fn stats(
         ));
     }
 
-    let nodata = crate::raster::read_georef(&path).and_then(|g| g.nodata);
+    let georef = crate::raster::read_georef(&path);
+    let nodata = georef.as_ref().and_then(|g| g.nodata);
+    let samples: Vec<f64> = match aoi_bbox {
+        Some(bbox)
+            if georef
+                .as_ref()
+                .is_some_and(|g| crate::geo_conv::supported(g.epsg)) =>
+        {
+            let g = georef.as_ref().expect("checked above");
+            samples
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, value)| {
+                    let col = (index % width as usize) as f64;
+                    let row = (index / width as usize) as f64;
+                    let (x, y) = g.pixel_center(col, row);
+                    let (lon, lat) = crate::geo_conv::to_lonlat(g.epsg, x, y).ok()?;
+                    let inside =
+                        (bbox[0]..=bbox[2]).contains(&lon) && (bbox[1]..=bbox[3]).contains(&lat);
+                    inside.then_some(value)
+                })
+                .collect()
+        }
+        _ => samples,
+    };
     let finite: Vec<f64> = samples
         .into_iter()
         .filter(|value| value.is_finite() && nodata != Some(*value))
@@ -421,6 +460,43 @@ mod tests {
         let root = scratch("outside");
         let error = stats(&root, "../../etc/passwd", None, None).expect_err("outside");
         assert!(error.contains("leaves the workspace"), "{error}");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn aoi_stats_restrict_the_samples_to_the_bbox() {
+        use crate::raster::{write_geotiff_f32, GeoRef};
+
+        let root = scratch("aoi");
+        let georef = GeoRef {
+            epsg: 4326,
+            origin_x: 0.0,
+            origin_y: 0.0,
+            scale_x: 0.1,
+            scale_y: 0.1,
+            nodata: None,
+        };
+        // 4x4 grid: centres at lon 0.05..0.35, lat -0.05..-0.35.
+        let values: Vec<f32> = (0..16).map(|i| i as f32).collect();
+        write_geotiff_f32(&root.join("outputs/grid.tif"), 4, 4, &values, Some(&georef))
+            .expect("write");
+
+        let all = stats(&root, "outputs/grid.tif", None, None).expect("stats");
+        assert_eq!(all.count, 16);
+
+        // The western-southern quarter: cols 0..2, rows 0..2 -> pixels 0,1,4,5.
+        let aoi = stats_with_aoi(
+            &root,
+            "outputs/grid.tif",
+            None,
+            None,
+            Some([0.0, -0.2, 0.2, 0.0]),
+        )
+        .expect("aoi stats");
+        assert_eq!(aoi.count, 4);
+        assert_eq!(aoi.min, Some(0.0));
+        assert_eq!(aoi.max, Some(5.0));
+
         std::fs::remove_dir_all(root).ok();
     }
 }

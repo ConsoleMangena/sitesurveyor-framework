@@ -79,6 +79,42 @@ impl GeoRef {
     }
 }
 
+/// The pixel window `(col0, row0, col1, row1)` — col1/row1 exclusive — that a
+/// WGS84 bbox covers on this grid. Used to restrict derived products (indices,
+/// clips) to the AOI. Falls back to the whole raster when the CRS cannot be
+/// converted: a window computed in the wrong projection is worse than none.
+pub fn aoi_pixel_window(
+    georef: &GeoRef,
+    width: u32,
+    height: u32,
+    bbox_wgs84: [f64; 4],
+) -> (u32, u32, u32, u32) {
+    let [west, south, east, north] = bbox_wgs84;
+    let mut xs: Vec<f64> = Vec::with_capacity(4);
+    let mut ys: Vec<f64> = Vec::with_capacity(4);
+    for (lon, lat) in [(west, south), (east, south), (east, north), (west, north)] {
+        match crate::geo_conv::from_lonlat(georef.epsg, lon, lat) {
+            Ok((x, y)) => {
+                xs.push(x);
+                ys.push(y);
+            }
+            Err(_) => return (0, 0, width, height),
+        }
+    }
+    let x_min = xs.iter().copied().fold(f64::INFINITY, f64::min);
+    let x_max = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let y_min = ys.iter().copied().fold(f64::INFINITY, f64::min);
+    let y_max = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (col_a, row_a) = georef.to_pixel(x_min, y_max);
+    let (col_b, row_b) = georef.to_pixel(x_max, y_min);
+    let clamp = |value: f64, max: u32| value.clamp(0.0, max as f64) as u32;
+    let col0 = clamp(col_a.floor(), width);
+    let row0 = clamp(row_a.floor(), height);
+    let col1 = clamp(col_b.ceil(), width).max(col0);
+    let row1 = clamp(row_b.ceil(), height).max(row0);
+    (col0, row0, col1, row1)
+}
+
 /// One decoded raster: per-band f64 samples, row-major, plus what the file
 /// said about where it sits.
 #[derive(Debug, Clone)]
@@ -644,5 +680,32 @@ mod tests {
         let raster = decode(&path).expect("decode");
         assert!(raster.georef.is_none());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_aoi_window_covers_the_bbox_in_pixels() {
+        let georef = GeoRef {
+            epsg: 4326,
+            origin_x: 29.7,
+            origin_y: -19.3,
+            scale_x: 0.01,
+            scale_y: 0.01,
+            nodata: None,
+        };
+        // The bbox that is the whole raster covers every pixel.
+        assert_eq!(
+            aoi_pixel_window(&georef, 10, 10, [29.7, -19.4, 29.8, -19.3]),
+            (0, 0, 10, 10)
+        );
+        // The western half covers columns 0..5.
+        assert_eq!(
+            aoi_pixel_window(&georef, 10, 10, [29.7, -19.4, 29.75, -19.3]),
+            (0, 0, 5, 10)
+        );
+        // A bbox entirely east of the raster is an empty window, not a panic.
+        assert_eq!(
+            aoi_pixel_window(&georef, 10, 10, [29.9, -19.4, 30.0, -19.3]),
+            (10, 0, 10, 10)
+        );
     }
 }

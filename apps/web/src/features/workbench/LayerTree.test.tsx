@@ -3,12 +3,13 @@
  * the map, and the style editor for the row that is open.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import LayerTree from "./LayerTree";
 import { useWorkbenchStore } from "./workbench-store";
-import type { LayerInfo } from "./types";
+import type { EngineApi } from "./engineApi";
+import type { JobInfo, LayerInfo, LayerStats } from "./types";
 
 const DEM: LayerInfo = {
   id: "dem",
@@ -49,6 +50,45 @@ const SATELLITE: LayerInfo = {
   dtype: "uint16",
 };
 
+const AOI_STATS: LayerStats = {
+  id: "dem",
+  vmin: 0,
+  vmax: 100,
+  suggested_cmap: "terrain",
+  min: 12.5,
+  max: 98.75,
+  mean: 45.2,
+  std: 9.8,
+  count: 810_000,
+  histogram: [10, 40, 80, 60, 20],
+  edges: [0, 20, 40, 60, 80, 100],
+};
+
+const CLIP_JOB: JobInfo = {
+  id: "job-7",
+  kind: "clip",
+  title: "clip to AOI",
+  status: "queued",
+  error: null,
+  started: null,
+  finished: null,
+  events: 0,
+  dropped: 0,
+};
+
+/** A stand-in engine api carrying only what the actions row calls. */
+function installMockApi() {
+  const layerStats = vi.fn().mockResolvedValue(AOI_STATS);
+  const clipLayer = vi.fn().mockResolvedValue(CLIP_JOB);
+  useWorkbenchStore.setState({ api: { layerStats, clipLayer } as unknown as EngineApi });
+  return { layerStats, clipLayer };
+}
+
+/** Open the "Regional context" group so the DEM row is on screen. */
+function openDemGroup() {
+  fireEvent.click(screen.getByRole("button", { name: /^Regional context/ }));
+}
+
 describe("LayerTree", () => {
   beforeEach(() => {
     useWorkbenchStore.setState({
@@ -60,6 +100,9 @@ describe("LayerTree", () => {
       layerOrder: [],
       vectors: [],
       api: null,
+      compareWith: null,
+      job: null,
+      log: [],
     });
   });
 
@@ -166,5 +209,68 @@ describe("LayerTree", () => {
     expect(row).toBeTruthy();
     fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Remove parcels.geojson" }));
     expect(useWorkbenchStore.getState().vectors).toHaveLength(0);
+  });
+
+  it("expands an inline stats-in-AOI panel with the values and the histogram", async () => {
+    const { layerStats } = installMockApi();
+    render(<LayerTree />);
+    openDemGroup();
+    fireEvent.click(screen.getByRole("button", { name: "Stats in AOI for copernicus_dem.tif" }));
+
+    expect(await screen.findByText("std 9.80")).toBeTruthy();
+    expect(screen.getByText("min 12.50")).toBeTruthy();
+    expect(screen.getByText("max 98.75")).toBeTruthy();
+    // The histogram footer repeats the mean, so at least the panel's own line.
+    expect(screen.getAllByText("mean 45.20").length).toBeGreaterThan(0);
+    expect(layerStats).toHaveBeenCalledWith("dem", { aoi: true, band: "elevation" });
+
+    const row = document.getElementById("layer-dem") as HTMLElement;
+    expect(row.querySelectorAll(".bg-primary\\/60")).toHaveLength(AOI_STATS.histogram.length);
+  });
+
+  it("clips the layer to the AOI and logs the started job", async () => {
+    const { clipLayer } = installMockApi();
+    render(<LayerTree />);
+    openDemGroup();
+    fireEvent.click(screen.getByRole("button", { name: "Clip copernicus_dem.tif to AOI" }));
+
+    await waitFor(() => expect(clipLayer).toHaveBeenCalledWith("dem"));
+    await waitFor(() =>
+      expect(
+        useWorkbenchStore
+          .getState()
+          .log.some((line) => line.includes("clip to AOI started for copernicus_dem.tif — job job-7")),
+      ).toBe(true),
+    );
+  });
+
+  it("toggles compare-with from the layer's actions and highlights the active layer", () => {
+    const setCompareWith = vi.fn();
+    useWorkbenchStore.setState({ setCompareWith });
+    render(<LayerTree />);
+    openDemGroup();
+
+    const compare = screen.getByRole("button", { name: "Compare with copernicus_dem.tif" });
+    expect(compare.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(compare);
+    expect(setCompareWith).toHaveBeenCalledWith("dem");
+
+    act(() => useWorkbenchStore.setState({ compareWith: "dem" }));
+    expect(compare.getAttribute("aria-pressed")).toBe("true");
+    expect(compare.className).toContain("bg-primary/15");
+    fireEvent.click(compare);
+    expect(setCompareWith).toHaveBeenCalledWith(null);
+  });
+
+  it("moves the layer up and down from its actions row", () => {
+    const moveLayer = vi.fn();
+    useWorkbenchStore.setState({ moveLayer });
+    render(<LayerTree />);
+    openDemGroup();
+
+    fireEvent.click(screen.getByRole("button", { name: "Move copernicus_dem.tif up" }));
+    expect(moveLayer).toHaveBeenCalledWith("dem", "up");
+    fireEvent.click(screen.getByRole("button", { name: "Move copernicus_dem.tif down" }));
+    expect(moveLayer).toHaveBeenCalledWith("dem", "down");
   });
 });

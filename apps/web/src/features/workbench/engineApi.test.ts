@@ -6,7 +6,7 @@
  * sandbox showed "… → HTTP 422 — [object Object]".
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setEngineWorkspace } from "@/lib/activeWorkspace";
 
@@ -253,5 +253,151 @@ describe("workspace in the URLs something else fetches", () => {
     expect(api().tileUrl("dem", "viridis", "aoi")).not.toContain("workspace=");
     setEngineWorkspace(null);
     expect(api().workspaceDownloadUrl("out/map.png")).not.toContain("workspace=");
+  });
+});
+
+describe("index, clip and job-history endpoints", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const api = () =>
+    new EngineApi(undefined, { baseUrl: "http://engine.test", token: "t" });
+
+  function lastRequest(): { url: string; init: RequestInit } {
+    const stub = vi.mocked(fetch);
+    const [url, init] = stub.mock.calls[stub.mock.calls.length - 1] as [
+      string,
+      RequestInit,
+    ];
+    return { url, init };
+  }
+
+  it("posts an index job to /indices with the requested output name", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { id: "job-1" })),
+    );
+    const job = await api().indices("ndvi", "out/ndvi.tif");
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/indices");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      index: "ndvi",
+      out: "out/ndvi.tif",
+    });
+    expect(job).toEqual({ id: "job-1" });
+  });
+
+  it("sends a null out when the index job names no output", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { id: "job-2" })),
+    );
+    await api().indices("ndwi");
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/indices");
+    expect(JSON.parse(init.body as string)).toEqual({ index: "ndwi", out: null });
+  });
+
+  it("accepts ndbi as an index too", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { id: "job-3" })),
+    );
+    await api().indices("ndbi", "out/ndbi.tif");
+    const { init } = lastRequest();
+    expect(JSON.parse(init.body as string)).toEqual({
+      index: "ndbi",
+      out: "out/ndbi.tif",
+    });
+  });
+
+  it("posts a clip job to /layers/clip", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { id: "job-4" })),
+    );
+    const job = await api().clipLayer("raw__dem.tif", "out/dem_aoi.tif");
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/layers/clip");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      id: "raw__dem.tif",
+      out: "out/dem_aoi.tif",
+    });
+    expect(job).toEqual({ id: "job-4" });
+  });
+
+  it("sends a null out when the clip job names no output", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { id: "job-5" })),
+    );
+    await api().clipLayer("raw__dem.tif");
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/layers/clip");
+    expect(JSON.parse(init.body as string)).toEqual({
+      id: "raw__dem.tif",
+      out: null,
+    });
+  });
+
+  it("lists the job history from GET /jobs", async () => {
+    const history = [{ id: "job-2" }, { id: "job-1" }];
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(200, history)));
+    const jobs = await api().listJobs();
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/jobs");
+    expect(init.method ?? "GET").toBe("GET");
+    expect(jobs).toEqual(history);
+  });
+});
+
+describe("layerStats query params", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(200, { id: "l" })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const api = () =>
+    new EngineApi(undefined, { baseUrl: "http://engine.test", token: "t" });
+
+  function lastUrl(): string {
+    const stub = vi.mocked(fetch);
+    return stub.mock.calls[stub.mock.calls.length - 1][0] as string;
+  }
+
+  it("sends cmap, band and aoi=true together", async () => {
+    await api().layerStats("out__ndvi.tif", { cmap: "rdylgn", band: "1", aoi: true });
+    expect(lastUrl()).toBe(
+      "http://engine.test/layers/out__ndvi.tif/stats?cmap=rdylgn&band=1&aoi=true",
+    );
+  });
+
+  it("carries aoi=true only when aoi is true", async () => {
+    await api().layerStats("l", { aoi: true });
+    expect(lastUrl()).toBe("http://engine.test/layers/l/stats?aoi=true");
+    await api().layerStats("l", { aoi: false });
+    expect(lastUrl()).toBe("http://engine.test/layers/l/stats");
+    await api().layerStats("l");
+    expect(lastUrl()).toBe("http://engine.test/layers/l/stats");
+  });
+
+  it("keeps the plain band query for the old stats() call", async () => {
+    await api().layerStats("l", { band: "red" });
+    expect(lastUrl()).toBe("http://engine.test/layers/l/stats?band=red");
+    await api().stats("l", "red");
+    expect(lastUrl()).toBe("http://engine.test/layers/l/stats?band=red");
+    await api().stats("l");
+    expect(lastUrl()).toBe("http://engine.test/layers/l/stats");
+  });
+
+  it("encodes unsafe characters in the layer id", async () => {
+    await api().layerStats("out__zone 1.tif");
+    expect(lastUrl()).toContain("/layers/out__zone%201.tif/stats");
   });
 });

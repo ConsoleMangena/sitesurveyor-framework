@@ -403,9 +403,25 @@ export class EngineApi {
   }
 
   stats(layerId: string, band?: string): Promise<LayerStats> {
-    const query = band ? `?band=${encodeURIComponent(band)}` : "";
+    return this.layerStats(layerId, band ? { band } : undefined);
+  }
+
+  /**
+   * Statistics for one layer: `band` picks the band, `cmap` asks for a stretch
+   * suited to that colormap, and `aoi: true` restricts the stats to the current
+   * AOI. The query carries `aoi=true` only when it is set, never `aoi=false`.
+   */
+  layerStats(
+    id: string,
+    options?: { cmap?: string; band?: string; aoi?: boolean },
+  ): Promise<LayerStats> {
+    const query = new URLSearchParams();
+    if (options?.cmap) query.set("cmap", options.cmap);
+    if (options?.band) query.set("band", options.band);
+    if (options?.aoi === true) query.set("aoi", "true");
+    const suffix = query.toString();
     return this.get<LayerStats>(
-      `/layers/${encodeURIComponent(layerId)}/stats${query}`,
+      `/layers/${encodeURIComponent(id)}/stats${suffix ? `?${suffix}` : ""}`,
     );
   }
 
@@ -477,6 +493,21 @@ export class EngineApi {
 
   dossier(): Promise<JobInfo> {
     return this.post<JobInfo>("/dossier");
+  }
+
+  /** Compute a spectral index (NDVI, NDWI, NDBI) over the current AOI. */
+  indices(index: "ndvi" | "ndwi" | "ndbi", out?: string): Promise<JobInfo> {
+    return this.post<JobInfo>("/indices", { index, out: out ?? null });
+  }
+
+  /** Clip one layer to the current AOI; `out` names the output file. */
+  clipLayer(id: string, out?: string): Promise<JobInfo> {
+    return this.post<JobInfo>("/layers/clip", { id, out: out ?? null });
+  }
+
+  /** The engine's job history, newest first. */
+  listJobs(): Promise<JobInfo[]> {
+    return this.get<JobInfo[]>("/jobs");
   }
 
   /**

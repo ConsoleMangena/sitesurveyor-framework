@@ -11,7 +11,38 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EngineApi } from "./engineApi";
 import { useWorkbenchStore } from "./workbench-store";
 import { parseGeoJson, parseKml, polygonRingFromGeoJson, ringAoi } from "./vectors";
-import type { EngineHealth, LayerInfo } from "./types";
+import type { EngineHealth, JobInfo, LayerInfo } from "./types";
+
+// The desktop shell is mocked so one test can drive `connect` end to end;
+// every other test keeps the default, a browser with no shell at all.
+const tauriMocks = vi.hoisted(() => ({
+  invokeShell: vi.fn(),
+  isTauri: vi.fn(() => false),
+  loadEvent: vi.fn(async () => ({ listen: vi.fn(async () => vi.fn()) })),
+}));
+
+vi.mock("@/lib/desktop/tauri", () => tauriMocks);
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function makeJob(id: string, status: JobInfo["status"]): JobInfo {
+  return {
+    id,
+    kind: "indices",
+    title: id,
+    status,
+    error: null,
+    started: 1,
+    finished: 2,
+    events: 0,
+    dropped: 0,
+  };
+}
 
 describe("EngineApi", () => {
   const api = new EngineApi(8123);
@@ -49,6 +80,9 @@ describe("EngineApi", () => {
 
 describe("workbench store", () => {
   beforeEach(() => {
+    vi.unstubAllGlobals();
+    tauriMocks.isTauri.mockReturnValue(false);
+    tauriMocks.invokeShell.mockReset();
     useWorkbenchStore.setState({
       connection: "connecting",
       api: null,
@@ -61,6 +95,8 @@ describe("workbench store", () => {
       files: [],
       log: [],
       job: null,
+      jobs: [],
+      compareWith: null,
       flyTo: null,
     });
   });
@@ -314,6 +350,138 @@ describe("workbench store", () => {
     expect(useWorkbenchStore.getState().vectors).toHaveLength(0);
     store.setRunSources({ dem: "dem_srtm" });
     expect(useWorkbenchStore.getState().runSources.dem).toBe("dem_srtm");
+  });
+
+  it("loads the job history through loadJobs, newest first", async () => {
+    const jobNew = makeJob("job-2", "done");
+    const jobOld = makeJob("job-1", "done");
+    const listJobs = vi.fn(async () => [jobNew, jobOld]);
+    useWorkbenchStore.setState({ api: { listJobs } as unknown as EngineApi });
+    await useWorkbenchStore.getState().loadJobs();
+    expect(listJobs).toHaveBeenCalledTimes(1);
+    expect(useWorkbenchStore.getState().jobs).toEqual([jobNew, jobOld]);
+  });
+
+  it("keeps the jobs it already has when /jobs fails", async () => {
+    const existing = makeJob("job-1", "done");
+    useWorkbenchStore.setState({
+      jobs: [existing],
+      log: [],
+      api: {
+        listJobs: async () => {
+          throw new Error("/jobs → HTTP 501");
+        },
+      } as unknown as EngineApi,
+    });
+    await useWorkbenchStore.getState().loadJobs();
+    expect(useWorkbenchStore.getState().jobs).toEqual([existing]);
+  });
+
+  it("moveLayer reorders the layers array the tree renders", () => {
+    const layerA: LayerInfo = {
+      id: "raw__a.tif", name: "a.tif", group: "raw", path: "X:/raw/a.tif",
+      crs: "EPSG:32735", bounds_wgs84: [29.7, -19.6, 30.0, -19.4], width: 10, height: 10,
+      count: 1, dtype: "float32", nodata: null, suggested_cmap: "terrain", size_bytes: 10, mtime: 1,
+    };
+    const layerB: LayerInfo = { ...layerA, id: "raw__b.tif", name: "b.tif" };
+    const layerC: LayerInfo = { ...layerA, id: "raw__c.tif", name: "c.tif" };
+    useWorkbenchStore.setState({ layers: [layerA, layerB, layerC] });
+    const ids = () => useWorkbenchStore.getState().layers.map((l) => l.id);
+    useWorkbenchStore.getState().moveLayer("raw__b.tif", "up");
+    expect(ids()).toEqual(["raw__b.tif", "raw__a.tif", "raw__c.tif"]);
+    // Already first: a no-op, not a wrap-around.
+    useWorkbenchStore.getState().moveLayer("raw__b.tif", "up");
+    expect(ids()).toEqual(["raw__b.tif", "raw__a.tif", "raw__c.tif"]);
+    useWorkbenchStore.getState().moveLayer("raw__b.tif", "down");
+    expect(ids()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+    // Already last: a no-op too.
+    useWorkbenchStore.getState().moveLayer("raw__c.tif", "down");
+    expect(ids()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+    // Unknown id: untouched.
+    useWorkbenchStore.getState().moveLayer("missing.tif", "up");
+    expect(ids()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+  });
+
+  it("setCompareWith records and clears the comparison layer", () => {
+    useWorkbenchStore.getState().setCompareWith("raw__dem.tif");
+    expect(useWorkbenchStore.getState().compareWith).toBe("raw__dem.tif");
+    useWorkbenchStore.getState().setCompareWith(null);
+    expect(useWorkbenchStore.getState().compareWith).toBeNull();
+  });
+
+  it("appends a finished job to the history, deduped by id, and re-reads /jobs", async () => {
+    const submitted = makeJob("job-1", "running");
+    const finished: JobInfo = { ...submitted, status: "done", finished: 2 };
+    let onDone: ((error: string | null) => void) | null = null;
+    const listJobs = vi.fn(async () => [finished]);
+    useWorkbenchStore.setState({
+      log: [],
+      api: {
+        health: async () => ({}) as EngineHealth,
+        layers: async () => [],
+        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        weights: async () => ({}),
+        sites: async () => [],
+        files: async () => [],
+        listJobs,
+        subscribeJob: (
+          _id: string,
+          handlers: { onDone: (error: string | null) => void },
+        ) => {
+          onDone = handlers.onDone;
+          return () => {};
+        },
+      } as unknown as EngineApi,
+    });
+    await useWorkbenchStore.getState().startJob(async () => submitted, "NDVI");
+    expect(useWorkbenchStore.getState().job?.id).toBe("job-1");
+    expect(onDone).not.toBeNull();
+    onDone!(null);
+    // The finished job lands at the front of the history...
+    expect(useWorkbenchStore.getState().jobs[0]).toMatchObject({
+      id: "job-1",
+      status: "done",
+    });
+    // ...and a repeated done does not duplicate it.
+    onDone!(null);
+    expect(
+      useWorkbenchStore.getState().jobs.filter((j) => j.id === "job-1"),
+    ).toHaveLength(1);
+    // The engine's own history is re-read best-effort afterwards.
+    expect(listJobs).toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useWorkbenchStore.getState().jobs).toEqual([finished]);
+  });
+
+  it("loads the job history right after connecting", async () => {
+    localStorage.clear();
+    tauriMocks.isTauri.mockReturnValue(true);
+    tauriMocks.invokeShell.mockResolvedValue({
+      docker: true, running: true, port: 8123, token: "tok", image: "engine:test", error: null,
+    });
+    const history = [makeJob("job-2", "done"), makeJob("job-1", "error")];
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown) => {
+      const url = String(input);
+      fetched.push(url);
+      if (url.endsWith("/jobs")) return jsonResponse(200, history);
+      if (url.includes("/health")) return jsonResponse(200, {});
+      if (url.includes("/layers")) return jsonResponse(200, []);
+      if (url.includes("/status"))
+        return jsonResponse(200, { categories: [], has_api_key: false, outputs: [] });
+      if (url.includes("/weights")) return jsonResponse(200, {});
+      if (url.includes("/sites")) return jsonResponse(200, []);
+      if (url.includes("/files")) return jsonResponse(200, []);
+      if (url.includes("/sources")) return jsonResponse(200, null);
+      return jsonResponse(200, {});
+    }));
+    await useWorkbenchStore.getState().connect();
+    expect(useWorkbenchStore.getState().connection).toBe("ready");
+    expect(fetched.some((url) => url.endsWith("/jobs"))).toBe(true);
+    expect(useWorkbenchStore.getState().jobs).toEqual(history);
+    vi.unstubAllGlobals();
+    tauriMocks.isTauri.mockReturnValue(false);
+    tauriMocks.invokeShell.mockReset();
   });
 });
 

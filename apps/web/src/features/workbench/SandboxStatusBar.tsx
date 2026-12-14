@@ -11,8 +11,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { engineWorkspaceId, setEngineWorkspace } from "@/lib/activeWorkspace";
+import { getMyWorkspaces, type WorkspaceMembershipSummary } from "@/lib/repositories/workspaces";
 import type { EngineAoi, JobInfo } from "./types";
-import type { Connection } from "./workbench-store";
+import { useWorkbenchStore, type Connection } from "./workbench-store";
 import {
   formatArea,
   formatDistance,
@@ -72,6 +74,38 @@ export default function SandboxStatusBar({
 }: SandboxStatusBarProps) {
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | null>(null);
+
+  const connect = useWorkbenchStore((s) => s.connect);
+  // The workspace the engine is currently pointed at, and the operator's
+  // memberships to pick from. The picker shows the current one by name.
+  const [workspaceId, setWorkspaceId] = useState<string | null>(() => engineWorkspaceId());
+  const [workspaces, setWorkspaces] = useState<WorkspaceMembershipSummary[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const mine = await getMyWorkspaces();
+        if (!cancelled) setWorkspaces(mine);
+      } catch {
+        // Signed out or offline: the picker simply has nothing to offer.
+        if (!cancelled) setWorkspaces([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Switching workspace re-points every engine call at the new workspace, so
+  // the engine connection is re-established against it.
+  const onWorkspaceChange = async (id: string) => {
+    setWorkspaceId(id);
+    setEngineWorkspace(id);
+    await connect();
+  };
+
+  const currentWorkspace = workspaces.find((membership) => membership.workspaceId === workspaceId);
 
   useEffect(() => () => {
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
@@ -143,6 +177,26 @@ export default function SandboxStatusBar({
       <Cell title="Projection: the canvas is WGS84, the engine works in UTM">
         EPSG:4326{aoi ? ` · EPSG:${aoi.epsg}` : ""}
         {aoi ? ` (UTM ${aoi.utm_zone}${aoi.lat < 0 ? "S" : "N"})` : ""}
+      </Cell>
+
+      <Cell title="The workspace the engine works in — switching re-points every engine call at it">
+        <span className="me-1 text-[9px] uppercase opacity-70">ws</span>
+        <select
+          aria-label="Workspace"
+          value={workspaceId ?? ""}
+          onChange={(event) => void onWorkspaceChange(event.target.value)}
+          className="rounded border border-border bg-background px-1 py-0 font-mono text-[10px] text-foreground"
+        >
+          {!workspaceId ? <option value="">—</option> : null}
+          {workspaceId && !currentWorkspace ? (
+            <option value={workspaceId}>{workspaceId}</option>
+          ) : null}
+          {workspaces.map((membership) => (
+            <option key={membership.workspaceId} value={membership.workspaceId}>
+              {membership.workspace.name}
+            </option>
+          ))}
+        </select>
       </Cell>
 
       <Cell className="ms-auto" title="Layers drawn on the canvas">

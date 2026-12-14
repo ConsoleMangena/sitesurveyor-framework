@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
+  BookOpen,
   FileCode2,
   FilePlus2,
   Loader2,
@@ -20,6 +21,8 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
 
+import { Prec } from "@codemirror/state";
+
 import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
@@ -27,6 +30,7 @@ import { useWorkbenchStore } from "./workbench-store";
 import { runScript } from "./engineApi";
 
 import { AOI_FILE, AOI_SNIPPET_RUST } from "./aoiVariable";
+import { SNIPPETS, snippetByName } from "./snippets";
 import {
   activeAfterClose,
   clampFontSize,
@@ -401,30 +405,47 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     }
   }, [activeTab, appendLog, busy, onShowLog, persistTab]);
 
-  // Paste the AOI snippet where the caret is; with no live view (no tab
-  // open) append it to the end of the open document instead.
+  // Paste text where the caret is; with no live view (no tab open) append it
+  // to the end of the open document instead. The Insert AOI button and the
+  // Snippets menu both go through here.
+  const insertAtCaret = useCallback(
+    (text: string) => {
+      const view = editorViewRef.current;
+      if (view) {
+        const head = view.state.selection.main.head;
+        view.dispatch({ changes: { from: head, to: head, insert: text } });
+        view.focus();
+        return;
+      }
+      if (!activeTab) return;
+      setTabs((current) =>
+        current.map((tab) =>
+          tab.path === activeTab.path
+            ? {
+                ...tab,
+                text: tab.text.endsWith("\n") ? tab.text + text : `${tab.text}\n${text}`,
+              }
+            : tab,
+        ),
+      );
+    },
+    [activeTab],
+  );
+
+  // Paste the AOI snippet where the caret is.
   const insertAoiSnippet = useCallback(() => {
-    const view = editorViewRef.current;
-    if (view) {
-      const head = view.state.selection.main.head;
-      view.dispatch({ changes: { from: head, to: head, insert: AOI_SNIPPET_RUST } });
-      view.focus();
-      return;
-    }
-    if (!activeTab) return;
-    setTabs((current) =>
-      current.map((tab) =>
-        tab.path === activeTab.path
-          ? {
-              ...tab,
-              text: tab.text.endsWith("\n")
-                ? tab.text + AOI_SNIPPET_RUST
-                : `${tab.text}\n${AOI_SNIPPET_RUST}`,
-            }
-          : tab,
-      ),
-    );
-  }, [activeTab]);
+    insertAtCaret(AOI_SNIPPET_RUST);
+  }, [insertAtCaret]);
+
+  // The Snippets menu's onChange: insert the chosen template, then reset the
+  // select so the same snippet can be picked again.
+  const insertSnippet = useCallback(
+    (name: string) => {
+      const snippet = snippetByName(name);
+      if (snippet) insertAtCaret(snippet.code);
+    },
+    [insertAtCaret],
+  );
 
   const submitCreate = useCallback(async () => {
     if (!api || !creating) return;
@@ -501,23 +522,27 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         );
       }
     }),
-    keymap.of([
-      indentWithTab,
-      {
-        key: "Mod-s",
-        run: () => {
-          void saveActive();
-          return true;
+    // Prec.high: basicSetup's defaultKeymap also binds Mod-Enter (insert a
+    // blank line) and would otherwise shadow the run shortcut.
+    Prec.high(
+      keymap.of([
+        indentWithTab,
+        {
+          key: "Mod-s",
+          run: () => {
+            void saveActive();
+            return true;
+          },
         },
-      },
-      {
-        key: "Mod-Enter",
-        run: () => {
-          void runActive();
-          return true;
+        {
+          key: "Mod-Enter",
+          run: () => {
+            void runActive();
+            return true;
+          },
         },
-      },
-    ]),
+      ]),
+    ),
   ];
   // The theme goes through the `theme` prop, not `extensions`: @uiw puts a
   // default 'light' theme ahead of any extension themes (and earlier
@@ -722,6 +747,34 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
               <MapPin className="size-3" aria-hidden="true" />
               Insert AOI
             </Button>
+            <label
+              className={cn(
+                "flex h-6 items-center gap-1 rounded-md border border-border bg-background px-1.5 text-[11px] text-muted-foreground",
+                !activeTab && "opacity-40",
+              )}
+              title="Insert a ready-made script template at the cursor"
+            >
+              <BookOpen className="size-3 shrink-0" aria-hidden="true" />
+              <select
+                aria-label="Snippets"
+                className="max-w-32 cursor-pointer bg-transparent text-[11px] text-foreground outline-none disabled:cursor-default"
+                disabled={!activeTab}
+                value=""
+                onChange={(event) => {
+                  insertSnippet(event.target.value);
+                  event.target.value = "";
+                }}
+              >
+                <option value="" disabled>
+                  Snippets
+                </option>
+                {SNIPPETS.map((snippet) => (
+                  <option key={snippet.name} value={snippet.name} title={snippet.description}>
+                    {snippet.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             {aoiSummary ? (
               <span
                 className="max-w-44 truncate text-[10px] text-muted-foreground"
@@ -868,6 +921,11 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
           ) : (
             <span className="flex-1" />
           )}
+          {activeTab ? (
+            <span className="shrink-0" title="Run the active script (saves first)">
+              Ctrl+Enter to run
+            </span>
+          ) : null}
           <span className="shrink-0">Ln {cursor.line}, Col {cursor.col}</span>
           <span className="shrink-0">{lineCount} lines</span>
           <span className="shrink-0">Rust</span>

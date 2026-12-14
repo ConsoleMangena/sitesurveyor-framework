@@ -1,0 +1,259 @@
+/**
+ * Paste-ready Rust templates for the workspace's Cargo scripts
+ * (`scripts/src/bin/…`, compiled with the seeded project's crates:
+ * tiff, serde, serde_json). The editor's "Snippets" menu inserts the
+ * chosen one at the caret. Pure data plus a lookup helper, so the list is
+ * testable without rendering the editor.
+ *
+ * Scripts run with the workspace as their working directory, so paths are
+ * workspace-relative: raw fetches live under `data/raw`, results under
+ * `outputs`, and the Sandbox publishes the current AOI as `aoi.geojson`.
+ */
+
+export interface Snippet {
+  name: string;
+  description: string;
+  code: string;
+}
+
+export const SNIPPETS: Snippet[] = [
+  {
+    name: "DEM stats",
+    description:
+      "Read every .tif under data/raw and write per-raster min/max/mean to outputs/dem_stats.csv (tiff crate).",
+    code: `// DEM stats — walk data/raw, decode each .tif with the tiff crate, and
+// write per-raster min/max/mean to outputs/dem_stats.csv. Cargo bin: tiff
+// is a seeded dependency in scripts/Cargo.toml. Runs with the workspace
+// as cwd, so data/raw and outputs are relative paths.
+use std::fs::{self, File};
+use std::io::{BufReader, Write};
+
+use tiff::decoder::{Decoder, DecodingResult};
+
+fn samples_of(path: &str) -> Result<Vec<f64>, String> {
+    let file = File::open(path).map_err(|e| format!("cannot open {path}: {e}"))?;
+    let mut decoder = Decoder::new(BufReader::new(file))
+        .map_err(|e| format!("{path} is not a readable TIFF: {e}"))?;
+    let (width, height) = decoder.dimensions().map_err(|e| format!("{path}: {e}"))?;
+    let image = decoder.read_image().map_err(|e| format!("cannot decode {path}: {e}"))?;
+    let samples = match image {
+        DecodingResult::U8(v) => v.into_iter().map(f64::from).collect(),
+        DecodingResult::U16(v) => v.into_iter().map(f64::from).collect(),
+        DecodingResult::U32(v) => v.into_iter().map(f64::from).collect(),
+        DecodingResult::U64(v) => v.into_iter().map(|x| x as f64).collect(),
+        DecodingResult::I8(v) => v.into_iter().map(f64::from).collect(),
+        DecodingResult::I16(v) => v.into_iter().map(f64::from).collect(),
+        DecodingResult::I32(v) => v.into_iter().map(f64::from).collect(),
+        DecodingResult::I64(v) => v.into_iter().map(|x| x as f64).collect(),
+        DecodingResult::F32(v) => v.into_iter().map(f64::from).collect(),
+        DecodingResult::F64(v) => v,
+    };
+    println!("{path}: {width}x{height}, {} samples", samples.len());
+    Ok(samples)
+}
+
+fn main() -> Result<(), String> {
+    fs::create_dir_all("outputs").map_err(|e| e.to_string())?;
+    let mut entries: Vec<_> = fs::read_dir("data/raw")
+        .map_err(|e| format!("cannot list data/raw (fetch rasters first): {e}"))?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".tif"))
+        .collect();
+    entries.sort();
+
+    let mut csv = String::from("file,width_px,height_px,min,max,mean,count\\n");
+    for name in &entries {
+        let samples = samples_of(&format!("data/raw/{name}"))?;
+        let count = samples.len();
+        let (mut min, mut max, mut sum) = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
+        for &s in &samples {
+            if s.is_finite() {
+                min = min.min(s);
+                max = max.max(s);
+                sum += s;
+            }
+        }
+        let mean = if count > 0 { sum / count as f64 } else { f64::NAN };
+        csv.push_str(&format!("{name},{min},{max},{mean},{count}\\n"));
+        println!("{name}: min {min:.3} max {max:.3} mean {mean:.3}");
+    }
+
+    let out = "outputs/dem_stats.csv";
+    let mut file = File::create(out).map_err(|e| e.to_string())?;
+    file.write_all(csv.as_bytes()).map_err(|e| e.to_string())?;
+    println!("wrote {out}");
+    Ok(())
+}
+`,
+  },
+  {
+    name: "NDVI from bands",
+    description:
+      "Compute NDVI = (NIR - Red) / (NIR + Red) from optical bands in data/raw (or outputs) and write outputs/ndvi_check.csv. Note: the engine's /indices endpoint already does this server-side.",
+    code: `// NDVI from bands — (NIR - Red) / (NIR + Red) per pixel, written as a CSV
+// check raster summary to outputs/ndvi_check.csv. Cargo bin (tiff crate).
+//
+// NOTE: the engine's /indices button already computes NDVI server-side
+// into outputs/; this script is the from-scratch check against the raw
+// optical bands you fetched into data/raw (or outputs).
+//
+// Expects data/raw/<scene>_nir.tif and data/raw/<scene>_red.tif with
+// identical dimensions; reads the first band of each.
+use std::fs::{self, File};
+use std::io::{BufReader, Write};
+
+use tiff::decoder::{Decoder, DecodingResult};
+
+fn band_f32(path: &str) -> Result<Vec<f32>, String> {
+    let file = File::open(path).map_err(|e| format!("cannot open {path}: {e}"))?;
+    let mut decoder = Decoder::new(BufReader::new(file)).map_err(|e| format!("{path}: {e}"))?;
+    let (w, h) = decoder.dimensions().map_err(|e| format!("{path}: {e}"))?;
+    let image = decoder.read_image().map_err(|e| format!("decode {path}: {e}"))?;
+    let values: Vec<f32> = match image {
+        DecodingResult::F32(v) => v,
+        DecodingResult::F64(v) => v.into_iter().map(|x| x as f32).collect(),
+        DecodingResult::U8(v) => v.into_iter().map(f32::from).collect(),
+        DecodingResult::U16(v) => v.into_iter().map(f32::from).collect(),
+        other => return Err(format!("{path}: unsupported sample type {other:?}")),
+    };
+    if values.len() != (w as usize) * (h as usize) {
+        return Err(format!("{path}: {} samples for {w}x{h}", values.len()));
+    }
+    Ok(values)
+}
+
+fn main() -> Result<(), String> {
+    // Read the first *_nir.tif / *_red.tif pair found in data/raw, falling
+    // back to outputs/ for already-processed bands.
+    let dirs = ["data/raw", "outputs"];
+    let mut nir_path = None;
+    let mut red_path = None;
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(dir) else { continue };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tif"))
+            .collect();
+        names.sort();
+        if nir_path.is_none() {
+            nir_path = names.iter().find(|n| n.contains("nir")).map(|n| format!("{dir}/{n}"));
+        }
+        if red_path.is_none() {
+            red_path = names.iter().find(|n| n.contains("red") && !n.contains("nir")).map(|n| format!("{dir}/{n}"));
+        }
+    }
+    let nir_path = nir_path.ok_or("no *_nir.tif in data/raw or outputs")?;
+    let red_path = red_path.ok_or("no *_red.tif in data/raw or outputs")?;
+
+    let nir = band_f32(&nir_path)?;
+    let red = band_f32(&red_path)?;
+    if nir.len() != red.len() {
+        return Err(format!("band sizes differ: {nir_path} vs {red_path}"));
+    }
+
+    fs::create_dir_all("outputs").map_err(|e| e.to_string())?;
+    let mut csv = String::from("pixel,nir,red,ndvi\\n");
+    let mut sum = 0.0f64;
+    let mut valid = 0usize;
+    for (i, (&n, &r)) in nir.iter().zip(&red).enumerate() {
+        let denom = n + r;
+        let ndvi = if denom.abs() > f32::EPSILON { (n - r) / denom } else { f32::NAN };
+        if ndvi.is_finite() {
+            sum += f64::from(ndvi);
+            valid += 1;
+        }
+        if i < 1000 {
+            csv.push_str(&format!("{i},{n:.4},{r:.4},{ndvi:.4}\\n"));
+        }
+    }
+    let out = "outputs/ndvi_check.csv";
+    File::create(out).and_then(|mut f| f.write_all(csv.as_bytes())).map_err(|e| e.to_string())?;
+    println!("ndvi over {} px ({} valid, mean {:.4}) -> {out}", nir.len(), valid, if valid > 0 { sum / valid as f64 } else { f64::NAN });
+    Ok(())
+}
+`,
+  },
+  {
+    name: "AOI reader",
+    description:
+      "Read aoi.geojson (the AOI the Sandbox publishes in the workspace root) and parse the ring with serde_json — a seeded Cargo dependency.",
+    code: `// AOI reader — the Sandbox writes the current area of interest to
+// aoi.geojson in the workspace root (a GeoJSON Polygon, [lon, lat] ring).
+// Scripts run with the workspace as cwd, so the file is at the root.
+// Cargo bin: serde_json is a seeded dependency in scripts/Cargo.toml.
+use std::fs;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let text = fs::read_to_string("aoi.geojson")
+        .expect("no aoi.geojson — draw or set an AOI in the Sandbox first");
+    let geo: serde_json::Value = serde_json::from_str(&text)?;
+
+    let ring = geo
+        .pointer("/coordinates/0")
+        .and_then(|c| c.as_array())
+        .ok_or("aoi.geojson is not a Polygon with a ring")?;
+    println!("AOI ring: {} positions", ring.len());
+    let mut min_lon = f64::INFINITY;
+    let mut min_lat = f64::INFINITY;
+    let mut max_lon = f64::NEG_INFINITY;
+    let mut max_lat = f64::NEG_INFINITY;
+    for position in ring {
+        let lon = position[0].as_f64().ok_or("lon is not a number")?;
+        let lat = position[1].as_f64().ok_or("lat is not a number")?;
+        min_lon = min_lon.min(lon);
+        max_lon = max_lon.max(lon);
+        min_lat = min_lat.min(lat);
+        max_lat = max_lat.max(lat);
+        println!("  [{lon:.6}, {lat:.6}]");
+    }
+    println!("bbox: [{min_lon:.6}, {min_lat:.6}, {max_lon:.6}, {max_lat:.6}]");
+    Ok(())
+}
+`,
+  },
+  {
+    name: "Workspace listing",
+    description: "List the workspace's data/raw inputs and outputs results (std-only).",
+    code: `// Workspace listing — what raw inputs and outputs the workspace holds.
+// Scripts run with the workspace as cwd. std-only, so a bare rustc
+// single-file script compiles this too.
+use std::fs;
+
+fn list(dir: &str) {
+    println!("{dir}/");
+    match fs::read_dir(dir) {
+        Ok(entries) => {
+            let mut names: Vec<String> = entries
+                .filter_map(Result::ok)
+                .map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if e.path().is_dir() { format!("{name}/") } else { name }
+                })
+                .collect();
+            names.sort();
+            if names.is_empty() {
+                println!("  (empty)");
+            }
+            for name in names {
+                println!("  {name}");
+            }
+        }
+        Err(_) => println!("  (missing — nothing fetched yet)"),
+    }
+}
+
+fn main() {
+    list("data/raw");
+    list("outputs");
+    list("scripts/src/bin");
+}
+`,
+  },
+];
+
+/** Find a snippet by its menu name; undefined when no such snippet exists. */
+export function snippetByName(name: string): Snippet | undefined {
+  return SNIPPETS.find((snippet) => snippet.name === name);
+}

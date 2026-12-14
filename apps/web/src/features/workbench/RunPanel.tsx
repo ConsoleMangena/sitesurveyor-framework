@@ -10,11 +10,14 @@
  */
 
 import {
+  Building2,
   ChartLine,
   ChevronDown,
   Crosshair,
   Download,
+  Droplets,
   FileText,
+  Leaf,
   Loader2,
   Waves,
 } from "lucide-react";
@@ -474,6 +477,9 @@ export default function RunPanel() {
   const fetchCapable = capabilities?.fetch !== false;
   const timeseriesCapable = capabilities?.timeseries !== false;
   const dossierCapable = capabilities?.dossier !== false;
+  // The `indices` key is part of the health contract (types.ts belongs to the
+  // store side); read it through a widened shape so this compiles either way.
+  const indicesCapable = (capabilities as { indices?: boolean } | undefined)?.indices !== false;
 
   // Collapsed sections carry their setting as a one-line summary.
   const targetSummary = aoi
@@ -542,7 +548,7 @@ export default function RunPanel() {
           )}
         </PanelSection>
 
-        <PanelSection title="Products" summary="time series · dossier">
+        <PanelSection title="Products" summary="time series · dossier · indices">
           <div className="flex gap-1.5">
             <button
               type="button"
@@ -579,6 +585,58 @@ export default function RunPanel() {
               <FileText className="h-3 w-3" /> Dossier
             </button>
           </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              disabled={busy || !aoiDefined || !indicesCapable}
+              onClick={() => {
+                // The guard is the store's; this only keeps a disabled control
+                // from doing anything if it is ever re-enabled out of order.
+                if (!aoiDefined) return;
+                void startJob(
+                  (api) => api.indices("ndvi"),
+                  "NDVI",
+                  { needsAoi: true },
+                );
+              }}
+              title={!aoiDefined ? NO_AOI_MESSAGE : !indicesCapable ? "This engine build does not serve indices — restart the app to reload the engine" : undefined}
+              className="flex items-center justify-center gap-1 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
+            >
+              <Leaf className="h-3 w-3" /> NDVI
+            </button>
+            <button
+              type="button"
+              disabled={busy || !aoiDefined || !indicesCapable}
+              onClick={() => {
+                if (!aoiDefined) return;
+                void startJob(
+                  (api) => api.indices("ndwi"),
+                  "NDWI",
+                  { needsAoi: true },
+                );
+              }}
+              title={!aoiDefined ? NO_AOI_MESSAGE : !indicesCapable ? "This engine build does not serve indices — restart the app to reload the engine" : undefined}
+              className="flex items-center justify-center gap-1 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
+            >
+              <Droplets className="h-3 w-3" /> NDWI
+            </button>
+            <button
+              type="button"
+              disabled={busy || !aoiDefined || !indicesCapable}
+              onClick={() => {
+                if (!aoiDefined) return;
+                void startJob(
+                  (api) => api.indices("ndbi"),
+                  "NDBI",
+                  { needsAoi: true },
+                );
+              }}
+              title={!aoiDefined ? NO_AOI_MESSAGE : !indicesCapable ? "This engine build does not serve indices — restart the app to reload the engine" : undefined}
+              className="flex items-center justify-center gap-1 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
+            >
+              <Building2 className="h-3 w-3" /> NDBI
+            </button>
+          </div>
           {aoiDefined ? null : (
             <p className="mt-1.5 text-[10px] leading-snug text-muted-foreground">{NO_AOI_MESSAGE}</p>
           )}
@@ -590,6 +648,11 @@ export default function RunPanel() {
           {dossierCapable ? null : (
             <p className="mt-1.5 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
               This engine build has no dossier endpoint — restart the app to reload the engine it starts.
+            </p>
+          )}
+          {indicesCapable ? null : (
+            <p className="mt-1.5 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+              This engine build has no indices endpoint — restart the app to reload the engine it starts.
             </p>
           )}
         </PanelSection>

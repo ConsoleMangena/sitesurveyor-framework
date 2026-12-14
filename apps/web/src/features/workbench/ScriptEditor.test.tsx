@@ -6,14 +6,23 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { EngineApi } from "./engineApi";
+import { runScript } from "./engineApi";
 import type { EngineHealth } from "./types";
 import ScriptEditor from "./ScriptEditor";
 import { saveScriptSession } from "./scriptEditorModel";
+import { SNIPPETS, snippetByName } from "./snippets";
 import { useWorkbenchStore } from "./workbench-store";
+
+// runScript shells out to the desktop, which jsdom is not; the keymap tests
+// only need to see it called with the active path.
+vi.mock("./engineApi", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./engineApi")>();
+  return { ...actual, runScript: vi.fn(async (path: string) => `${path} ran`) };
+});
 
 // CodeMirror measures text through Range rects, which jsdom does not
 // implement; an empty list is the honest answer for a headless layout.
@@ -193,5 +202,58 @@ describe("ScriptEditor", () => {
     expect(screen.queryByText(/aoi\.geojson/)).toBeNull();
     // With no script open there is nowhere to paste the snippet.
     expect(screen.getByRole("button", { name: /Insert AOI/ })).toBeDisabled();
+  });
+
+  it("offers every snippet in the Snippets menu, disabled with no script open", async () => {
+    render(<ScriptEditor />);
+    await screen.findByRole("button", { name: "alpha.rs" });
+    const menu = screen.getByLabelText("Snippets") as HTMLSelectElement;
+    expect(menu).toBeDisabled();
+    const offered = Array.from(menu.options)
+      .map((option) => option.value)
+      .filter((value) => value !== "");
+    expect(offered).toEqual(SNIPPETS.map((snippet) => snippet.name));
+  });
+
+  it("inserts the chosen snippet's code at the caret", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ScriptEditor />);
+    await user.click(await screen.findByRole("button", { name: "alpha.rs" }));
+    await screen.findByRole("tab", { name: "alpha.rs" });
+    const content = container.querySelector(".cm-content") as HTMLElement;
+    await user.click(content);
+
+    const name = "Workspace listing";
+    await user.selectOptions(screen.getByLabelText("Snippets"), name);
+    const snippet = snippetByName(name);
+    expect(snippet).toBeDefined();
+    await waitFor(() =>
+      expect(container.querySelector(".cm-content")?.textContent).toContain(
+        'list("data/raw")',
+      ),
+    );
+    // The menu resets so the same snippet can be inserted again.
+    expect((screen.getByLabelText("Snippets") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("runs the active script with Ctrl+Enter, like the Run button", async () => {
+    const user = userEvent.setup();
+    const runScriptMock = vi.mocked(runScript);
+    runScriptMock.mockClear();
+    const { container } = render(<ScriptEditor />);
+    await user.click(await screen.findByRole("button", { name: "alpha.rs" }));
+    await screen.findByRole("tab", { name: "alpha.rs" });
+    // The status bar advertises the shortcut.
+    expect(screen.getByText("Ctrl+Enter to run")).toBeTruthy();
+
+    const content = container.querySelector(".cm-content") as HTMLElement;
+    await user.click(content);
+    // CodeMirror's keymap listens for keydown on its content DOM; jsdom focus
+    // after a synthetic click is unreliable, so dispatch the chord directly.
+    fireEvent.keyDown(content, { key: "Enter", code: "Enter", ctrlKey: true, keyCode: 13 });
+
+    await waitFor(() => expect(runScriptMock).toHaveBeenCalledTimes(1));
+    expect(runScriptMock.mock.calls[0][0]).toBe("scripts/alpha.rs");
+    expect(typeof runScriptMock.mock.calls[0][1]).toBe("function");
   });
 });

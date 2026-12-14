@@ -97,6 +97,10 @@ interface WorkbenchState {
   files: FileArtifact[];
   log: string[];
   job: JobInfo | null;
+  /** Job history from the engine, newest first. */
+  jobs: JobInfo[];
+  /** The layer the operator compares the selected layer against, if any. */
+  compareWith: string | null;
   /** Set by the sites table; the map flies there and clears it. */
   flyTo: { lat: number; lon: number } | null;
   /** A layer the tree should open, scroll to and mark; clears itself. */
@@ -142,6 +146,11 @@ interface WorkbenchState {
   addVector: (vector: UploadedVector) => void;
   removeVector: (id: string) => void;
   reorderLayer: (id: string, direction: "up" | "down") => void;
+  /** Move a layer one step in the `layers` array the LayerTree renders. */
+  moveLayer: (id: string, direction: "up" | "down") => void;
+  setCompareWith: (id: string | null) => void;
+  /** Re-read the engine's job history (GET /jobs). Best-effort. */
+  loadJobs: () => Promise<void>;
   exportSession: () => SandboxSession;
   importSession: (data: unknown) => Promise<void>;
   resetSandbox: () => Promise<void>;
@@ -207,6 +216,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   files: [],
   log: [],
   job: null,
+  jobs: [],
+  compareWith: null,
   flyTo: null,
   revealLayerId: null,
   fileManagerOpen: false,
@@ -326,6 +337,34 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       [order[index], order[swap]] = [order[swap], order[index]];
       return { layerOrder: order };
     }),
+
+  /** Reorder the `layers` array itself — what the LayerTree lists. */
+  moveLayer: (id, direction) =>
+    set((state) => {
+      const layers = [...state.layers];
+      const index = layers.findIndex((layer) => layer.id === id);
+      if (index < 0) return state;
+      const swap = direction === "up" ? index - 1 : index + 1;
+      if (swap < 0 || swap >= layers.length) return state;
+      [layers[index], layers[swap]] = [layers[swap], layers[index]];
+      return { layers };
+    }),
+
+  setCompareWith: (id) => set({ compareWith: id }),
+
+  loadJobs: async () => {
+    const api = get().api;
+    if (!api) return;
+    try {
+      const jobs = await api.listJobs();
+      set({ jobs });
+    } catch (error) {
+      // Best-effort: an engine without /jobs keeps the history already held.
+      get().appendLog(
+        `!! /jobs unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  },
 
   exportSession: () => {
     const state = get();
@@ -509,6 +548,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     await pushStoredSecrets(api);
     try {
       await get().refresh();
+      // The job history rides along with the connection, newest first.
+      await get().loadJobs();
     } catch (error) {
       set({
         connection: refused(error) ? "refused" : "offline",
@@ -653,10 +694,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           // Only this job's completion may write job state: a stale stream
           // must not clobber a newer, still-running job.
           if (get().job?.id !== job.id) return;
-          set({ job: { ...job, status: error ? "error" : "done", error } });
+          const finished: JobInfo = {
+            ...job,
+            status: error ? "error" : "done",
+            error,
+          };
+          // Record the finish in the history (newest first, deduped by id)...
+          set((state) => ({
+            job: finished,
+            jobs: [finished, ...state.jobs.filter((j) => j.id !== finished.id)],
+          }));
           get().appendLog(
             error ? `!! ${title} failed: ${error}` : `${title} finished`,
           );
+          // ...and re-read the engine's own history, best-effort.
+          void get().loadJobs().catch(() => {
+            /* the pushed copy above already records the finish */
+          });
           void get().refresh().catch(() => {
             /* the engine may be down; the log line above already said the outcome */
           });

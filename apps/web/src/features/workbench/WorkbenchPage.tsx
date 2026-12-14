@@ -18,6 +18,7 @@ import { isTauri, loadWindow } from "@/lib/desktop/tauri";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import FileManager from "./FileManager";
 import FilesSection from "./FilesSection";
+import JobHistory from "./JobHistory";
 import LayerTree from "./LayerTree";
 import LogConsole from "./LogConsole";
 import ScriptEditor from "./ScriptEditor";
@@ -43,7 +44,7 @@ import { clampHalfDeg } from "./vectors";
 import { finiteCoordinate } from "./aoiTarget";
 
 import { AOI_FILE, aoiLogLine, aoiVariableText } from "./aoiVariable";
-type BottomTab = "log" | "code" | "sites" | "files";
+type BottomTab = "log" | "code" | "sites" | "files" | "jobs";
 /** A hairline between tool clusters — grouping without drawing boxes. */
 function Divider() {
   return <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />;
@@ -760,6 +761,7 @@ export default function WorkbenchPage() {
                     ["code", "Code"],
                     ["sites", "Sites"],
                     ["files", "Artifacts"],
+                    ["jobs", "Jobs"],
                   ] as [BottomTab, string][]
                 ).map(([value, label]) => (
                   <button
@@ -790,6 +792,7 @@ export default function WorkbenchPage() {
                 {tab === "code" && <ScriptEditor onShowLog={() => setTab("log")} />}
                 {tab === "sites" && <SitesTable />}
                 {tab === "files" && <FilesPanel />}
+                {tab === "jobs" && <JobHistory />}
               </div>
             </div>
           </main>

@@ -4,10 +4,26 @@
  * answering. These tests pin the readouts and the one action (copy).
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+const { getMyWorkspaces, engineWorkspaceId, setEngineWorkspace } = vi.hoisted(() => ({
+  getMyWorkspaces: vi.fn(),
+  engineWorkspaceId: vi.fn(),
+  setEngineWorkspace: vi.fn(),
+}));
+
+vi.mock("@/lib/repositories/workspaces", () => ({
+  getMyWorkspaces: (...args: unknown[]) => getMyWorkspaces(...args),
+}));
+
+vi.mock("@/lib/activeWorkspace", () => ({
+  engineWorkspaceId: () => engineWorkspaceId(),
+  setEngineWorkspace: (...args: unknown[]) => setEngineWorkspace(...args),
+}));
+
 import SandboxStatusBar from "./SandboxStatusBar.tsx";
+import { useWorkbenchStore } from "./workbench-store.ts";
 import type { EngineAoi } from "./types.ts";
 
 const AOI: EngineAoi = {
@@ -22,6 +38,25 @@ const AOI: EngineAoi = {
 };
 
 const CURSOR: [number, number] = [-19.50487, 29.84598];
+
+const MEMBERSHIPS = [
+  {
+    membershipId: "m-1",
+    workspaceId: "ws-1",
+    role: "owner",
+    status: "active",
+    joinedAt: null,
+    workspace: { id: "ws-1", name: "Acme Surveys", slug: "acme" },
+  },
+  {
+    membershipId: "m-2",
+    workspaceId: "ws-2",
+    role: "member",
+    status: "active",
+    joinedAt: null,
+    workspace: { id: "ws-2", name: "Field Team", slug: "field-team" },
+  },
+];
 
 function renderBar(overrides: Partial<React.ComponentProps<typeof SandboxStatusBar>> = {}) {
   return render(
@@ -43,9 +78,15 @@ function renderBar(overrides: Partial<React.ComponentProps<typeof SandboxStatusB
 
 describe("sandbox status bar", () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
+  let connect: Mock<() => Promise<void>>;
 
   beforeEach(() => {
     writeText.mockClear();
+    connect = vi.fn(async () => undefined);
+    useWorkbenchStore.setState({ connect });
+    getMyWorkspaces.mockResolvedValue(MEMBERSHIPS as never);
+    engineWorkspaceId.mockReturnValue("ws-1");
+    setEngineWorkspace.mockClear();
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
@@ -99,5 +140,24 @@ describe("sandbox status bar", () => {
     renderBar({ cursor: null, connection: "offline", runtime: null });
     expect(screen.getByRole("button", { name: /copy coordinates/i })).toBeDisabled();
     expect(screen.getByText(/engine offline/)).toBeInTheDocument();
+  });
+
+  it("lists the operator's workspaces with the current one selected by name", async () => {
+    renderBar();
+    const select = (await screen.findByLabelText("Workspace")) as HTMLSelectElement;
+    await waitFor(() => expect(getMyWorkspaces).toHaveBeenCalled());
+    await waitFor(() => expect(select.value).toBe("ws-1"));
+    expect(screen.getByRole("option", { name: "Acme Surveys" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Field Team" })).toBeInTheDocument();
+    expect(select).toHaveDisplayValue("Acme Surveys");
+  });
+
+  it("switching workspace re-points the engine and reconnects", async () => {
+    renderBar();
+    const select = await screen.findByLabelText("Workspace");
+    fireEvent.change(select, { target: { value: "ws-2" } });
+    await waitFor(() => expect(setEngineWorkspace).toHaveBeenCalledWith("ws-2"));
+    await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    expect((select as HTMLSelectElement).value).toBe("ws-2");
   });
 });

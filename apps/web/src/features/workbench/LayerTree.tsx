@@ -15,19 +15,22 @@
  */
 
 import {
+  ChartColumn,
   ChevronDown,
   ChevronUp,
   Eye,
   EyeOff,
   FilePlus2,
+  GitCompareArrows,
   Layers,
   RotateCw,
+  Scissors,
   Search,
   Trash2,
   TriangleAlert,
   Upload,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { COLORMAPS, GROUP_LABELS, type LayerInfo, type LayerStats } from "./types";
@@ -143,7 +146,10 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
   const styleFor = useWorkbenchStore((s) => s.styleFor);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
   const toggleLayer = useWorkbenchStore((s) => s.toggleLayer);
-  const reorderLayer = useWorkbenchStore((s) => s.reorderLayer);
+  const moveLayer = useWorkbenchStore((s) => s.moveLayer);
+  const compareWith = useWorkbenchStore((s) => s.compareWith);
+  const setCompareWith = useWorkbenchStore((s) => s.setCompareWith);
+  const job = useWorkbenchStore((s) => s.job);
   const layerOrder = useWorkbenchStore((s) => s.layerOrder);
   const allLayers = useWorkbenchStore((s) => s.layers);
   const refresh = useWorkbenchStore((s) => s.refresh);
@@ -152,6 +158,15 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
   const [open, setOpen] = useState(false);
   const [stats, setStats] = useState<LayerStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
+
+  // The AOI stats panel is a second, independent stats read: same shape, but
+  // restricted to the drawn area of interest. It expands inline under the row.
+  const [aoiOpen, setAoiOpen] = useState(false);
+  const [aoiStats, setAoiStats] = useState<LayerStats | null>(null);
+  const [aoiStatsError, setAoiStatsError] = useState<string | null>(null);
+  const [aoiLoading, setAoiLoading] = useState(false);
+  const [clipping, setClipping] = useState(false);
+  const aoiRequest = useRef(0);
   // Two-click arm for deleting a layer file from the engine's disk.
   const [armedDelete, setArmedDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -166,7 +181,7 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
     if (!open || !api) return;
     let cancelled = false;
     api
-      .stats(layer.id, activeBand)
+      .layerStats(layer.id, { band: activeBand })
       .then((result) => {
         if (!cancelled) setStats(result);
       })
@@ -183,6 +198,47 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
   const toggleOpen = () => {
     if (!open) setStatsError(null);
     setOpen((value) => !value);
+  };
+
+  // Stats in AOI is a separate read from the stretch histogram: same stats
+  // shape, restricted to the drawn area of interest. Re-opening refetches.
+  const toggleAoiStats = () => {
+    if (!api) return;
+    if (aoiOpen) {
+      setAoiOpen(false);
+      return;
+    }
+    const request = ++aoiRequest.current;
+    setAoiOpen(true);
+    setAoiLoading(true);
+    setAoiStatsError(null);
+    api
+      .layerStats(layer.id, { aoi: true, band: activeBand })
+      .then((result) => {
+        if (aoiRequest.current !== request) return;
+        setAoiStats(result);
+        setAoiLoading(false);
+      })
+      .catch((error) => {
+        if (aoiRequest.current !== request) return;
+        setAoiStatsError(error instanceof Error ? error.message : "stats unavailable");
+        setAoiLoading(false);
+      });
+  };
+
+  // Clipping starts an engine job; the store's `job` tracks its progress, so
+  // the button stands down while any job is queued or running.
+  const clipToAoi = async () => {
+    if (!api || clipping) return;
+    setClipping(true);
+    try {
+      const started = await api.clipLayer(layer.id);
+      appendLog(`clip to AOI started for ${layer.name} — job ${started.id}`);
+    } catch (error) {
+      appendLog(`!! could not clip ${layer.name} to the AOI: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setClipping(false);
+    }
   };
 
   const numberOrNull = (value: string): number | null => {
@@ -254,6 +310,64 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
           </span>
         </button>
 
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            aria-label={`Stats in AOI for ${layer.name}`}
+            aria-expanded={aoiOpen}
+            title="Statistics within the area of interest"
+            disabled={!api}
+            onClick={toggleAoiStats}
+            className={cn(
+              "rounded p-0.5 hover:bg-accent hover:text-foreground disabled:opacity-40",
+              aoiOpen ? "bg-accent text-foreground" : "text-muted-foreground",
+            )}
+          >
+            <ChartColumn className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Clip ${layer.name} to AOI`}
+            title="Clip this layer to the area of interest"
+            disabled={!api || clipping || job?.status === "running" || job?.status === "queued"}
+            onClick={() => void clipToAoi()}
+            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          >
+            <Scissors className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Compare with ${layer.name}`}
+            aria-pressed={compareWith === layer.id}
+            title="Compare this layer with another on the map"
+            onClick={() => setCompareWith(compareWith === layer.id ? null : layer.id)}
+            className={cn(
+              "rounded p-0.5 hover:bg-accent hover:text-foreground",
+              compareWith === layer.id ? "bg-primary/15 text-primary" : "text-muted-foreground",
+            )}
+          >
+            <GitCompareArrows className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Move ${layer.name} up`}
+            disabled={index <= 0}
+            onClick={() => moveLayer(layer.id, "up")}
+            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          >
+            <ChevronUp className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Move ${layer.name} down`}
+            disabled={index < 0 || index >= order.length - 1}
+            onClick={() => moveLayer(layer.id, "down")}
+            className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          >
+            <ChevronDown className="h-3 w-3" />
+          </button>
+        </div>
+
         <button
           type="button"
           aria-label={open ? `Collapse style for ${layer.name}` : `Expand style for ${layer.name}`}
@@ -264,6 +378,29 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
           <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !open && "-rotate-90")} />
         </button>
       </div>
+
+      {aoiOpen && (
+        <div className="space-y-1.5 border-t border-border/40 px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Stats in AOI · {activeBand}
+          </p>
+          {aoiLoading ? <p className="text-[10px] text-muted-foreground">computing…</p> : null}
+          {aoiStats ? (
+            <>
+              <div className="grid grid-cols-4 gap-1 font-mono text-[10px] tabular-nums">
+                <span>min {aoiStats.min?.toFixed(2) ?? "—"}</span>
+                <span>max {aoiStats.max?.toFixed(2) ?? "—"}</span>
+                <span>mean {aoiStats.mean?.toFixed(2) ?? "—"}</span>
+                <span>std {aoiStats.std?.toFixed(2) ?? "—"}</span>
+              </div>
+              <Histogram stats={aoiStats} />
+            </>
+          ) : null}
+          {aoiStatsError ? (
+            <p role="alert" className="text-[10px] text-red-600 dark:text-red-400">{aoiStatsError}</p>
+          ) : null}
+        </div>
+      )}
 
       {open && (
         <div className="space-y-2.5 border-t border-border/40 px-3 py-2.5">
@@ -371,25 +508,6 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
           </Field>
 
           <div className="flex items-center gap-1.5 border-t border-border/40 pt-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Stacking</span>
-            <button
-              type="button"
-              aria-label={`Move ${layer.name} up`}
-              disabled={index <= 0}
-              onClick={() => reorderLayer(layer.id, "up")}
-              className="rounded border border-border p-0.5 hover:bg-accent disabled:opacity-40"
-            >
-              <ChevronUp className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              aria-label={`Move ${layer.name} down`}
-              disabled={index < 0 || index >= order.length - 1}
-              onClick={() => reorderLayer(layer.id, "down")}
-              className="rounded border border-border p-0.5 hover:bg-accent disabled:opacity-40"
-            >
-              <ChevronDown className="h-3 w-3" />
-            </button>
             <button
               type="button"
               aria-label={`Delete layer file ${layer.name}`}
