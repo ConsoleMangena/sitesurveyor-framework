@@ -577,7 +577,7 @@ export class EngineApi {
   /** One workspace folder's entries, POSIX paths, dirs first. */
   listWorkspaceDir(dir: string): Promise<import("./types").WorkspaceListing> {
     return this.get<import("./types").WorkspaceListing>(
-      `/ws?dir=${encodeURIComponent(dir)}`,
+      `/ws?path=${encodeURIComponent(dir)}`,
     );
   }
 
