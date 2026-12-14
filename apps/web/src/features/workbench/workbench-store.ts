@@ -142,6 +142,8 @@ interface WorkbenchState {
   exportSession: () => SandboxSession;
   importSession: (data: unknown) => Promise<void>;
   resetSandbox: () => Promise<void>;
+  /** True while a job submit is in flight, so overlapping calls cannot double-start. */
+  startingJob: boolean;
   startJob: (
     submit: (api: EngineApi) => Promise<JobInfo>,
     title: string,
@@ -152,7 +154,6 @@ interface WorkbenchState {
     lon: number;
     half_deg: number;
     client: string;
-    address: string;
     polygon?: Array<[number, number]> | null;
   }) => Promise<void>;
 }
@@ -212,6 +213,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   runComposite: { year: 2023, window: "annual" },
   aoiPolygon: null,
   aoiDefined: false,
+  startingJob: false,
   vectors: [],
 
   appendLog: (line) =>
@@ -331,13 +333,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     return {
       version: 1,
       exportedAt: new Date().toISOString(),
-      aoi: {
-        lat: aoi?.lat ?? DEFAULT_AOI.lat,
-        lon: aoi?.lon ?? DEFAULT_AOI.lon,
-        half_deg: aoi?.half_deg ?? DEFAULT_AOI.half_deg,
-        client: state.health?.client,
-        polygon: state.aoiPolygon,
-      },
+      aoi:
+        state.aoiDefined && aoi
+          ? {
+              lat: aoi.lat,
+              lon: aoi.lon,
+              half_deg: aoi.half_deg,
+              client: state.health?.client,
+              polygon: state.aoiPolygon,
+            }
+          : undefined,
+      aoiDefined: state.aoiDefined,
       sources: { ...state.runSources },
       composite: { ...state.runComposite },
       styles: { ...state.styles },
@@ -352,48 +358,66 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   importSession: async (data) => {
     const session = data as Partial<SandboxSession> | null;
-    if (!session || typeof session !== "object" || !session.aoi) {
-      throw new Error("That file is not a Sandbox session (no AOI found).");
+    if (!session || typeof session !== "object" || session.version !== 1) {
+      throw new Error("That file is not a Sandbox session (no version 1 marker).");
     }
+    const plainObject = (value: unknown): Record<string, never> =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, never>)
+        : {};
     const aoi = session.aoi;
-    const lat = finiteCoordinate(aoi.lat);
-    const lon = finiteCoordinate(aoi.lon);
-    const sessionHalfDeg = finiteCoordinate(aoi.half_deg);
-    const halfDeg = Number.isFinite(sessionHalfDeg) && sessionHalfDeg > 0 ? sessionHalfDeg : DEFAULT_AOI.half_deg;
-    // A poisoned session (0, 0 from the old handoff bug, or coordinates
-    // mangled in transit) must not move the AOI: import everything else and
-    // say the place was skipped, instead of throwing the whole session away.
-    const problem = targetProblem({ lat, lon, half_deg: halfDeg, polygon: aoi.polygon ?? null });
+    const halfOf = (value: unknown): number => {
+      const n = finiteCoordinate(value);
+      return Number.isFinite(n) && n > 0 ? n : DEFAULT_AOI.half_deg;
+    };
+    // A poisoned or absent AOI (0, 0 from the old handoff bug, mangled
+    // coordinates, or no place set before export) must not move the AOI:
+    // import everything else and say the place was skipped.
+    const problem = aoi
+      ? targetProblem({
+          lat: finiteCoordinate(aoi.lat),
+          lon: finiteCoordinate(aoi.lon),
+          half_deg: halfOf(aoi.half_deg),
+          polygon: aoi.polygon ?? null,
+        })
+      : "the session carries no AOI";
+    const accepted = aoi != null && !problem;
+    const halfDeg = halfOf(aoi?.half_deg);
+    const vectors = Array.isArray(session.vectors) ? session.vectors : [];
     set({
-      runSources: session.sources ?? {},
-      runComposite: session.composite ?? { year: 2023, window: "annual" },
-      aoiPolygon: aoi.polygon ?? null,
-      aoiDefined: problem ? get().aoiDefined : true,
-      styles: session.styles ?? {},
-      layerOrder: session.layerOrder ?? [],
-      vectors: (session.vectors ?? []).map((v, i) => ({
+      runSources: plainObject(session.sources),
+      runComposite: { year: 2023, window: "annual", ...plainObject(session.composite) },
+      // The drawn ring is only adopted when the AOI was accepted.
+      aoiPolygon: accepted ? (aoi?.polygon ?? null) : get().aoiPolygon,
+      aoiDefined: accepted ? true : get().aoiDefined,
+      styles: plainObject(session.styles),
+      layerOrder: Array.isArray(session.layerOrder) ? session.layerOrder : [],
+      vectors: vectors.map((v, i) => ({
         id: `vec-import-${Date.now()}-${i}`,
-        name: v.name,
-        data: v.data,
-        featureCount: v.featureCount ?? 0,
+        name: v?.name ?? `vector-${i + 1}`,
+        data: v?.data,
+        featureCount: typeof v?.featureCount === "number" ? v.featureCount : 0,
       })),
     });
     const api = get().api;
-    if (api && !problem) {
+    if (api && accepted && aoi) {
       await api.setTarget({
-        lat,
-        lon,
+        lat: finiteCoordinate(aoi.lat),
+        lon: finiteCoordinate(aoi.lon),
         half_deg: clampHalfDeg(halfDeg),
         client: aoi.client ?? "",
-        address: "",
         polygon: aoi.polygon ?? null,
       });
-      await get().refresh();
+      await get().refresh().catch((error) => {
+        get().appendLog(
+          `!! refresh after import failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     }
     get().appendLog(
-      problem
-        ? `session imported without its AOI (${problem} Keeping the current place.)`
-        : `session imported: ${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+      accepted
+        ? `session imported: ${finiteCoordinate(aoi!.lat).toFixed(5)}, ${finiteCoordinate(aoi!.lon).toFixed(5)}`
+        : `session imported without its AOI (${problem} Keeping the current place.)`,
     );
   },
 
@@ -421,7 +445,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           lon: DEFAULT_AOI.lon,
           half_deg: DEFAULT_AOI.half_deg,
           client: "",
-          address: "",
           polygon: null,
         });
       } catch {
@@ -526,10 +549,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (result.status === "fulfilled") return result.value;
       const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
       if (reason === CAPABILITY_ABSENT) return fallback;
-      if (reason.includes("HTTP 501")) {
-        if (announced501.has(name)) return fallback;
-        announced501.add(name);
-      }
+      // Announce a persistent failure once per endpoint and reason; anything
+      // else repeats, since it may be transient.
+      const key = `${name}: ${reason}`;
+      if (announced501.has(key)) return fallback;
+      announced501.add(key);
       get().appendLog(`!! ${name} unavailable: ${reason}`);
       return fallback;
     };
@@ -592,7 +616,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   startJob: async (submit, title, options = {}) => {
     const api = get().api;
-    if (!api || get().job?.status === "running") return;
+    if (!api || get().job?.status === "running" || get().startingJob) return;
     // Fetching, surveying and dossiers all read the AOI. With none set they
     // would ask the provider about the engine's default place (or, worse, about
     // 0,0), and report its "no data" as a failure. Say the real thing instead.
@@ -600,6 +624,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       get().appendLog(`!! could not start ${title}: ${NO_AOI_MESSAGE}`);
       return;
     }
+    set({ startingJob: true });
     try {
       const job = await submit(api);
       // Append the job banner instead of replacing the log: the console
@@ -614,16 +639,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             set({ job: { ...job, status: event.status } });
         },
         onDone: (error) => {
+          // Only this job's completion may write job state: a stale stream
+          // must not clobber a newer, still-running job.
+          if (get().job?.id !== job.id) return;
           set({ job: { ...job, status: error ? "error" : "done", error } });
           get().appendLog(
             error ? `!! ${title} failed: ${error}` : `${title} finished`,
           );
-          void get().refresh();
+          void get().refresh().catch(() => {
+            /* the engine may be down; the log line above already said the outcome */
+          });
         },
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       get().appendLog(`!! could not start ${title}: ${message}`);
+    } finally {
+      set({ startingJob: false });
     }
   },
 
@@ -642,7 +674,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (problem) throw new Error(problem);
     await api.setTarget(target);
     set({ aoiDefined: true });
-    await get().refresh();
+    await get().refresh().catch((error) => {
+      get().appendLog(
+        `!! refresh after setting the target failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
     get().appendLog(
       `target set: ${target.lat.toFixed(5)}, ${target.lon.toFixed(5)} (${target.half_deg}° half)` +
         (target.polygon ? " [polygon AOI]" : ""),

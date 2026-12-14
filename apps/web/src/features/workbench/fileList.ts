@@ -43,7 +43,8 @@ export function isRasterFileName(name: string): boolean {
 
 /** The workspace path for a file in one of the engine's folders. */
 export function filePath(name: string, directory: FileDirectory = "out"): string {
-  return `${directory === "raw" ? "raw" : "outputs"}/${name}`;
+  // The workspace layout puts raw fetches under data/raw.
+  return `${directory === "raw" ? "data/raw" : "outputs"}/${name}`;
 }
 
 /** A modified time as the file manager shows it: sortable, unambiguous, compact. */

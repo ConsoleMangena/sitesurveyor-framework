@@ -26,7 +26,7 @@ describe("applyTarget", () => {
     await expect(
       useWorkbenchStore
         .getState()
-        .applyTarget({ lat: -19.5, lon: 29.85, half_deg: 0.9, client: "", address: "" }),
+        .applyTarget({ lat: -19.5, lon: 29.85, half_deg: 0.9, client: "" }),
     ).rejects.toThrow(/AOI half-size must be between/);
     expect(setTarget).not.toHaveBeenCalled();
   });
@@ -35,13 +35,12 @@ describe("applyTarget", () => {
     const ring: Array<[number, number]> = [[29.3, -20], [30.35, -20], [30.35, -18.95], [29.3, -18.95]];
     await useWorkbenchStore
       .getState()
-      .applyTarget({ lat: -19.475, lon: 29.825, half_deg: 0.525, client: "", address: "", polygon: ring });
+      .applyTarget({ lat: -19.475, lon: 29.825, half_deg: 0.525, client: "", polygon: ring });
     expect(setTarget).toHaveBeenCalledWith({
       lat: -19.475,
       lon: 29.825,
       half_deg: 0.5,
       client: "",
-      address: "",
       polygon: ring,
     });
   });
@@ -50,7 +49,7 @@ describe("applyTarget", () => {
     await expect(
       useWorkbenchStore
         .getState()
-        .applyTarget({ lat: 0, lon: 0, half_deg: 0.02, client: "", address: "" }),
+        .applyTarget({ lat: 0, lon: 0, half_deg: 0.02, client: "" }),
     ).rejects.toThrow(/placeholder, not a place/);
     expect(setTarget).not.toHaveBeenCalled();
   });
@@ -58,13 +57,12 @@ describe("applyTarget", () => {
   it("posts a target inside the engine's range", async () => {
     await useWorkbenchStore
       .getState()
-      .applyTarget({ lat: -19.5, lon: 29.85, half_deg: 0.12, client: "", address: "" });
+      .applyTarget({ lat: -19.5, lon: 29.85, half_deg: 0.12, client: "" });
     expect(setTarget).toHaveBeenCalledWith({
       lat: -19.5,
       lon: 29.85,
       half_deg: 0.12,
       client: "",
-      address: "",
     });
     expect(refresh).toHaveBeenCalled();
   });

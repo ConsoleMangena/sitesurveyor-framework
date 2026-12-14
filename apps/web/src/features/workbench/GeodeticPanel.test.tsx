@@ -22,8 +22,6 @@ const ELEVATION = {
   value: 1211.4,
   unit: "m",
   datum: "EGM2008 orthometric",
-  geoid_m: 25.1,
-  geoid_source: "geoid-grid",
   consistent_with_imagery: true,
 };
 
@@ -93,7 +91,7 @@ describe("GeodeticPanel", () => {
     await waitFor(() => expect(geodetic).toHaveBeenCalled());
     expect(geodetic.mock.calls[0][0]).toEqual(["icesat2", "cop-dem-12", "goco06s"]);
 
-    await waitFor(() => expect(screen.getByText("EGM2008 orthometric (N 25.1 m removed)")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("EGM2008 orthometric")).toBeTruthy());
     expect(screen.getByText(/1211.4 m/)).toBeTruthy();
     expect(screen.getByText(/agrees with imagery 1\/1/)).toBeTruthy();
     // Gravity is context, not a verdict.

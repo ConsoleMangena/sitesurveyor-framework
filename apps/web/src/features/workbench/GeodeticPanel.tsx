@@ -179,7 +179,6 @@ export default function GeodeticPanel() {
                       </p>
                       <p className="text-[10px] text-muted-foreground">
                         {agreement(group.readings)}
-                        {first.geoidSource ? ` · geoid from ${first.geoidSource}` : ""}
                       </p>
                     </>
                   )}

@@ -16,8 +16,6 @@ export interface GeodeticReadingView {
   value: number | null;
   unit: string | null;
   datum: string | null;
-  geoidM: number | null;
-  geoidSource: string | null;
   /** True/false when it was judged against the imagery; null when not compared. */
   judged: boolean | null;
   note: string | null;
@@ -50,9 +48,6 @@ export function parseGeodeticReadings(rows: unknown): GeodeticReadingView[] {
       value: typeof entry.value === "number" && Number.isFinite(entry.value) ? entry.value : null,
       unit: text(entry.unit),
       datum: text(entry.datum),
-      geoidM:
-        typeof entry.geoid_m === "number" && Number.isFinite(entry.geoid_m) ? entry.geoid_m : null,
-      geoidSource: text(entry.geoid_source),
       judged: typeof entry.consistent_with_imagery === "boolean" ? entry.consistent_with_imagery : null,
       note: text(entry.note),
     });
@@ -79,11 +74,9 @@ export function formatValue(reading: GeodeticReadingView): string {
   return `${reading.value}${reading.unit ? ` ${reading.unit}` : ""}`;
 }
 
-/** The datum, and the geoid that was removed to reach it. */
+/** The datum the reading is expressed in. */
 export function datumLine(reading: GeodeticReadingView): string {
-  if (!reading.datum) return "datum not stated";
-  if (reading.geoidM === null) return reading.datum;
-  return `${reading.datum} (N ${reading.geoidM.toFixed(1)} m removed)`;
+  return reading.datum ?? "datum not stated";
 }
 
 export function agreement(group: GeodeticReadingView[]): string {

@@ -299,6 +299,6 @@ describe("fileList", () => {
     expect(await screen.findByText("Fetched data")).toBeInTheDocument();
     expect(screen.getByText("dem.tif")).toBeInTheDocument();
     // The reference points at the folder the file is actually in.
-    expect(screen.getByTitle("raw/dem.tif")).toBeInTheDocument();
+    expect(screen.getByTitle("data/raw/dem.tif")).toBeInTheDocument();
   });
 });

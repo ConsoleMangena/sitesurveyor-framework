@@ -155,7 +155,6 @@ describe("sandbox RunPanel", () => {
       lon: 29.9,
       half_deg: 0.12,
       client: "",
-      address: "",
       polygon: null,
     });
     expect(useWorkbenchStore.getState().aoiPolygon).toBeNull();

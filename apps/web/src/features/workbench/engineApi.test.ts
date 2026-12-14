@@ -24,7 +24,7 @@ vi.mock("@/lib/desktop/tauri", () => ({
 }));
 import { EngineApi, connectEngine, describeEngineError } from "./engineApi";
 
-const target = { lat: -19.5, lon: 29.85, half_deg: 0, client: "", address: "" };
+const target = { lat: -19.5, lon: 29.85, half_deg: 0, client: "" };
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

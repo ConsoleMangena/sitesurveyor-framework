@@ -532,6 +532,8 @@ export class EngineApi {
     const query = new URLSearchParams({ path });
     const token = this.urlToken();
     if (token) query.set("token", token);
+    const workspace = engineWorkspaceId();
+    if (workspace && workspace !== "default") query.set("workspace", workspace);
     return `${this.baseUrl}/ws/download?${query.toString()}`;
   }
 
@@ -636,7 +638,6 @@ export class EngineApi {
     lon: number;
     half_deg: number;
     client: string;
-    address: string;
     polygon?: Array<[number, number]> | null;
   }): Promise<unknown> {
     return this.post("/target", payload);
@@ -662,25 +663,32 @@ export class EngineApi {
   fileUrl(name: string, directory: FileDirectory = "out"): string {
     const folder =
       directory === "out" ? "" : `?dir=${encodeURIComponent(directory)}`;
-    return this.withToken(
+    return this.withUrlCredentials(
       `${this.baseUrl}/files/${encodeURIComponent(name)}${folder}`,
     );
   }
 
   /**
-   * Append the credential to a URL something else fetches for us.
+   * Append the credentials to a URL something else fetches for us.
    *
-   * Tiles and downloads are loaded by `<img>`/`fetch`, which cannot set an
-   * Authorization header, so a hosted engine would answer 401 and the sandbox
-   * would show a blank raster. The engine accepts `?token=` for exactly this
-   * reason. In a browser that value is a session token that expires within the
-   * hour, not a permanent secret; on the desktop sidecar there is no token and
-   * the URL is unchanged.
+   * Tiles and downloads are loaded by `<img>`/`fetch`, and job events by
+   * EventSource — none can set headers, so a hosted engine would answer 401
+   * and the sandbox would show a blank raster or a dead job stream. The engine
+   * accepts `?token=` and `?workspace=` for exactly this reason. In a browser the
+   * token is a session token that expires within the hour, not a permanent
+   * secret; on the desktop sidecar there is no token and the URL only gains
+   * the active workspace id.
    */
-  private withToken(url: string): string {
+  private withUrlCredentials(url: string): string {
+    const params: string[] = [];
     const token = this.urlToken();
-    if (!token) return url;
-    return `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
+    if (token) params.push(`token=${encodeURIComponent(token)}`);
+    const workspace = engineWorkspaceId();
+    if (workspace && workspace !== "default") {
+      params.push(`workspace=${encodeURIComponent(workspace)}`);
+    }
+    if (params.length === 0) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}${params.join("&")}`;
   }
 
   tileUrl(
@@ -693,7 +701,7 @@ export class EngineApi {
     if (options.band) params.set("band", options.band);
     if (options.vmin != null) params.set("vmin", String(options.vmin));
     if (options.vmax != null) params.set("vmax", String(options.vmax));
-    return this.withToken(
+    return this.withUrlCredentials(
       `${this.baseUrl}/tiles/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?${params.toString()}`,
     );
   }
@@ -702,7 +710,7 @@ export class EngineApi {
     layerId: string,
     bands: string[] = ["red", "green", "blue"],
   ): string {
-    return this.withToken(
+    return this.withUrlCredentials(
       `${this.baseUrl}/tiles-rgb/${encodeURIComponent(layerId)}/{z}/{x}/{y}.png?bands=${encodeURIComponent(bands.join(","))}`,
     );
   }
@@ -730,10 +738,14 @@ export class EngineApi {
       onDone: (error: string | null) => void;
     },
   ): void {
+    const query = new URLSearchParams();
     const token = this.urlToken();
-    const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : "";
+    if (token) query.set("token", encodeURIComponent(token));
+    const workspace = engineWorkspaceId();
+    if (workspace && workspace !== "default") query.set("workspace", workspace);
+    const queryString = query.toString();
     const source = new EventSource(
-      `${this.baseUrl}/jobs/${jobId}/events${tokenQuery}`,
+      `${this.baseUrl}/jobs/${jobId}/events${queryString ? `?${queryString}` : ""}`,
     );
     source.onmessage = (message) => {
       try {
@@ -747,9 +759,15 @@ export class EngineApi {
     source.onerror = () => {
       source.close();
       void this.get<JobInfo>(`/jobs/${jobId}`)
-        .then((job) =>
-          handlers.onDone(job.status === "error" ? job.error : null),
-        )
+        .then((job) => {
+          if (job.status === "done" || job.status === "error") {
+            handlers.onDone(job.status === "error" ? job.error : null);
+          } else {
+            // Transient drop mid-job: keep watching instead of reporting a
+            // false finish.
+            setTimeout(() => this.subscribeJob(jobId, handlers), 2000);
+          }
+        })
         .catch(() => handlers.onDone("connection lost"));
     };
   }

@@ -43,7 +43,8 @@ function AoiForm() {
   // Attribution (client/address) is captured by the guided EO form; the
   // sandbox only carries the engine's current values through untouched.
   const [client] = useState(health?.client ?? "");
-  const [address] = useState("");
+  // The engine's TargetRequest carries no address field; attribution stays client-side.
+
   const [applying, setApplying] = useState(false);
   const [aoiError, setAoiError] = useState<string | null>(null);
   // What the field shows. `null` means "follow the map": the geometry is
@@ -98,12 +99,11 @@ function AoiForm() {
           lon: parsed.lon,
           half_deg: parsed.halfDeg ?? clampHalfDeg(halfDeg),
           client,
-          address,
           polygon: parsed.ring,
         });
       } else {
         await applyTarget({
-          lat, lon, half_deg: halfDeg, client, address,
+          lat, lon, half_deg: halfDeg, client,
           polygon: polygonOverride === undefined ? aoiPolygon : polygonOverride,
         });
       }

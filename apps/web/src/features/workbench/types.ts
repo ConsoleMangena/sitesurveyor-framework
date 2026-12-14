@@ -154,8 +154,6 @@ export interface SourceRegistry {
 export interface RunOptions {
   sources?: Record<string, string>;
   composite?: { year?: number; window?: string };
-  constraints?: Record<string, string[]>;
-  preset?: string;
 }
 
 export interface JobInfo {
@@ -290,13 +288,15 @@ export interface OutcomeSummary {
 export interface SandboxSession {
   version: 1;
   exportedAt: string;
-  aoi: {
+  /** Absent when the session was exported before any AOI was set. */
+  aoi?: {
     lat: number;
     lon: number;
     half_deg: number;
     client?: string;
     polygon?: Array<[number, number]> | null;
   };
+  aoiDefined?: boolean;
   sources: Record<string, string>;
   composite: { year: number; window: string };
   styles: Record<string, LayerStyle>;

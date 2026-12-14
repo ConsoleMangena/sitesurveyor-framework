@@ -248,9 +248,11 @@ describe("workbench store", () => {
 
     store.setRunSources({ dem: "dem_srtm" });
     store.addVector({ id: "v9", name: "parcels.geojson", data: { type: "FeatureCollection", features: [] }, featureCount: 0 });
+    // A session only carries an AOI once one was actually set.
+    useWorkbenchStore.setState({ aoiDefined: true });
     const exported = store.exportSession();
     expect(exported.version).toBe(1);
-    expect(exported.aoi.lat).toBe(-19.5);
+    expect(exported.aoi?.lat).toBe(-19.5);
     expect(exported.vectors).toHaveLength(1);
 
     useWorkbenchStore.setState({ vectors: [], runSources: {} });
@@ -290,14 +292,16 @@ describe("workbench store", () => {
 
   it("never exports a 0, 0 health AOI as the session place", () => {
     useWorkbenchStore.setState({
+      aoiDefined: false,
       health: {
         aoi: { lat: 0, lon: 0, half_deg: 0.02 },
         client: "",
       } as unknown as EngineHealth,
     });
     const exported = useWorkbenchStore.getState().exportSession();
-    expect(exported.aoi.lat).toBe(-19.50487);
-    expect(exported.aoi.lon).toBe(29.84598);
+    // No AOI was ever set: the session carries none, instead of inventing one.
+    expect(exported.aoi).toBeUndefined();
+    expect(exported.aoiDefined).toBe(false);
   });
 
   it("carries the drawn polygon, vectors and run options", () => {

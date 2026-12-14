@@ -107,12 +107,24 @@ export default function FilesSection() {
     }
   };
 
+  /** The engine's {"detail": ...} sentence, not a bare status code. */
+  const fileError = async (response: Response, name: string): Promise<Error> => {
+    let detail = "";
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      detail = payload.detail ? ` — ${payload.detail}` : "";
+    } catch {
+      detail = ` ${response.statusText}`;
+    }
+    return new Error(`/files/${name} → HTTP ${response.status}${detail}`);
+  };
+
   const save = async (name: string, directory: FileDirectory, key: string) => {
     if (!api) return;
     setSaving(key);
     try {
       const response = await fetch(api.fileUrl(name, directory));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw await fileError(response, name);
       const blob = await response.blob();
       if (canSaveNatively()) {
         await saveBlobNatively(blob, name);
@@ -141,7 +153,7 @@ export default function FilesSection() {
     setAdding(key);
     try {
       const response = await fetch(api.fileUrl(name, directory));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw await fileError(response, name);
       const vector = parseVectorText(await response.text(), name);
       addVector(vector);
       appendLog(`vector layer added: ${vector.name} (${vector.featureCount} features)`);
@@ -200,7 +212,7 @@ export default function FilesSection() {
     setKeeping(key);
     try {
       const response = await fetch(api.fileUrl(name, directory));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw await fileError(response, name);
       const blob = await response.blob();
       const stored = await pushArtifact({
         workspaceId,

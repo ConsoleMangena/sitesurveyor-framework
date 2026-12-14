@@ -199,7 +199,6 @@ function DrawPolygon({
         lon: fitted.lon,
         half_deg: fitted.halfDeg,
         client: health?.client ?? "",
-        address: "",
         polygon: ring,
       }).catch((error) => {
         appendLog(
