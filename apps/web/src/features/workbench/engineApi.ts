@@ -130,6 +130,29 @@ export async function desktopEngineStatus(): Promise<EngineHostStatus | null> {
   return invokeShell<EngineHostStatus>("engine_status").catch(() => null);
 }
 
+/**
+ * Compile and run a workspace script through the desktop shell.
+ *
+ * The shell builds `scripts/<name>.rs` with the host's rustc and runs the
+ * binary with the workspace as cwd (the engine container stays toolchain-
+ * free), streaming output as `sandbox://script-log` events — forwarded here
+ * to the console log.
+ */
+export async function runScript(
+  path: string,
+  onLog: (line: string) => void,
+): Promise<string> {
+  if (!isTauri()) throw new Error("scripts run in the desktop app, which has the Rust toolchain host");
+  const { listen } = await loadEvent();
+  const unlisten = await listen<string>("sandbox://script-log", (event) => onLog(event.payload));
+  try {
+    const summary = await invokeShell<string>("sandbox_run_script", { path });
+    return summary ?? `${path} ran`;
+  } finally {
+    void unlisten();
+  }
+}
+
 /** Ask the shell to start (or reuse) the engine container, without connecting. */
 export async function startEngineContainer(): Promise<EngineHostStatus | null> {
   if (!isTauri()) return null;
@@ -540,6 +563,13 @@ export class EngineApi {
   /** Copy an entry, or a folder with its tree, into another workspace folder. */
   copyWorkspaceEntry(path: string, to: string): Promise<unknown> {
     return this.post("/ws/copy", { path, to });
+  }
+
+  /** One workspace folder's entries, POSIX paths, dirs first. */
+  listWorkspaceDir(dir: string): Promise<import("./types").WorkspaceListing> {
+    return this.get<import("./types").WorkspaceListing>(
+      `/ws?dir=${encodeURIComponent(dir)}`,
+    );
   }
 
   /** A file's text, for the editor and the preview pane. */

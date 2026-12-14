@@ -20,6 +20,7 @@ import FileManager from "./FileManager";
 import FilesSection from "./FilesSection";
 import LayerTree from "./LayerTree";
 import LogConsole from "./LogConsole";
+import ScriptEditor from "./ScriptEditor";
 import RunPanel from "./RunPanel";
 import SandboxStatusBar from "./SandboxStatusBar";
 import SidebarSplitter from "./SidebarSplitter";
@@ -38,7 +39,7 @@ import { getProject } from "@/lib/repositories/projects";
 import { sandboxSessionKey, useWorkbenchStore } from "./workbench-store";
 import { desktopEngineStats, type EngineStats } from "./engineApi";
 import { clampHalfDeg } from "./vectors";
-type BottomTab = "log" | "sites" | "files";
+type BottomTab = "log" | "code" | "sites" | "files";
 /** A hairline between tool clusters — grouping without drawing boxes. */
 function Divider() {
   return <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />;
@@ -694,6 +695,7 @@ export default function WorkbenchPage() {
                 {(
                   [
                     ["log", "Log"],
+                    ["code", "Code"],
                     ["sites", "Sites"],
                     ["files", "Artifacts"],
                   ] as [BottomTab, string][]
@@ -723,6 +725,7 @@ export default function WorkbenchPage() {
               </div>
               <div className="min-h-0 flex-1">
                 {tab === "log" && <LogConsole />}
+                {tab === "code" && <ScriptEditor onShowLog={() => setTab("log")} />}
                 {tab === "sites" && <SitesTable />}
                 {tab === "files" && <FilesPanel />}
               </div>

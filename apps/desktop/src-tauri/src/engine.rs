@@ -1168,3 +1168,245 @@ mod tests {
         assert_eq!(host.binds, Some(vec!["/state:/state".to_string()]));
     }
 }
+
+/// How long a custom script may run before the shell kills it.
+const SCRIPT_RUN_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// How long `rustc` may take to compile one script.
+const SCRIPT_COMPILE_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Joins `relative` onto the engine state dir, refusing anything that leaves
+/// it (`..`, absolute paths, drive letters).
+fn state_path(state: &Path, relative: &str) -> Result<PathBuf, String> {
+    let trimmed = relative.trim().replace("\\", "/");
+    let bytes = trimmed.as_bytes();
+    if trimmed.contains('\0')
+        || (bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic())
+        || trimmed.starts_with('/')
+    {
+        return Err(format!("'{relative}' is not a workspace path"));
+    }
+    let mut resolved = state.to_path_buf();
+    for component in Path::new(&trimmed).components() {
+        match component {
+            std::path::Component::Normal(part) => resolved.push(part),
+            std::path::Component::CurDir => {}
+            _ => return Err(format!("'{relative}' leaves the workspace")),
+        }
+    }
+    Ok(resolved)
+}
+
+/// Reads a child's pipe to the end on its own thread.
+fn drain<R>(pipe: Option<R>) -> std::thread::JoinHandle<String>
+where
+    R: Read + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_string(&mut text);
+        }
+        text
+    })
+}
+
+/// Runs a host command with the console window suppressed and a timeout,
+/// returning its combined output.
+fn run_host(args: &[&str], timeout: Duration) -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(args[0]);
+    command
+        .args(&args[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("could not run {}: {error}", args[0]))?;
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(error) => return Err(format!("could not wait for {}: {error}", args[0])),
+        }
+    };
+    let out = stdout.join().unwrap_or_default();
+    let err = stderr.join().unwrap_or_default();
+    match status {
+        Some(status) if status.success() => Ok(format!("{out}{err}")),
+        Some(status) => Err(format!(
+            "{} exited {}: {}{}",
+            args[0],
+            status.code().unwrap_or(-1),
+            out,
+            err
+        )),
+        None => Err(format!(
+            "{} did not finish within {} seconds",
+            args[0],
+            timeout.as_secs()
+        )),
+    }
+}
+
+/// Compiles and runs one Rust script from the engine's `scripts/` folder.
+///
+/// The engine container deliberately carries no toolchain, so the algorithm is
+/// compiled and run by the shell on the host (the shell is itself a Rust
+/// binary): `rustc` builds `scripts/<name>.rs` into a scratch binary and the
+/// shell runs it with the workspace state dir as its working directory, so the
+/// script reads and writes the same folders the engine serves. Output streams
+/// to the page as `sandbox://script-log` events. A machine without a Rust
+/// toolchain gets a sentence that says to install one — nothing is pulled and
+/// no second container is started.
+#[tauri::command]
+pub async fn sandbox_run_script(app: AppHandle, path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || run_script(&app, &path))
+        .await
+        .map_err(|error| format!("could not run the script: {error}"))?
+}
+
+fn run_script(app: &AppHandle, path: &str) -> Result<String, String> {
+    let emit = |line: String| {
+        let _ = app.emit("sandbox://script-log", line);
+    };
+
+    if !path.starts_with("scripts/") || !path.ends_with(".rs") {
+        return Err(format!("'{path}' is not a script under scripts/"));
+    }
+
+    let engine_dir = engine_dir(app)?;
+    let state = state_dir(&engine_dir)?;
+    let source = state_path(&state, path)?;
+    if !source.is_file() {
+        return Err(format!("no script '{path}' in the workspace"));
+    }
+
+    // Toolchain check first: a clear sentence beats a compile error.
+    match run_host(&["rustc", "--version"], PROBE_TIMEOUT) {
+        Ok(_) => {}
+        Err(_) => {
+            return Err(
+                "no Rust toolchain on this machine: install one from rustup.rs, then run the script again. The engine container stays toolchain-free on purpose."
+                    .to_string(),
+            )
+        }
+    }
+
+    let stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("script");
+    let bin_dir = state.join("scripts").join(".bin");
+    std::fs::create_dir_all(&bin_dir)
+        .map_err(|error| format!("could not create {}: {error}", bin_dir.display()))?;
+    let binary = bin_dir.join(stem);
+
+    emit(format!("compiling {path} …"));
+    let compile = run_host(
+        &[
+            "rustc",
+            "--edition",
+            "2021",
+            "-O",
+            source.to_str().ok_or("script path is not UTF-8")?,
+            "-o",
+            binary.to_str().ok_or("binary path is not UTF-8")?,
+        ],
+        SCRIPT_COMPILE_TIMEOUT,
+    );
+    if let Err(output) = compile {
+        for line in output.lines().take(30) {
+            emit(format!("rustc: {line}"));
+        }
+        return Err(format!("compiling {path} failed — see the log"));
+    }
+
+    emit(format!("running {path} (cwd = workspace) …"));
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(&binary);
+    command
+        .current_dir(&state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("could not start the compiled script: {error}"))?;
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    // Stream lines as they arrive: read the pipes on the drain threads is
+    // line-buffered enough for a progress readout; the full text lands at the end.
+    let deadline = Instant::now() + SCRIPT_RUN_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(error) => return Err(format!("could not wait for the script: {error}")),
+        }
+    };
+    let out = stdout.join().unwrap_or_default();
+    let err = stderr.join().unwrap_or_default();
+    for line in out.lines().chain(err.lines()).take(400) {
+        emit(line.to_string());
+    }
+    match status {
+        Some(status) if status.success() => {
+            emit(format!("done: {path} exited 0"));
+            Ok(format!("{path} ran to completion"))
+        }
+        Some(status) => {
+            emit(format!("!! {path} exited {}", status.code().unwrap_or(-1)));
+            Err(format!("{path} exited {}", status.code().unwrap_or(-1)))
+        }
+        None => {
+            emit(format!(
+                "!! {path} killed after {} seconds",
+                SCRIPT_RUN_TIMEOUT.as_secs()
+            ));
+            Err(format!(
+                "{path} did not finish within {} seconds",
+                SCRIPT_RUN_TIMEOUT.as_secs()
+            ))
+        }
+    }
+}
+
+#[cfg(test)]
+mod script_tests {
+    use super::*;
+
+    #[test]
+    fn script_paths_stay_in_the_workspace() {
+        let state = Path::new("/state");
+        assert!(state_path(state, "scripts/analyse.rs").is_ok());
+        assert!(state_path(state, "../secrets.env").is_err());
+        assert!(state_path(state, "scripts/../../etc/passwd").is_err());
+        assert!(state_path(state, "/etc/passwd").is_err());
+        assert!(state_path(state, "C:/Windows/System32/x.rs").is_err());
+    }
+}

@@ -334,7 +334,8 @@ pub fn run() {
             engine::engine_status,
             engine::engine_start,
             engine::engine_stop,
-            engine::engine_stats
+            engine::engine_stats,
+            engine::sandbox_run_script
         ])
         .setup(|app| {
             app.manage(DeepLinkState::default());
