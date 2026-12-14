@@ -41,6 +41,8 @@ import { sandboxSessionKey, useWorkbenchStore } from "./workbench-store";
 import { desktopEngineStats, type EngineStats } from "./engineApi";
 import { clampHalfDeg } from "./vectors";
 import { finiteCoordinate } from "./aoiTarget";
+
+import { AOI_FILE, aoiLogLine, aoiVariableText } from "./aoiVariable";
 type BottomTab = "log" | "code" | "sites" | "files";
 /** A hairline between tool clusters — grouping without drawing boxes. */
 function Divider() {
@@ -209,6 +211,7 @@ export default function WorkbenchPage() {
   const sessionStyles = useWorkbenchStore((s) => s.styles);
   const sessionVectors = useWorkbenchStore((s) => s.vectors);
   const sessionPolygon = useWorkbenchStore((s) => s.aoiPolygon);
+  const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
   const layers = useWorkbenchStore((s) => s.layers);
   const styleFor = useWorkbenchStore((s) => s.styleFor);
   const fileManagerOpen = useWorkbenchStore((s) => s.fileManagerOpen);
@@ -421,6 +424,38 @@ export default function WorkbenchPage() {
     }, 600);
     return () => window.clearTimeout(timer);
   }, [connection, projectId, exportSession, sessionSource, sessionComposite, sessionStyles, sessionVectors, sessionPolygon, health?.aoi]);
+  // The AOI as a workspace variable (Earth-Engine style): whenever a place is
+  // set or redrawn, upsert aoi.geojson in the workspace so scripts read it
+  // instead of hardcoding coordinates. The ref guard means a health refresh
+  // that re-renders the same AOI does not rewrite the file.
+  const lastAoiText = useRef<string | null>(null);
+  useEffect(() => {
+    const box = health?.aoi;
+    if (!api || !aoiDefined || !box) {
+      lastAoiText.current = null;
+      return;
+    }
+    const text = aoiVariableText(sessionPolygon, box);
+    if (text === lastAoiText.current) return;
+    lastAoiText.current = text;
+    void (async () => {
+      try {
+        // Upsert: POST /ws/text creates the file and refuses one that exists,
+        // PUT /ws/text saves over one — so try create, then save.
+        try {
+          await api.createWorkspaceText(AOI_FILE, text);
+        } catch {
+          await api.saveWorkspaceText(AOI_FILE, text);
+        }
+        appendLog(aoiLogLine(sessionPolygon, box));
+      } catch (error) {
+        // Never throw into the UI; leave the guard cleared so the next AOI
+        // change retries the write.
+        lastAoiText.current = null;
+        appendLog(`!! could not write ${AOI_FILE}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    })();
+  }, [api, aoiDefined, sessionPolygon, health?.aoi, appendLog]);
   const toggleLeft = () =>
     setLeftOpen((value) => {
       try {

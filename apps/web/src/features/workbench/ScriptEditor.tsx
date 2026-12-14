@@ -3,6 +3,7 @@ import {
   FileCode2,
   FilePlus2,
   Loader2,
+  MapPin,
   Minus,
   PanelLeft,
   Play,
@@ -24,6 +25,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { runScript } from "./engineApi";
+
+import { AOI_FILE, AOI_SNIPPET_RUST } from "./aoiVariable";
 import {
   activeAfterClose,
   clampFontSize,
@@ -150,6 +153,8 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
   const api = useWorkbenchStore((s) => s.api);
   const connection = useWorkbenchStore((s) => s.connection);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
+  const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
   // Follow the theme actually painted on <html>, not a stored preference: the
   // Sandbox runs in its own desktop window, and a storage/THEME_EVENT that
   // arrives without applyTheme would leave this window's CSS variables
@@ -181,6 +186,8 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
   const [prefs, setPrefs] = useState<EditorPrefs>(() => loadEditorPrefs());
   const [restored, setRestored] = useState(false);
   const restoredRef = useRef(false);
+  // The live CodeMirror view, so the Insert AOI button can paste at the caret.
+  const editorViewRef = useRef<EditorView | null>(null);
 
   useEffect(() => {
     saveEditorPrefs(prefs);
@@ -193,6 +200,10 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     () => (activeTab ? activeTab.text.split("\n").length : 0),
     [activeTab],
   );
+  // What the toolbar says about the AOI variable next to the Insert button.
+  const aoiSummary = aoiDefined
+    ? `${aoiPolygon && aoiPolygon.length >= 3 ? `${aoiPolygon.length}-point ring` : "box AOI"} · ${AOI_FILE}`
+    : null;
 
   const listScripts = useCallback(async (): Promise<string[]> => {
     if (!api) return [];
@@ -389,6 +400,31 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
       setBusy(null);
     }
   }, [activeTab, appendLog, busy, onShowLog, persistTab]);
+
+  // Paste the AOI snippet where the caret is; with no live view (no tab
+  // open) append it to the end of the open document instead.
+  const insertAoiSnippet = useCallback(() => {
+    const view = editorViewRef.current;
+    if (view) {
+      const head = view.state.selection.main.head;
+      view.dispatch({ changes: { from: head, to: head, insert: AOI_SNIPPET_RUST } });
+      view.focus();
+      return;
+    }
+    if (!activeTab) return;
+    setTabs((current) =>
+      current.map((tab) =>
+        tab.path === activeTab.path
+          ? {
+              ...tab,
+              text: tab.text.endsWith("\n")
+                ? tab.text + AOI_SNIPPET_RUST
+                : `${tab.text}\n${AOI_SNIPPET_RUST}`,
+            }
+          : tab,
+      ),
+    );
+  }, [activeTab]);
 
   const submitCreate = useCallback(async () => {
     if (!api || !creating) return;
@@ -675,6 +711,25 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
           </div>
 
           <div className="flex shrink-0 items-center gap-1 px-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 gap-1 px-2 text-[11px]"
+              onClick={insertAoiSnippet}
+              disabled={!activeTab}
+              title={`Insert a snippet that reads ${AOI_FILE} at the cursor`}
+            >
+              <MapPin className="size-3" aria-hidden="true" />
+              Insert AOI
+            </Button>
+            {aoiSummary ? (
+              <span
+                className="max-w-44 truncate text-[10px] text-muted-foreground"
+                title={`The current AOI is published as ${AOI_FILE} in the workspace`}
+              >
+                {aoiSummary}
+              </span>
+            ) : null}
             <button
               type="button"
               aria-label="Toggle word wrap"
@@ -744,6 +799,9 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
               aria-label="Rust source"
               theme={dark ? [darkChrome, oneDark] : lightTheme}
               extensions={extensions}
+              onCreateEditor={(view) => {
+                editorViewRef.current = view;
+              }}
               editable={busy !== "save" && busy !== "run"}
               onChange={(value) => {
                 setTabs((current) =>

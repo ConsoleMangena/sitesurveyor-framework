@@ -159,4 +159,69 @@ describe("sandbox RunPanel", () => {
     });
     expect(useWorkbenchStore.getState().aoiPolygon).toBeNull();
   });
+
+  it("starts a time-series job and a dossier job from the Products section", async () => {
+    const timeseries = vi.fn(async () => ({ id: "job-ts", status: "queued" }) as never);
+    const dossier = vi.fn(async () => ({ id: "job-dossier", status: "queued" }) as never);
+    const api = { timeseries, dossier } as unknown as EngineApi;
+    // The store owns the guard; the mock just runs the submit the panel hands
+    // it, against the panel's api, like the real startJob does.
+    const startJob = vi.fn(async (submit: (a: EngineApi) => Promise<unknown>) => {
+      await submit(api);
+    });
+    useWorkbenchStore.setState({
+      api,
+      startJob: startJob as never,
+      aoiDefined: true,
+    });
+    render(<RunPanel />);
+    openSection(/Products/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Time series/ }));
+    await waitFor(() =>
+      expect(startJob).toHaveBeenCalledWith(expect.any(Function), "Time series", { needsAoi: true }),
+    );
+    expect(timeseries).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Dossier/ }));
+    await waitFor(() =>
+      expect(startJob).toHaveBeenCalledWith(expect.any(Function), "Generate dossier", { needsAoi: true }),
+    );
+    expect(dossier).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables the product buttons without an AOI, and says why", () => {
+    useWorkbenchStore.setState({ aoiDefined: false });
+    render(<RunPanel />);
+    openSection(/Products/);
+
+    expect(screen.getByRole("button", { name: /Time series/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Dossier/ })).toBeDisabled();
+    expect(screen.getByText(/No AOI yet/i)).toBeInTheDocument();
+  });
+
+  it("disables the product buttons while a job is busy", () => {
+    useWorkbenchStore.setState({
+      aoiDefined: true,
+      job: { id: "job-1", status: "running" } as never,
+    });
+    render(<RunPanel />);
+    openSection(/Products/);
+
+    expect(screen.getByRole("button", { name: /Time series/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Dossier/ })).toBeDisabled();
+  });
+
+  it("disables a product this engine build does not serve, with an amber note", () => {
+    useWorkbenchStore.setState({
+      aoiDefined: true,
+      health: { capabilities: { timeseries: false, dossier: true } } as never,
+    });
+    render(<RunPanel />);
+    openSection(/Products/);
+
+    expect(screen.getByRole("button", { name: /Time series/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Dossier/ })).toBeEnabled();
+    expect(screen.getByText(/no timeseries endpoint/i)).toBeInTheDocument();
+  });
 });

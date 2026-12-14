@@ -10,6 +10,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { EngineApi } from "./engineApi";
+import type { EngineHealth } from "./types";
 import ScriptEditor from "./ScriptEditor";
 import { saveScriptSession } from "./scriptEditorModel";
 import { useWorkbenchStore } from "./workbench-store";
@@ -53,6 +54,9 @@ describe("ScriptEditor", () => {
       connection: "ready",
       api: fakeApi() as unknown as EngineApi,
       log: [],
+      aoiDefined: false,
+      aoiPolygon: null,
+      health: null,
     });
   });
 
@@ -153,5 +157,41 @@ describe("ScriptEditor", () => {
     render(<ScriptEditor />);
     expect(await screen.findByText("Unsaved")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "alpha.rs" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("shows the AOI summary and inserts the AOI snippet at the cursor", async () => {
+    const user = userEvent.setup();
+    useWorkbenchStore.setState({
+      aoiDefined: true,
+      aoiPolygon: [
+        [29.3, -20],
+        [30.35, -20],
+        [30.35, -18.95],
+        [29.3, -18.95],
+      ],
+      health: { aoi: { lat: -19.5, lon: 29.85, half_deg: 0.12 } } as unknown as EngineHealth,
+    });
+    const { container } = render(<ScriptEditor />);
+    await user.click(await screen.findByRole("button", { name: "alpha.rs" }));
+    await screen.findByRole("tab", { name: "alpha.rs" });
+
+    // The current AOI is summarised next to the button.
+    expect(screen.getByText(/4-point ring · aoi\.geojson/)).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /Insert AOI/ }));
+    await waitFor(() =>
+      expect(container.querySelector(".cm-content")?.textContent).toContain(
+        'std::fs::read_to_string("aoi.geojson")',
+      ),
+    );
+  });
+
+  it("hides the AOI summary when no AOI is defined, and disables Insert AOI with no script open", async () => {
+    render(<ScriptEditor />);
+    await screen.findByRole("button", { name: "alpha.rs" });
+    // No AOI in the store: the toolbar says nothing about aoi.geojson.
+    expect(screen.queryByText(/aoi\.geojson/)).toBeNull();
+    // With no script open there is nowhere to paste the snippet.
+    expect(screen.getByRole("button", { name: /Insert AOI/ })).toBeDisabled();
   });
 });

@@ -5,6 +5,8 @@
 
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { postJobNotification } from "./jobNotifications";
+import type { JobInfo } from "./types";
 import { useWorkbenchStore } from "./workbench-store";
 
 export default function LogConsole() {
@@ -12,6 +14,25 @@ export default function LogConsole() {
   const job = useWorkbenchStore((s) => s.job);
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const prevJobRef = useRef<{ id: string; status: JobInfo["status"] } | null>(null);
+
+  // A job finishing (done or error) is also posted to the app's Notifications.
+  // Compare against the previous render's job so an unchanged job -- and a
+  // mount with no job -- do not re-notify.
+  useEffect(() => {
+    const prev = prevJobRef.current;
+    prevJobRef.current = job ? { id: job.id, status: job.status } : null;
+
+    if (!job || (job.status !== "done" && job.status !== "error")) return;
+
+    const firstFinish =
+      !prev ||
+      prev.id !== job.id ||
+      (prev.status !== "done" && prev.status !== "error");
+    if (firstFinish) {
+      void postJobNotification(job);
+    }
+  }, [job]);
 
   useEffect(() => {
     // Follow the stream only when the operator is already near the bottom;

@@ -10,9 +10,11 @@
  */
 
 import {
+  ChartLine,
   ChevronDown,
   Crosshair,
   Download,
+  FileText,
   Loader2,
   Waves,
 } from "lucide-react";
@@ -470,6 +472,8 @@ export default function RunPanel() {
   // An older engine without /fetch declines honestly instead of a dead
   // button; absent capabilities (health not loaded yet) assume available.
   const fetchCapable = capabilities?.fetch !== false;
+  const timeseriesCapable = capabilities?.timeseries !== false;
+  const dossierCapable = capabilities?.dossier !== false;
 
   // Collapsed sections carry their setting as a one-line summary.
   const targetSummary = aoi
@@ -534,6 +538,58 @@ export default function RunPanel() {
           {fetchCapable ? null : (
             <p className="mt-1.5 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
               This engine build has no fetch endpoint — restart the app to reload the engine it starts.
+            </p>
+          )}
+        </PanelSection>
+
+        <PanelSection title="Products" summary="time series · dossier">
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={busy || !aoiDefined || !timeseriesCapable}
+              onClick={() => {
+                // The guard is the store's; this only keeps a disabled control
+                // from doing anything if it is ever re-enabled out of order.
+                if (!aoiDefined) return;
+                void startJob(
+                  (api) => api.timeseries(),
+                  "Time series",
+                  { needsAoi: true },
+                );
+              }}
+              title={!aoiDefined ? NO_AOI_MESSAGE : !timeseriesCapable ? "This engine build does not serve timeseries — restart the app to reload the engine" : undefined}
+              className="flex flex-1 items-center justify-center gap-1 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
+            >
+              <ChartLine className="h-3 w-3" /> Time series
+            </button>
+            <button
+              type="button"
+              disabled={busy || !aoiDefined || !dossierCapable}
+              onClick={() => {
+                if (!aoiDefined) return;
+                void startJob(
+                  (api) => api.dossier(),
+                  "Generate dossier",
+                  { needsAoi: true },
+                );
+              }}
+              title={!aoiDefined ? NO_AOI_MESSAGE : !dossierCapable ? "This engine build does not serve dossier — restart the app to reload the engine" : undefined}
+              className="flex flex-1 items-center justify-center gap-1 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
+            >
+              <FileText className="h-3 w-3" /> Dossier
+            </button>
+          </div>
+          {aoiDefined ? null : (
+            <p className="mt-1.5 text-[10px] leading-snug text-muted-foreground">{NO_AOI_MESSAGE}</p>
+          )}
+          {timeseriesCapable ? null : (
+            <p className="mt-1.5 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+              This engine build has no timeseries endpoint — restart the app to reload the engine it starts.
+            </p>
+          )}
+          {dossierCapable ? null : (
+            <p className="mt-1.5 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+              This engine build has no dossier endpoint — restart the app to reload the engine it starts.
             </p>
           )}
         </PanelSection>
