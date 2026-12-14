@@ -47,14 +47,55 @@ jobs:
       - name: Install dependencies (all workspaces, incl. the Tauri CLI)
         run: npm ci
 
+      # An installer built against empty or expired deployment variables
+      # installs cleanly and then cannot sign anyone in, so this refuses to
+      # build one: the URL and the key must both exist, and they must name the
+      # same Supabase project (the key's `ref` claim is the project's ref).
       - name: Write frontend .env
         shell: bash
-        run: |
-          printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL" > apps/web/.env
-          printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY" >> apps/web/.env
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_ENGINE_URL: ${{ secrets.VITE_ENGINE_URL }}
+          VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
+        run: |
+          set -euo pipefail
+          for name in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not set in this repository's secrets"
+              exit 1
+            fi
+          done
+          python3 - <<'CHECK'
+          import base64, json, os, urllib.parse
+
+          url = os.environ["VITE_SUPABASE_URL"].strip().rstrip("/")
+          key = os.environ["VITE_SUPABASE_ANON_KEY"].strip()
+          host = urllib.parse.urlparse(url).hostname or ""
+          project = host.split(".")[0]
+          if key.startswith("sb_publishable_"):
+              print(f"{url} with a publishable key")
+          else:
+              payload = key.split(".")[1]
+              payload += "=" * (-len(payload) % 4)
+              ref = json.loads(base64.urlsafe_b64decode(payload)).get("ref")
+              if ref != project:
+                  raise SystemExit(
+                      f"VITE_SUPABASE_ANON_KEY belongs to project {ref}, "
+                      f"but VITE_SUPABASE_URL points at {project}"
+                  )
+              print(f"{url} with a key for {ref}")
+          CHECK
+          {
+            printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL"
+            printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY"
+            if [ -n "${VITE_ENGINE_URL:-}" ]; then
+              printf 'VITE_ENGINE_URL=%s\n' "$VITE_ENGINE_URL"
+            fi
+            if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
+              printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
+            fi
+          } > apps/web/.env
 
       - name: Build the web frontend (tauri-action runs from the repo root)
         run: npm --prefix apps/web run build

@@ -22,6 +22,8 @@ jobs:
       # placeholders so the build still runs.
       VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://test.supabase.co' }}
       VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'test-anon-key' }}
+      VITE_ENGINE_URL: ${{ secrets.VITE_ENGINE_URL }}
+      VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -45,14 +47,43 @@ jobs:
         run: npm ci
         working-directory: apps/web
 
+      # The URL and the key have to name the same project: a release built
+      # from one project's URL and another's key installs cleanly and then
+      # cannot sign anyone in. The key's `ref` claim is the project's ref.
       - name: Write frontend .env
         shell: bash
         working-directory: apps/web
         run: |
           set -euo pipefail
+          python3 - <<'CHECK'
+          import base64, json, os, urllib.parse
+
+          url = os.environ["VITE_SUPABASE_URL"].strip().rstrip("/")
+          key = os.environ["VITE_SUPABASE_ANON_KEY"].strip()
+          host = urllib.parse.urlparse(url).hostname or ""
+          project = host.split(".")[0]
+          if key.startswith("sb_publishable_"):
+              print(f"{url} with a publishable key")
+          else:
+              payload = key.split(".")[1]
+              payload += "=" * (-len(payload) % 4)
+              ref = json.loads(base64.urlsafe_b64decode(payload)).get("ref")
+              if ref != project:
+                  raise SystemExit(
+                      f"VITE_SUPABASE_ANON_KEY belongs to project {ref}, "
+                      f"but VITE_SUPABASE_URL points at {project}"
+                  )
+              print(f"{url} with a key for {ref}")
+          CHECK
           {
             printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL"
             printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY"
+            if [ -n "${VITE_ENGINE_URL:-}" ]; then
+              printf 'VITE_ENGINE_URL=%s\n' "$VITE_ENGINE_URL"
+            fi
+            if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
+              printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
+            fi
           } > .env
 
       - name: Build web app
