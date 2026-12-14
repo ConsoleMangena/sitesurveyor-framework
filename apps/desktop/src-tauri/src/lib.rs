@@ -333,6 +333,7 @@ pub fn run() {
             engine::engine_status,
             engine::workbench_open,
             python_env::engine_python_report,
+            python_env::engine_sources,
             python_env::engine_set_python,
             python_env::engine_install_requirements,
             python_env::engine_prepare_env

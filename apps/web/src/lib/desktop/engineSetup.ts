@@ -77,6 +77,32 @@ export function reportState(report: PythonReport): "ready" | "incomplete" | "unu
 
 export const pythonSetupAvailable = () => isTauri();
 
+/**
+ * Where the engine sources live, if this install carries them.
+ *
+ * A Store or installed build ships the shell and the web assets and not the
+ * Python pipeline, so local mode has nowhere to run from. That is a different
+ * sentence from "there is no Python here", and the screen has to be able to say
+ * which one is true.
+ */
+export interface EngineSources {
+  dir: string | null;
+  error: string | null;
+}
+
+export async function engineSources(): Promise<EngineSources | null> {
+  if (!isTauri()) return null;
+  try {
+    const payload = await invokeShell<EngineSources>("engine_sources");
+    if (payload && typeof payload === "object" && ("dir" in payload || "error" in payload)) {
+      return payload;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Every interpreter the shell could find, already probed. */
 export async function listPythons(): Promise<PythonReport[]> {
   if (!isTauri()) return [];

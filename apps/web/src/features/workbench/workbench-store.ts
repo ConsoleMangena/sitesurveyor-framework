@@ -59,6 +59,8 @@ function refused(error: unknown): boolean {
 
 interface WorkbenchState {
   connection: Connection;
+  /** Why the last connect attempt failed, in the engine's own words. */
+  connectionError: string | null;
   api: EngineApi | null;
   health: EngineHealth | null;
   hasApiKey: boolean;
@@ -163,6 +165,7 @@ async function pushStoredSecrets(api: EngineApi): Promise<void> {
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   connection: "connecting",
   engineMode: storedEngineMode(),
+  connectionError: null,
   api: null,
   health: null,
   hasApiKey: false,
@@ -359,7 +362,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       mode: get().engineMode,
     });
     if (!connection) {
-      set({ connection: "offline", api: null });
+      set({
+        connection: "offline",
+        api: null,
+        connectionError: "no engine answered on this machine, and no hosted engine was reachable",
+      });
       return;
     }
     // Both credentials travel: an explicit token (desktop) wins, otherwise the
@@ -369,12 +376,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       token: connection.token,
       tokenSource: engineAccessToken,
     });
-    set({ connection: "ready", api });
+    set({ connection: "ready", api, connectionError: null });
     await pushStoredSecrets(api);
     try {
       await get().refresh();
     } catch (error) {
-      set({ connection: refused(error) ? "refused" : "offline", api: null });
+      set({
+        connection: refused(error) ? "refused" : "offline",
+        api: null,
+        connectionError: error instanceof Error ? error.message : String(error),
+      });
     }
   },
 

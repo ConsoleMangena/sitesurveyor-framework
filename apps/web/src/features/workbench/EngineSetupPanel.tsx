@@ -21,6 +21,7 @@ import {
   ENGINE_PACKAGES,
   choosePythons,
   describeReport,
+  engineSources,
   installCommand,
   installInto,
   interpreterCommand,
@@ -28,6 +29,7 @@ import {
   prepareEnvironment,
   pythonSetupAvailable,
   reportState,
+  type EngineSources,
   type PythonReport,
 } from "@/lib/desktop/engineSetup";
 
@@ -162,9 +164,13 @@ function BackendChoice() {
 export default function EngineSetupPanel({ onReady, children }: EngineSetupProps) {
   const available = pythonSetupAvailable();
   const [reports, setReports] = useState<PythonReport[] | null>(null);
+  const [sources, setSources] = useState<EngineSources | null>(null);
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Why the last connection failed, when the store knows: "the engine refused
+  // this session" is a credential problem and no amount of Python fixes it.
+  const connectionError = useWorkbenchStore((s) => s.connectionError);
 
   const refresh = useCallback(async () => {
     if (!available) return;
@@ -174,6 +180,11 @@ export default function EngineSetupPanel({ onReady, children }: EngineSetupProps
       setReports([]);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
+  }, [available]);
+
+  useEffect(() => {
+    if (!available) return;
+    void (async () => setSources(await engineSources()))();
   }, [available]);
 
   useEffect(() => {
@@ -249,7 +260,27 @@ export default function EngineSetupPanel({ onReady, children }: EngineSetupProps
           GDAL to install separately: the rasterio and pyproj wheels carry their own.
         </p>
 
-        {!available ? (
+        {connectionError ? (
+          <p className="flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-400">
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+            The engine answered but refused this session: {connectionError}. Sign in again, then reconnect.
+          </p>
+        ) : null}
+
+        {sources && sources.dir === null ? (
+          <div className="space-y-1.5 rounded border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+            <p>
+              This install does not carry the engine sources, so{" "}
+              <span className="font-semibold">This machine</span> has nothing to run here. That is
+              how the installer is built: it ships the shell, not the Python pipeline.
+            </p>
+            <p>
+              Use the cloud workspace below; it needs no Python at all. To run the pipeline locally,
+              point <code className="rounded bg-muted px-1">SITESURVEYOR_ENGINE_DIR</code> at an{" "}
+              <code className="rounded bg-muted px-1">apps/engine</code> checkout and reopen the app.
+            </p>
+          </div>
+        ) : !available ? (
           <p className="rounded border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
             The desktop shell is what finds interpreters. In a browser, connect to a hosted engine below.
           </p>

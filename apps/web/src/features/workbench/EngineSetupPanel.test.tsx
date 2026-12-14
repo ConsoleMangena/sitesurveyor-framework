@@ -20,9 +20,12 @@ vi.mock("@/lib/desktop/tauri", () => ({
 // The panel offers the backend choice, so it reads the Sandbox store. Mocking it
 // keeps this test about the choice, not about connecting.
 const setEngineMode = vi.fn(async () => {});
+// Set per test: the panel shows the engine's own words when a connection was
+// refused, and an install with no sources instead of "no Python was found".
+const storeState = { connectionError: null as string | null };
 vi.mock("./workbench-store", () => ({
   useWorkbenchStore: (select: (state: unknown) => unknown) =>
-    select({ engineMode: "cloud", setEngineMode }),
+    select({ engineMode: "cloud", setEngineMode, connectionError: storeState.connectionError }),
 }));
 
 const READY: PythonReport = {
@@ -106,6 +109,36 @@ describe("engine setup panel", () => {
     );
     // The install's own output is shown, not swallowed.
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("engine_python_report", undefined));
+  });
+
+  it("says an installed build has no engine sources instead of blaming Python", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "engine_sources") {
+        return {
+          dir: null,
+          error:
+            "Local engine unavailable: this install carries no apps/engine sources.",
+        };
+      }
+      if (cmd === "engine_python_report") return [READY];
+      return { ok: true, log: "", python: null };
+    });
+
+    render(<EngineSetupPanel />);
+
+    expect(await screen.findByText(/does not carry the engine sources/)).toBeInTheDocument();
+    // No offer to build an environment that has no requirements file to read.
+    expect(screen.queryByRole("button", { name: /Build a private environment/ })).toBeNull();
+    expect(screen.queryByText(/No Python was found/)).toBeNull();
+  });
+
+  it("repeats the engine's refusal when the session was not accepted", async () => {
+    storeState.connectionError = "HTTP 403: this account belongs to no workspace yet";
+    render(<EngineSetupPanel />);
+
+    expect(await screen.findByText(/refused this session/)).toBeInTheDocument();
+    expect(screen.getByText(/belongs to no workspace yet/)).toBeInTheDocument();
+    storeState.connectionError = null;
   });
 
   it("keeps the hosted-engine form available as the other road", async () => {

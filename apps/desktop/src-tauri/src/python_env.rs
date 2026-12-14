@@ -349,7 +349,7 @@ fn probe_choice(choice: &PythonChoice) -> PythonReport {
 /// Every interpreter worth asking, in the order a user would expect them:
 /// the managed environment, the choice they made, the checkout's own venv,
 /// the py launcher's newest Pythons, then whatever `python` means on PATH.
-fn candidates(app: &AppHandle, engine: &Path) -> Vec<PythonChoice> {
+fn candidates(app: &AppHandle, engine: Option<&Path>) -> Vec<PythonChoice> {
     let mut out: Vec<PythonChoice> = Vec::new();
     let mut push = |program: PathBuf, args: Vec<String>| {
         let program = program.to_string_lossy().to_string();
@@ -364,13 +364,15 @@ fn candidates(app: &AppHandle, engine: &Path) -> Vec<PythonChoice> {
     if let Some(choice) = saved_choice(app) {
         push(PathBuf::from(choice.program), choice.args);
     }
-    let checkout = if cfg!(windows) {
-        engine.join(".venv").join("Scripts").join("python.exe")
-    } else {
-        engine.join(".venv").join("bin").join("python")
-    };
-    if checkout.exists() {
-        push(checkout, Vec::new());
+    if let Some(engine) = engine {
+        let checkout = if cfg!(windows) {
+            engine.join(".venv").join("Scripts").join("python.exe")
+        } else {
+            engine.join(".venv").join("bin").join("python")
+        };
+        if checkout.exists() {
+            push(checkout, Vec::new());
+        }
     }
 
     if cfg!(windows) {
@@ -395,10 +397,41 @@ fn candidates(app: &AppHandle, engine: &Path) -> Vec<PythonChoice> {
     out
 }
 
+/// Whether this install carries the engine sources local mode needs.
+///
+/// Installed builds ship the shell and the web assets, not the Python pipeline,
+/// so the honest answer on a Store install is "no". The screen uses it to stop
+/// offering an environment build that has no requirements file to read.
+#[derive(serde::Serialize)]
+pub struct EngineSources {
+    pub dir: Option<String>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub fn engine_sources() -> EngineSources {
+    match crate::engine::engine_dir_for_setup() {
+        Ok(path) => EngineSources {
+            dir: Some(path.display().to_string()),
+            error: None,
+        },
+        Err(error) => EngineSources {
+            dir: None,
+            error: Some(error),
+        },
+    }
+}
+
 /// Every candidate that answered, with the saved one first.
+///
+/// A missing engine checkout is not a reason to report that no Python exists:
+/// the two facts are different, and an installed app usually has interpreters
+/// and no sources. The checkout only contributes one extra candidate (its venv),
+/// so the list is built without it and the screen says separately that local
+/// mode has nowhere to run from.
 pub fn report(app: &AppHandle) -> Result<Vec<PythonReport>, String> {
-    let engine = crate::engine::engine_dir_for_setup()?;
-    let choices = candidates(app, &engine);
+    let engine = crate::engine::engine_dir().ok();
+    let choices = candidates(app, engine.as_deref());
     let mut reports: Vec<PythonReport> = Vec::new();
     for choice in choices {
         let report = probe_choice(&choice);
@@ -426,7 +459,7 @@ pub fn resolve(app: &AppHandle, engine: &Path) -> Result<PythonChoice, String> {
         ));
     }
 
-    let choices = candidates(app, engine);
+    let choices = candidates(app, Some(engine));
     let mut first_problem: Option<String> = None;
     for choice in choices {
         let report = probe_choice(&choice);
