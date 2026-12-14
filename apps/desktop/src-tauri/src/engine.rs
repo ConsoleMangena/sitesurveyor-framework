@@ -41,13 +41,11 @@
 //! stops the engine. A crash can leave one stale container behind, which is why
 //! `engine_start` removes anything of that name before it runs a new one.
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use bollard::auth::DockerCredentials;
 use bollard::models::{
@@ -321,11 +319,26 @@ struct Client {
 /// lock only ever caches a success.
 static CLIENT: tokio::sync::Mutex<Option<Client>> = tokio::sync::Mutex::const_new(None);
 
+/// One start/stop at a time: two windows racing on the fixed container name
+/// can remove each other's container mid-create.
+static START_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The connected daemon, probing the candidate endpoints until one answers
 /// `ping`. `Ok` carries which runtime answered (`kiri`, `docker` or `custom`).
 async fn client() -> Result<Client, String> {
-    if let Some(found) = CLIENT.lock().await.as_ref() {
-        return Ok(found.clone());
+    {
+        let mut slot = CLIENT.lock().await;
+        if let Some(found) = slot.as_ref() {
+            // The cache is only a hint: a daemon that restarted must not keep
+            // answering as if it were still there.
+            if tokio::time::timeout(PROBE_TIMEOUT, found.docker.ping())
+                .await
+                .is_ok()
+            {
+                return Ok(found.clone());
+            }
+            *slot = None;
+        }
     }
 
     for (label, endpoint) in candidate_endpoints() {
@@ -408,6 +421,24 @@ async fn container_image(docker: &Docker) -> Option<String> {
     info.config.and_then(|config| config.image)
 }
 
+/// The `ENGINE_API_TOKEN` a running container was created with, if any.
+/// The container's env is the source of truth: the token file may have been
+/// lost or regenerated while the container kept running with the old value.
+async fn container_env_token(docker: &Docker) -> Option<String> {
+    let info = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        docker.inspect_container(CONTAINER_NAME, None::<InspectContainerOptions>),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    info.config?
+        .env?
+        .iter()
+        .find_map(|entry| entry.strip_prefix("ENGINE_API_TOKEN="))
+        .map(str::to_string)
+}
+
 /// Whether a running container may be reused for the image a start wants.
 /// Only an exact match may: a container left by an older shell release
 /// keeps serving its old binary forever otherwise, and the status line
@@ -481,15 +512,21 @@ async fn container_logs(docker: &Docker) -> String {
         ..Default::default()
     };
     let stream = docker.logs(CONTAINER_NAME, Some(options));
-    let mut text = String::new();
     let mut stream = std::pin::pin!(stream);
-    while let Some(chunk) = stream.next().await {
-        match chunk {
-            Ok(line) => text.push_str(&line.to_string()),
-            Err(error) => return format!("could not read the container log: {error}"),
+    let read = async {
+        let mut text = String::new();
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(line) => text.push_str(&line.to_string()),
+                Err(error) => return format!("could not read the container log: {error}"),
+            }
         }
-    }
-    let text = text.trim().to_string();
+        text
+    };
+    let text = match tokio::time::timeout(PROBE_TIMEOUT, read).await {
+        Ok(text) => text.trim().to_string(),
+        Err(_) => return "reading the container log timed out".to_string(),
+    };
     if text.is_empty() {
         "the container log printed nothing".to_string()
     } else {
@@ -549,7 +586,9 @@ async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(
     };
     let mut stream = std::pin::pin!(docker.create_image(Some(options), None, registry_auth()));
 
-    let result: Result<(), bollard::errors::Error> = async {
+    // The whole pull sits inside the timeout: a registry that accepts the
+    // connection and then stalls must not hang the start forever.
+    let pull = async {
         while let Some(item) = stream.next().await {
             let info = item?;
             let status = info.status.unwrap_or_default();
@@ -569,9 +608,8 @@ async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(
                 }),
             );
         }
-        Ok(())
-    }
-    .await;
+        Ok::<(), bollard::errors::Error>(())
+    };
 
     // Wrap the whole pull in the pull timeout: a stalled registry must not
     // hang the start forever.
@@ -585,14 +623,14 @@ async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(
         );
     };
 
-    match tokio::time::timeout(PULL_TIMEOUT, async { result }).await {
+    match tokio::time::timeout(PULL_TIMEOUT, pull).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) if local_exists => {
             local_fallback(format!("pull failed ({error})"));
             Ok(())
         }
         Ok(Err(error)) if is_unauthorized(&error) => Err(format!(
-            "could not pull {image}: the registry asked for a login, so the package is private. Make ghcr.io/{IMAGE_REPOSITORY} public, point {IMAGE_OVERRIDE_ENV} at a public image, or set {REGISTRY_AUTH_ENV} to username:token."
+            "could not pull {image}: the registry asked for a login, so the package is private. Make {IMAGE_REPOSITORY} public, point {IMAGE_OVERRIDE_ENV} at a public image, or set {REGISTRY_AUTH_ENV} to username:token."
         )),
         Ok(Err(error)) => Err(format!(
             "could not pull {image}: {error}. Check the network connection and that the tag exists."
@@ -672,38 +710,23 @@ fn ensure_token(engine_dir: &Path) -> Result<String, String> {
     let token = generate_token();
     std::fs::write(&path, &token)
         .map_err(|error| format!("could not write {}: {error}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
     Ok(token)
 }
 
-/// Nanoseconds on the wall clock, for mixing into a token.
-fn elapsed_nanos() -> u128 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(elapsed) => elapsed.as_nanos(),
-        Err(_) => 0,
-    }
-}
-
-/// A fresh 48 hex character token.
-///
-/// `std` has no random source and the shell should not grow a dependency for
-/// one secret. Two `RandomState`s — each seeded separately from the operating
-/// system's entropy — are each fed three different inputs, which yields 96 hex
-/// characters; the token is the first 48 of them.
+/// A fresh 48 hex character token, from the operating system's CSPRNG
+/// (getrandom: BCryptGenRandom on Windows, getrandom(2) on unix).
 fn generate_token() -> String {
-    let mut token = String::with_capacity(2 * 3 * 16);
-
-    for seed in 0..2u64 {
-        let state = RandomState::new();
-        for input in 0..3u64 {
-            let mut hasher = state.build_hasher();
-            hasher.write_u64(seed);
-            hasher.write_u64(input);
-            hasher.write_u128(elapsed_nanos());
-            token.push_str(&format!("{:016x}", hasher.finish()));
-        }
+    let mut bytes = [0u8; TOKEN_LEN / 2];
+    getrandom::fill(&mut bytes).expect("OS randomness for the engine token");
+    let mut token = String::with_capacity(TOKEN_LEN);
+    for byte in bytes {
+        token.push_str(&format!("{byte:02x}"));
     }
-
-    token.truncate(TOKEN_LEN);
     token
 }
 
@@ -725,13 +748,17 @@ fn free_port() -> Result<u16, String> {
 }
 
 /// Whether the engine answers `/health` yet, polling for up to [`READY_TIMEOUT`].
-fn engine_is_ready(port: u16) -> bool {
-    let deadline = Instant::now() + READY_TIMEOUT;
-    while Instant::now() < deadline {
-        if health_answers(port) {
+/// Async: the blocking socket probe runs on the blocking pool, not a tokio worker.
+async fn engine_is_ready(port: u16) -> bool {
+    let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+    while tokio::time::Instant::now() < deadline {
+        let answers = tokio::task::spawn_blocking(move || health_answers(port))
+            .await
+            .unwrap_or(false);
+        if answers {
             return true;
         }
-        std::thread::sleep(READY_INTERVAL);
+        tokio::time::sleep(READY_INTERVAL).await;
     }
     false
 }
@@ -918,6 +945,7 @@ async fn start_engine(app: &AppHandle) -> Result<EngineStatus, String> {
 
 /// The work behind `engine_start`, with no status bookkeeping.
 async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
+    let _start_guard = START_LOCK.lock().await;
     let image = engine_image();
     let found = runtime_available().await?;
     let docker = &found.docker;
@@ -950,11 +978,12 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
             local_image_id(docker, &image).await.as_deref(),
         )
     {
+        let token = container_env_token(docker).await.unwrap_or(token);
         let port = published_port(docker).await.ok_or_else(|| {
             format!("the {CONTAINER_NAME} container is running but publishes no port")
         })?;
 
-        if !engine_is_ready(port) {
+        if !engine_is_ready(port).await {
             return Err(format!(
                 "the {CONTAINER_NAME} container is running on 127.0.0.1:{port} but {HEALTH_ROUTE} did not answer within {} seconds. Last log lines:\n{}",
                 READY_TIMEOUT.as_secs(),
@@ -1021,7 +1050,7 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
     })?
     .map_err(|error| format!("could not start the engine container: {error}"))?;
 
-    if !engine_is_ready(port) {
+    if !engine_is_ready(port).await {
         return Err(format!(
             "the engine container started but {HEALTH_ROUTE} did not answer on 127.0.0.1:{port} within {} seconds. Last log lines:\n{}",
             READY_TIMEOUT.as_secs(),
@@ -1119,6 +1148,7 @@ pub async fn engine_start(app: AppHandle) -> Result<EngineStatus, String> {
 /// Stops the engine container.
 #[tauri::command]
 pub async fn engine_stop(_app: AppHandle) -> Result<(), String> {
+    let _start_guard = START_LOCK.lock().await;
     stop_container()
 }
 
@@ -1136,7 +1166,10 @@ pub async fn engine_stats() -> Option<EngineStats> {
         one_shot: true,
     };
     let mut stream = std::pin::pin!(found.docker.stats(CONTAINER_NAME, Some(options)));
-    let stats = stream.next().await?.ok()?;
+    let stats = match tokio::time::timeout(PROBE_TIMEOUT, stream.next()).await {
+        Ok(Some(Ok(stats))) => stats,
+        _ => return None,
+    };
 
     let cpu = stats.cpu_stats.unwrap_or_default();
     let precpu = stats.precpu_stats.unwrap_or_default();
@@ -1292,6 +1325,22 @@ fn state_path(state: &Path, relative: &str) -> Result<PathBuf, String> {
             std::path::Component::Normal(part) => resolved.push(part),
             std::path::Component::CurDir => {}
             _ => return Err(format!("'{relative}' leaves the workspace")),
+        }
+    }
+    // Containment on the real filesystem too: a symlink planted inside the
+    // workspace must not let a script path read or write outside it. Check the
+    // deepest existing ancestor, so not-yet-created targets are covered.
+    if let Ok(real_state) = state.canonicalize() {
+        let mut ancestor = resolved.clone();
+        while !ancestor.exists() {
+            match ancestor.parent() {
+                Some(parent) => ancestor = parent.to_path_buf(),
+                None => break,
+            }
+        }
+        let real = ancestor.canonicalize().unwrap_or(ancestor);
+        if !real.starts_with(&real_state) {
+            return Err(format!("'{relative}' leaves the workspace"));
         }
     }
     Ok(resolved)
@@ -1467,7 +1516,10 @@ fn sanitize_workspace_id(raw: &str) -> String {
             }
         })
         .collect();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+    // Mirror the engine's sanitize exactly, dots included, so the shell and
+    // the engine always agree on which folder an id means.
+    let cleaned = cleaned.trim_matches('.').to_string();
+    if cleaned.is_empty() {
         "default".to_string()
     } else {
         cleaned

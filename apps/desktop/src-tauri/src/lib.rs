@@ -131,6 +131,20 @@ fn deep_link_to_app_path(url: &str) -> Option<String> {
         return None;
     }
 
+    // Never let a deep link name a URL scheme: `sitesurveyor://app/javascript:...`
+    // would be eval'd in the webview's origin, which holds the Tauri IPC. A
+    // scheme-like head (letters, then `:` before any `/`) is refused.
+    let scheme_like = path
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .filter(|&index| path.as_bytes()[index] == b':')
+        .map(|index| &path[..index])
+        .is_some_and(|head| {
+            head.len() > 1 && head.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        });
+    if scheme_like {
+        return None;
+    }
+
     Some(format!("{path}{tail}"))
 }
 
