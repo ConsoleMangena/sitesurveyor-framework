@@ -131,17 +131,12 @@ fn deep_link_to_app_path(url: &str) -> Option<String> {
         return None;
     }
 
-    // Never let a deep link name a URL scheme: `sitesurveyor://app/javascript:...`
-    // would be eval'd in the webview's origin, which holds the Tauri IPC. A
-    // scheme-like head (letters, then `:` before any `/`) is refused.
-    let scheme_like = path
-        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
-        .filter(|&index| path.as_bytes()[index] == b':')
-        .map(|index| &path[..index])
-        .is_some_and(|head| {
-            head.len() > 1 && head.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-        });
-    if scheme_like {
+    // Never let a deep link name a URL scheme: `.../javascript:alert(1)` would
+    // be eval'd in the webview's origin, which holds the Tauri IPC. Reject any
+    // `:` in the first path segment, with or without a leading slash.
+    let bare = path.strip_prefix('/').unwrap_or(path);
+    let first_segment = bare.split('/').next().unwrap_or(bare);
+    if first_segment.contains(':') {
         return None;
     }
 
@@ -429,4 +424,33 @@ pub fn run() {
                 }
             }
         });
+}
+#[cfg(test)]
+mod deep_link_tests {
+    use super::deep_link_to_app_path;
+
+    #[test]
+    fn auth_callback_and_plain_paths_pass_through() {
+        assert_eq!(
+            deep_link_to_app_path("sitesurveyor://app/auth/callback?code=abc"),
+            Some("/auth/callback?code=abc".to_string())
+        );
+        assert_eq!(
+            deep_link_to_app_path("sitesurveyor://app/workbench"),
+            Some("/workbench".to_string())
+        );
+    }
+
+    #[test]
+    fn scheme_like_paths_are_refused() {
+        assert_eq!(
+            deep_link_to_app_path("sitesurveyor://app/javascript:alert(1)"),
+            None
+        );
+        assert_eq!(
+            deep_link_to_app_path("sitesurveyor://app/data:text/html,<b>x</b>"),
+            None
+        );
+        assert_eq!(deep_link_to_app_path("sitesurveyor://app"), None);
+    }
 }

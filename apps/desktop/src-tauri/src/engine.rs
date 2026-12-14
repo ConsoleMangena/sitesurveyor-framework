@@ -625,13 +625,15 @@ async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(
 
     match tokio::time::timeout(PULL_TIMEOUT, pull).await {
         Ok(Ok(())) => Ok(()),
+        // A private package is actionable even when a stale local image
+        // exists — say so instead of silently running the old bits.
+        Ok(Err(error)) if is_unauthorized(&error) => Err(format!(
+            "could not pull {image}: the registry asked for a login, so the package is private. Make {IMAGE_REPOSITORY} public, point {IMAGE_OVERRIDE_ENV} at a public image, or set {REGISTRY_AUTH_ENV} to username:token."
+        )),
         Ok(Err(error)) if local_exists => {
             local_fallback(format!("pull failed ({error})"));
             Ok(())
         }
-        Ok(Err(error)) if is_unauthorized(&error) => Err(format!(
-            "could not pull {image}: the registry asked for a login, so the package is private. Make {IMAGE_REPOSITORY} public, point {IMAGE_OVERRIDE_ENV} at a public image, or set {REGISTRY_AUTH_ENV} to username:token."
-        )),
         Ok(Err(error)) => Err(format!(
             "could not pull {image}: {error}. Check the network connection and that the tag exists."
         )),
@@ -708,12 +710,25 @@ fn ensure_token(engine_dir: &Path) -> Result<String, String> {
     }
 
     let token = generate_token();
-    std::fs::write(&path, &token)
-        .map_err(|error| format!("could not write {}: {error}", path.display()))?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        // mode applies at creation, so the secret is never world-readable;
+        // the set_permissions below repairs a pre-existing loose file.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, token.as_bytes()))
+            .map_err(|error| format!("could not write {}: {error}", path.display()))?;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(&path, &token)
+            .map_err(|error| format!("could not write {}: {error}", path.display()))?;
     }
     Ok(token)
 }
@@ -955,22 +970,18 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
     let token = ensure_token(&engine_dir)?;
     seed_script_scaffold(&state)?;
 
-    // Pull first: freshness is decided against the image as it is now, not
-    // as it was when some earlier launch fetched it. A failed pull with no
-    // local image errors — unless the container already running can simply
-    // be reused below, which is checked before the error propagates.
-    let pull = ensure_image(app, docker, &image).await;
-
-    // A container of that name that is already up was started by an earlier
-    // launch. Its port and its token were fixed at create time, so reuse
-    // both — the page needs the token the engine actually has — and only
-    // check that the engine behind them is alive. But only when it runs the
-    // image this start wants, by name and by ID: a container from an older
-    // shell release would otherwise keep answering with its old binary
-    // forever while the status line reports the new image, and a rebuilt
-    // image under the same tag (the local dev loop) is the same trap. A
-    // mismatch falls through to recreate below, with the pull already done
-    // and the old container untouched until the new image is in hand.
+    // Reuse first, pull only when recreating: a container of that name that
+    // is already up was started by an earlier launch, and reusing it is pure
+    // inspects — no registry round-trip, so a stalled registry cannot add
+    // minutes to every start of an already-running engine. Its port and its
+    // token were fixed at create time, so reuse both — the page needs the
+    // token the engine actually has — and only check that the engine behind
+    // them is alive. But only when it runs the image this start wants, by
+    // name and by ID: a container from an older shell release would otherwise
+    // keep answering with its old binary forever while the status line
+    // reports the new image, and a rebuilt image under the same tag (the local
+    // dev loop) is the same trap. A mismatch falls through to recreate
+    // below, with the old container untouched until the new image is in hand.
     if container_running(docker).await
         && image_matches(container_image(docker).await.as_deref(), &image)
         && image_ids_match(
@@ -994,7 +1005,11 @@ async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
         return Ok(EngineStatus::up(&image, token, port, found.runtime));
     }
 
-    pull?;
+    // Recreating: pull first, so freshness is decided against the image as it
+    // is now, not as it was when some earlier launch fetched it. A failed pull
+    // with no local image errors; with one, the local image is used and the
+    // failure is streamed to the page.
+    ensure_image(app, docker, &image).await?;
 
     // A stopped container keeps the name and create refuses a name that
     // exists, so anything left behind — by a crash, by a quit that could not
@@ -1149,7 +1164,58 @@ pub async fn engine_start(app: AppHandle) -> Result<EngineStatus, String> {
 #[tauri::command]
 pub async fn engine_stop(_app: AppHandle) -> Result<(), String> {
     let _start_guard = START_LOCK.lock().await;
-    stop_container()
+    stop_container_async().await
+}
+
+/// The async work behind `engine_stop`. The sync `stop_container` builds its
+/// own current-thread runtime and calls `block_on` — calling that from a
+/// Tauri command (already on the app runtime) panics with "Cannot start a
+/// runtime from within a runtime", so the command path awaits here instead.
+/// The sync variant stays for `RunEvent::Exit`, where no runtime exists yet.
+async fn stop_container_async() -> Result<(), String> {
+    let found = match client().await {
+        Ok(found) => found,
+        // No runtime means no container of ours to leave behind.
+        Err(_) => {
+            set_last_error(None);
+            return Ok(());
+        }
+    };
+    let result = tokio::time::timeout(
+        REMOVE_TIMEOUT,
+        found.docker.remove_container(
+            CONTAINER_NAME,
+            Some(RemoveContainerOptions {
+                force: true,
+                ..Default::default()
+            }),
+        ),
+    )
+    .await;
+    match result {
+        Ok(Ok(_)) => {
+            set_last_error(None);
+            Ok(())
+        }
+        // Nothing to stop: the outcome the stop wanted anyway.
+        Ok(Err(error)) if is_not_found(&error) => {
+            set_last_error(None);
+            Ok(())
+        }
+        Ok(Err(error)) => {
+            let message = format!("could not stop the engine container: {error}");
+            set_last_error(Some(message.clone()));
+            Err(message)
+        }
+        Err(_) => {
+            let message = format!(
+                "stopping the engine container did not finish within {} seconds",
+                REMOVE_TIMEOUT.as_secs()
+            );
+            set_last_error(Some(message.clone()));
+            Err(message)
+        }
+    }
 }
 
 /// One snapshot of the engine container's CPU and memory, for the Sandbox's
