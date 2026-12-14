@@ -81,8 +81,10 @@ const lightTheme = EditorView.theme(
  * fine on the app's near-black ground) but repaints the frame — editor
  * ground, gutters, active line, selection, cursor, tooltips — with the app's
  * own dark tokens, so the editor sits inside the panel instead of showing
- * oneDark's blue-grey (#282c34) next to --background #1a1a1a. Listed after
- * oneDark in the extensions, so these rules win.
+ * oneDark's blue-grey (#282c34) next to --background #1a1a1a. CodeMirror mounts
+ * style modules in reverse extension order, so the FIRST extension wins a
+ * style conflict — darkChrome is listed before oneDark and oneDark then
+ * only contributes its syntax colors.
  */
 const darkChrome = EditorView.theme(
   {
@@ -432,9 +434,9 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         },
       },
     ]),
-    // Dark mode: oneDark's syntax highlighting plus the app-token chrome on
-    // top (later extensions win), so the frame matches the panel.
-    ...(dark ? [oneDark, darkChrome] : [lightTheme]),
+    // Dark mode: app-token chrome first (it wins style conflicts), then oneDark
+    // for the syntax colors only.
+    ...(dark ? [darkChrome, oneDark] : [lightTheme]),
   ];
 
   if (connection !== "ready" || !api) {
