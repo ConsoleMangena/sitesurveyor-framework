@@ -191,18 +191,25 @@ pub fn stats(
         .map_err(|error| format!("'{id}' is not a readable TIFF: {error}"))?;
     // Multi-band files store one band per directory; honour the band the
     // layer tree asked for instead of always reading the first.
-    if let Some(index) = band
-        .and_then(|raw| raw.trim().parse::<usize>().ok())
-        .filter(|n| *n >= 1)
-        .map(|n| n - 1)
-    {
+    if let Some(raw) = band {
+        let parsed = raw.trim().parse::<usize>().ok().filter(|n| *n >= 1);
+        let Some(band_number) = parsed else {
+            return Err(format!("band '{raw}' is not a 1-based band number"));
+        };
         decoder
-            .seek_to_image(index)
-            .map_err(|error| format!("'{id}' has no band {}: {error}", index + 1))?;
+            .seek_to_image(band_number - 1)
+            .map_err(|error| format!("'{id}' has no band {band_number}: {error}"))?;
     }
     let (width, height) = decoder
         .dimensions()
         .map_err(|error| format!("'{id}' has no dimensions: {error}"))?;
+    // Cap before decoding: the sample check below must not be what stands
+    // between a huge file and the decode allocation.
+    if (width as u64) * (height as u64) > MAX_SAMPLES as u64 {
+        return Err(format!(
+            "'{id}' holds {width}×{height} samples; statistics are capped at {MAX_SAMPLES}"
+        ));
+    }
 
     let image = decoder
         .read_image()

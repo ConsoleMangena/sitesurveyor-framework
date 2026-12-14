@@ -79,7 +79,8 @@ pub async fn download(
     Query(query): Query<DirectoryQuery>,
 ) -> Result<Response, ApiError> {
     let ws = ws_for(&state, &ws_id)?;
-    let name = super::percent_decode(&name);
+    // Axum's Path extractor already percent-decoded `name` once.
+
     let directory = query.dir.unwrap_or_else(|| "out".to_string());
     let root = ws
         .named_dir(&directory)

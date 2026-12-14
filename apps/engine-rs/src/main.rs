@@ -20,8 +20,9 @@
 //! | --- | --- |
 //! | `ENGINE_PORT` | port to bind, default `8642` |
 //! | `ENGINE_STATE_DIR` | workspace root, default `./state` |
+//! | `ENGINE_BIND` | address to bind, default `127.0.0.1` (`0.0.0.0` to expose) |
 //! | `ENGINE_API_TOKEN` | shared secret; when set, every route but `/health` needs it |
-//! | `ENGINE_CORS_ORIGIN` | allowed origin, default `*` (a browser Sandbox) |
+//! | `ENGINE_CORS_ORIGIN` | allowed origin(s), comma-separated; default is the Tauri/Vite origin list, `*` opts back in |
 //! | `RUST_LOG` | tracing filter, default `info` |
 
 mod analysis;
@@ -65,7 +66,10 @@ async fn main() -> anyhow::Result<()> {
         .map(|raw| raw.trim().to_string())
         .filter(|raw| !raw.is_empty())
         .unwrap_or_else(|| "127.0.0.1".to_string());
-    let addr: SocketAddr = format!("{bind}:{}", state.config.port).parse()?;
+    let bind_ip: std::net::IpAddr = bind
+        .parse()
+        .map_err(|_| anyhow::anyhow!("ENGINE_BIND={bind} is not an IP address"))?;
+    let addr = SocketAddr::new(bind_ip, state.config.port);
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(
         "sitesurveyor-engine {} listening on {addr} (workspace {})",

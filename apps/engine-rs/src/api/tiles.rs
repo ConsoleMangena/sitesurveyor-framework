@@ -17,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{percent_decode, ApiError};
+use super::ApiError;
 use crate::geo_conv;
 use crate::png;
 use crate::raster::{GeoRef, Raster};
@@ -53,8 +53,9 @@ fn load_raster(
     ws: &WorkspaceState,
     layer_id: &str,
 ) -> Result<(Raster, GeoRef), ApiError> {
-    let id = percent_decode(layer_id);
-    let path = workspace::resolve(&ws.root, &id).map_err(ApiError::bad_request)?;
+    // `layer_id` is already percent-decoded by axum's Path extractor.
+    let id = layer_id;
+    let path = workspace::resolve(&ws.root, id).map_err(ApiError::bad_request)?;
     let raster = state.cached_raster(&path).map_err(ApiError::bad_request)?;
     let georef = raster.georef.clone().ok_or_else(|| {
         ApiError::bad_request(format!(

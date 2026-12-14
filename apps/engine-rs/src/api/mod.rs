@@ -659,7 +659,8 @@ async fn layer_stats(
     Query(query): Query<StatsQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let ws = ws_of(&state, &ws_id)?;
-    let id = percent_decode(&id);
+    // Axum's Path extractor already percent-decodes once; decoding again
+    // would make a literal `a%20b.txt` unreachable.
     let stats = layers::stats(&ws.root, &id, query.cmap, query.band)?;
     Ok(Json(json!(stats)))
 }
@@ -670,7 +671,6 @@ async fn layer_delete(
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let ws = ws_of(&state, &ws_id)?;
-    let id = percent_decode(&id);
     layers::delete_layer(&ws.root, &id).map_err(|e| {
         if e.starts_with("no layer") {
             ApiError::not_found(e)
@@ -1137,7 +1137,7 @@ async fn job_info(
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let ws = ws_of(&state, &ws_id)?;
-    let job = job_for(&state, &ws, &percent_decode(&id))?;
+    let job = job_for(&state, &ws, &id)?;
     {
         let info = job.lock().expect("job lock").info();
         Ok(Json(info))
@@ -1151,7 +1151,7 @@ async fn job_events(
 ) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, std::convert::Infallible>>>, ApiError>
 {
     let ws = ws_of(&state, &ws_id)?;
-    let job = job_for(&state, &ws, &percent_decode(&id))?;
+    let job = job_for(&state, &ws, &id)?;
     let stream = futures_util::stream::unfold(
         (job, 0usize, false, 0u32),
         |(job, cursor, sent_end, mut ticks)| async move {
@@ -1575,6 +1575,10 @@ async fn record_outcome(
 }
 
 /// `%2F` and friends arrive still encoded in a path parameter.
+/// Percent-decode a QUERY value. Do NOT apply this to `Path` extractor values:
+/// axum already decodes those once, and a second decode breaks names that
+/// literally contain `%XX`.
+#[cfg(test)]
 fn percent_decode(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());

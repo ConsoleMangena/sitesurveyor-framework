@@ -96,20 +96,43 @@ pub fn resolve(root: &Path, relative: &str) -> Result<PathBuf, String> {
     }
 
     // Containment must hold even when the target does not exist yet (the
-    // write case): canonicalize the deepest *existing* ancestor instead.
+    // write case): walk up with symlink_metadata (which does NOT follow
+    // links) to the deepest existing ancestor, canonicalize that, and also
+    // refuse any dangling symlink on the way — a link that cannot be
+    // resolved is exactly the escape hatch.
     let real_root = root
         .canonicalize()
         .map_err(|error| format!("workspace root is not readable: {error}"))?;
     let mut ancestor = resolved.clone();
-    while !ancestor.exists() {
-        match ancestor.parent() {
-            Some(parent) => ancestor = parent.to_path_buf(),
-            None => break,
+    loop {
+        match std::fs::symlink_metadata(&ancestor) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    let target = std::fs::canonicalize(&ancestor).map_err(|_| {
+                        format!("'{relative}' reaches a symlink that cannot be resolved")
+                    })?;
+                    if !target.starts_with(&real_root) {
+                        return Err(format!("'{relative}' leaves the workspace"));
+                    }
+                    break;
+                }
+                if meta.is_dir() {
+                    break;
+                }
+                // An existing non-dir, non-symlink file: fine, use it.
+                break;
+            }
+            Err(_) => match ancestor.parent() {
+                Some(parent) => ancestor = parent.to_path_buf(),
+                None => break,
+            },
         }
     }
-    let real = ancestor.canonicalize().unwrap_or(ancestor);
+    let real = ancestor.canonicalize().map_err(|error| {
+        format!("'{relative}' cannot be checked against the workspace root: {error}")
+    })?;
     if !real.starts_with(&real_root) {
-        return Err(format!("'{}' leaves the workspace", relative));
+        return Err(format!("'{relative}' leaves the workspace",));
     }
     Ok(resolved)
 }

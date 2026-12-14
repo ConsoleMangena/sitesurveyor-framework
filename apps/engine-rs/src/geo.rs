@@ -78,8 +78,10 @@ impl Aoi {
         let polygon = request
             .polygon
             .as_ref()
-            .filter(|ring| ring.len() >= 3)
             .map(|ring| {
+                if ring.len() < 3 {
+                    return Err("a polygon AOI needs at least 3 corners".to_string());
+                }
                 for corner in ring {
                     if !corner[0].is_finite()
                         || !(-180.0..=180.0).contains(&corner[0])
