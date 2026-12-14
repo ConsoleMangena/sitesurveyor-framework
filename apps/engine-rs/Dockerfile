@@ -29,6 +29,9 @@ COPY --from=build /src/target/release/sitesurveyor-engine /usr/local/bin/sitesur
 RUN mkdir -p /state
 ENV ENGINE_STATE_DIR=/state
 ENV ENGINE_PORT=8642
+# The shell publishes 8642 to a loopback host port, and the daemon's port
+# proxy reaches the container on its eth0 address — a loopback-only bind
+ENV ENGINE_BIND=0.0.0.0
 ENV RUST_LOG=info
 EXPOSE 8642
 ENTRYPOINT ["/usr/local/bin/sitesurveyor-engine"]
