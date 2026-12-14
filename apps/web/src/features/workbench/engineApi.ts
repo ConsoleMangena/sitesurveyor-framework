@@ -17,7 +17,7 @@
  */
 
 import { engineWorkspaceId } from "@/lib/activeWorkspace";
-import { invokeShell, isTauri } from "@/lib/desktop/tauri";
+import { invokeShell, isTauri, loadEvent } from "@/lib/desktop/tauri";
 import type {
   CoverageInfo,
   EngineHealth,
@@ -77,6 +77,19 @@ export function describeEngineError(detail: unknown): string {
   return parts.join("; ");
 }
 
+export interface WaterRunResult {
+  category: "water";
+  output: string;
+  width: number;
+  height: number;
+  valid_pixels: number;
+  min: number;
+  mean: number;
+  max: number;
+  weights: Record<string, number>;
+  limitations: string;
+}
+
 export interface EngineConnection {
   port?: number;
   baseUrl?: string;
@@ -102,6 +115,8 @@ export type EngineTokenSource = () => Promise<string | null>;
  */
 export interface EngineHostStatus {
   docker: boolean;
+  /** Which container runtime the shell drives: "kiri", "docker", or "none". */
+  runtime?: string | null;
   running: boolean;
   port: number | null;
   token: string | null;
@@ -113,6 +128,30 @@ export interface EngineHostStatus {
 export async function desktopEngineStatus(): Promise<EngineHostStatus | null> {
   if (!isTauri()) return null;
   return invokeShell<EngineHostStatus>("engine_status").catch(() => null);
+}
+
+/** Ask the shell to start (or reuse) the engine container, without connecting. */
+export async function startEngineContainer(): Promise<EngineHostStatus | null> {
+  if (!isTauri()) return null;
+  return invokeShell<EngineHostStatus>("engine_start");
+}
+
+/** Ask the shell to stop the engine container. False when the call failed. */
+export async function stopEngineContainer(): Promise<boolean> {
+  if (!isTauri()) return false;
+  return invokeShell<void>("engine_stop").then(() => true).catch(() => false);
+}
+
+/** One CPU/memory snapshot of the engine container. Null when it is down. */
+export interface EngineStats {
+  cpu_percent: number;
+  memory_bytes: number;
+  memory_limit: number;
+}
+
+export async function desktopEngineStats(): Promise<EngineStats | null> {
+  if (!isTauri()) return null;
+  return invokeShell<EngineStats | null>("engine_stats").catch(() => null);
 }
 
 /**
@@ -128,6 +167,26 @@ export async function connectEngine(
   onLog: (line: string) => void,
 ): Promise<EngineConnection | null> {
   if (!isTauri()) return null;
+  // The shell streams image-pull progress as events while it works; forward
+  // them to the console log so a first start shows live lines, not a freeze.
+  const { listen } = await loadEvent();
+  const unlisten = await listen<{ image: string; status: string }>(
+    "engine://pull-progress",
+    (event) => {
+      const { image, status } = event.payload;
+      if (status) onLog(`pull ${image}: ${status}`);
+    },
+  );
+  try {
+    return await startEngine(onLog);
+  } finally {
+    void unlisten();
+  }
+}
+
+async function startEngine(
+  onLog: (line: string) => void,
+): Promise<EngineConnection | null> {
   const status = await invokeShell<EngineHostStatus>("engine_start");
   if (!status) {
     throw new Error(
@@ -138,7 +197,7 @@ export async function connectEngine(
     throw new Error(status.error ?? "the engine container did not start");
   }
   onLog(
-    `engine: ${status.image} · 127.0.0.1:${status.port} · the container on this machine`,
+    `engine: ${status.image} · 127.0.0.1:${status.port} · one capped container on this machine via ${status.runtime ?? "docker"}`,
   );
   return { port: status.port, token: status.token ?? undefined };
 }
@@ -361,6 +420,10 @@ export class EngineApi {
     options?: RunOptions,
   ): Promise<JobInfo> {
     return this.post<JobInfo>("/fetch", { mode, force, ...options });
+  }
+
+  runWater(inputs: Record<string, string>, weights: Record<string, number>): Promise<WaterRunResult> {
+    return this.post<WaterRunResult>("/run", { category: "water", inputs, weights });
   }
 
   run(

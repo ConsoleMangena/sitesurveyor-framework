@@ -14,6 +14,7 @@ vi.mock("../../components/workspace/WorkspaceShell", () => ({
     <output data-testid="active-view">{activeView}</output>
     <button onClick={() => onChangeView("dashboard")}>Dashboard navigation</button>
     <button onClick={() => onChangeView("portfolio")}>Portfolio navigation</button>
+    <button onClick={() => onChangeView("sandbox")}>Sandbox navigation</button>
     {children}
   </>,
 }));
@@ -22,8 +23,8 @@ function renderView(_view: string, { onNavigate }: {
   onNavigate?: (view: string, context?: Record<string, string>) => void;
 }) {
   return <>
-    <button onClick={() => onNavigate?.("satellite", { projectId: "project-1", jobId: "job-1", runId: "run-1" })}>Open EO</button>
-    <button onClick={() => onNavigate?.("satellite", { jobId: "unassigned" })}>Open unassigned EO</button>
+    <button onClick={() => onNavigate?.("files", { projectId: "project-1", jobId: "job-1", runId: "run-1" })}>Open files</button>
+    <button onClick={() => onNavigate?.("files", { jobId: "unassigned" })}>Open unassigned files</button>
     <button onClick={() => onNavigate?.("projects", { projectId: "project-1", tab: "earthObservation" })}>Return to project</button>
     <button onClick={() => onNavigate?.("admin_users", { projectId: "private" })}>Restricted navigation</button>
   </>;
@@ -61,16 +62,16 @@ describe.each(shells)("$name shell URL navigation", ({ name, Shell }) => {
       <HistoryControls />
     </MemoryRouter>);
     expect(screen.getByTestId("active-view")).toHaveTextContent("projects");
-    fireEvent.click(screen.getByText("Open EO"));
-    expect(Object.fromEntries(query())).toEqual({ view: "satellite", projectId: "project-1", jobId: "job-1", runId: "run-1" });
+    fireEvent.click(screen.getByText("Open files"));
+    expect(Object.fromEntries(query())).toEqual({ view: "files", projectId: "project-1", jobId: "job-1", runId: "run-1" });
     fireEvent.click(screen.getByText("Browser Back"));
     expect(screen.getByTestId("active-view")).toHaveTextContent("projects");
     expect(query().get("tab")).toBe("earthObservation");
     fireEvent.click(screen.getByText("Browser Forward"));
-    expect(screen.getByTestId("active-view")).toHaveTextContent("satellite");
+    expect(screen.getByTestId("active-view")).toHaveTextContent("files");
     expect(query().get("runId")).toBe("run-1");
-    fireEvent.click(screen.getByText("Open unassigned EO"));
-    expect(Object.fromEntries(query())).toEqual({ view: "satellite", jobId: "unassigned" });
+    fireEvent.click(screen.getByText("Open unassigned files"));
+    expect(Object.fromEntries(query())).toEqual({ view: "files", jobId: "unassigned" });
     fireEvent.click(screen.getByText("Return to project"));
     expect(Object.fromEntries(query())).toEqual({ view: "projects", projectId: "project-1", tab: "earthObservation" });
     fireEvent.click(screen.getByText("Dashboard navigation"));
@@ -97,11 +98,23 @@ describe.each(shells)("$name shell URL navigation", ({ name, Shell }) => {
     const first = render(<MemoryRouter><Shell user={user} onLogout={vi.fn()} /><HistoryControls /></MemoryRouter>);
     expect(query().get("view")).toBe("projects");
     first.unmount();
-    render(<MemoryRouter initialEntries={["/?view=satellite&jobId=unassigned"]}>
+    render(<MemoryRouter initialEntries={["/?view=files&jobId=unassigned"]}>
       <Shell user={user} onLogout={vi.fn()} initialView="dashboard" /><HistoryControls />
     </MemoryRouter>);
-    expect(screen.getByTestId("active-view")).toHaveTextContent("satellite");
+    expect(screen.getByTestId("active-view")).toHaveTextContent("files");
     expect(query().get("jobId")).toBe("unassigned");
+  });
+
+  it("opens the Sandbox as a window instead of navigating to a view", () => {
+    render(<MemoryRouter initialEntries={["/?view=dashboard"]}>
+      <Shell user={user} onLogout={vi.fn()} />
+      <HistoryControls />
+    </MemoryRouter>);
+
+    fireEvent.click(screen.getByText("Sandbox navigation"));
+    // No route change: the Sandbox is a desktop window, not a workspace view.
+    expect(screen.getByTestId("active-view")).toHaveTextContent("dashboard");
+    expect(Object.fromEntries(query())).toEqual({ view: "dashboard" });
   });
 
   it("filters inaccessible query views and navigation without carrying their context", () => {

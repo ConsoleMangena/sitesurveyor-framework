@@ -11,6 +11,7 @@ import {
   Satellite,
   Users,
 } from "lucide-react";
+import { canOpenSandbox, openSandbox } from "@/features/workbench/openSandbox";
 
 import { Button } from "@/components/ui/button";
 import ErrorNotice from "@/components/errors/ErrorNotice";
@@ -323,8 +324,7 @@ export default function BusinessDashboardPage({
                 projects: projects.length,
                 assets: assetsTotalCount,
                 quotes: quotesTotal,
-                surveys: surveyRuns.length,
-                credits: creditBalance,
+                                credits: creditBalance,
                 members: memberCount,
               }}
               onNavigate={onNavigate}
@@ -379,12 +379,12 @@ export default function BusinessDashboardPage({
                 onClick={domains.credits === "loaded" ? () => onNavigate?.("billing") : undefined}
               />
               <KpiCard
-                title="EO surveys"
+                title="Sandbox runs"
                 value={domains.surveys === "error" ? "—" : domains.surveys === "loading" ? "…" : surveyRuns.filter((run) => isActiveStatus(run.status)).length}
                 subtext={domains.surveys === "error" ? <KpiError domain="surveys" onRetry={() => retryDomain("surveys")} /> : domains.surveys === "loading" ? "Loading surveys…" : `${surveyRuns.length} runs total`}
                 tone={domains.surveys === "error" ? "danger" : "info"}
                 icon={<Satellite />}
-                onClick={domains.surveys === "loaded" ? () => onNavigate?.("satellite") : undefined}
+                onClick={domains.surveys === "loaded" && canOpenSandbox() ? () => void openSandbox() : undefined}
               />
             </KpiGrid>
 
@@ -436,7 +436,6 @@ export default function BusinessDashboardPage({
               loading={domains.surveys === "loading"}
               error={domains.surveys === "error" ? domainErrors.surveys ?? "" : null}
               onRetry={() => retryDomain("surveys")}
-              onNavigate={onNavigate}
             />
 
             {/* Financial overview */}

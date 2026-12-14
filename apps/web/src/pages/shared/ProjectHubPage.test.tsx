@@ -38,17 +38,13 @@ const row = {
 } as ProjectWithOrg;
 
 function Harness({ workspaceId = WORKSPACE }: { workspaceId?: string }) {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
-  const onNavigate = (view: string, context?: Record<string, string>) => setParams({ view, ...context });
   return <>
     <output data-testid="route">{params.toString()}</output>
     <button onClick={() => navigate(-1)}>Browser Back</button>
     <button onClick={() => navigate(1)}>Browser Forward</button>
-    {params.get("view") === "satellite" ? <>
-      <div>EO workbench</div>
-      <button onClick={() => onNavigate("projects", { projectId: params.get("projectId")!, tab: "earthObservation" })}>Return from EO</button>
-    </> : <ProjectHubPage userName="Surveyor" workspaceId={workspaceId} onNavigate={onNavigate} />}
+    <ProjectHubPage userName="Surveyor" workspaceId={workspaceId} />
   </>;
 }
 function renderHub(entry: string) {
@@ -74,36 +70,32 @@ describe("ProjectHubPage URL navigation", () => {
     expect(Object.fromEntries(route())).toEqual({ view: "projects", projectId: PROJECT, tab: "overview" });
     fireEvent.click(screen.getByRole("button", { name: "Earth Observation" }));
     expect(route().get("tab")).toBe("earthObservation");
-    expect(await screen.findByText("No Earth Observation surveys yet")).toBeInTheDocument();
+    expect(await screen.findByText("No Earth Observation runs yet")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Browser Back"));
     expect(await screen.findByText("Project overview content")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Browser Forward"));
-    expect(await screen.findByText("No Earth Observation surveys yet")).toBeInTheDocument();
+    expect(await screen.findByText("No Earth Observation runs yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to Projects" }));
     expect(Object.fromEntries(route())).toEqual({ view: "projects" });
     expect(localStorage.getItem("sitesurveyorActiveProjectId")).toBe("stale-project");
     expect(localStorage.getItem("sitesurveyorActiveProjectTab")).toBe("settings");
   });
 
-  it("restores the project's Earth Observation tab after a handoff and workbench return", async () => {
+  it("keeps the project's Earth Observation tab through Back and Forward", async () => {
     mocks.jobs.mockResolvedValue([{
       id: "job-1", project_id: PROJECT, title: "Water survey", status: "planned",
       created_at: "2026-11-01T09:00:00Z",
       description: JSON.stringify({ category: "water", latitude: -19.5, longitude: 30.5, halfDeg: 0.12 }),
     }]);
-    renderHub(`/?view=projects&projectId=${PROJECT}&tab=earthObservation`);
-    fireEvent.click(await screen.findByRole("button", { name: "Open survey" }));
-    expect(screen.getByText("EO workbench")).toBeInTheDocument();
-    expect(Object.fromEntries(route())).toEqual({ view: "satellite", projectId: PROJECT, jobId: "job-1" });
-    fireEvent.click(screen.getByText("Browser Back"));
+    renderHub(`/?view=projects&projectId=${PROJECT}&tab=overview`);
+    fireEvent.click(await screen.findByRole("button", { name: "Earth Observation" }));
     expect(await screen.findByText("Water survey")).toBeInTheDocument();
     expect(route().get("tab")).toBe("earthObservation");
+    fireEvent.click(screen.getByText("Browser Back"));
+    expect(await screen.findByText("Project overview content")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Browser Forward"));
-    fireEvent.click(screen.getByText("Return from EO"));
     expect(await screen.findByText("Water survey")).toBeInTheDocument();
     expect(Object.fromEntries(route())).toEqual({ view: "projects", projectId: PROJECT, tab: "earthObservation" });
-    fireEvent.click(screen.getByRole("button", { name: "New survey" }));
-    expect(Object.fromEntries(route())).toEqual({ view: "satellite", projectId: PROJECT });
   });
 
   it.each(["missing-project", "FARM"])("shows an unavailable route instead of silently falling back for %s", async (id) => {
@@ -121,14 +113,14 @@ describe("ProjectHubPage URL navigation", () => {
     const view = render(<MemoryRouter initialEntries={[`/?view=projects&projectId=${PROJECT}&tab=earthObservation`]}>
       <Harness />
     </MemoryRouter>);
-    expect(await screen.findByText("No Earth Observation surveys yet")).toBeInTheDocument();
+    expect(await screen.findByText("No Earth Observation runs yet")).toBeInTheDocument();
     mocks.activities.mockClear();
     mocks.jobs.mockClear();
     view.rerender(<MemoryRouter initialEntries={[`/?view=projects&projectId=${PROJECT}&tab=earthObservation`]}>
       <Harness workspaceId="workspace-2" />
     </MemoryRouter>);
     await waitFor(() => expect(screen.getByText("Project unavailable")).toBeInTheDocument());
-    expect(screen.queryByText("No Earth Observation surveys yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("No Earth Observation runs yet")).not.toBeInTheDocument();
     expect(mocks.activities).not.toHaveBeenCalled();
     expect(mocks.jobs).not.toHaveBeenCalled();
   });

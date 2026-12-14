@@ -62,6 +62,7 @@ import {
   readAiSurveyContext,
   type AiSurveyContext,
 } from "@/features/ai/surveyHandover.ts";
+import { canOpenSandbox, openSandbox } from "@/features/workbench/openSandbox";
 
 export interface AssistantPageProps {
   /** Full workspace navigation; the context record carries deep-link params
@@ -895,7 +896,7 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
                           (message.text.includes("survey successfully launched") ||
                             message.text.includes("Survey complete for") ||
                             message.text.includes("Open in Satellite Workbench")) &&
-                          onNavigate && (
+                          canOpenSandbox() && (
                             <div className="mt-1">
                               <Button
                                 type="button"
@@ -904,22 +905,17 @@ export default function AssistantPage({ onNavigate, workspaceId }: AssistantPage
                                 className="h-7 gap-1.5 text-xs text-primary hover:text-primary hover:bg-primary/10"
                                 onClick={() => {
                                   // The agent echoes a [WORKBENCH ...] line from
-                                  // the survey tool result; with it the reader
-                                  // lands on that exact run, without it on the
-                                  // project picker (pre-handoff replies).
+                                  // the survey tool result; its project is the
+                                  // one the Sandbox opens against.
                                   const workbench = parsed?.workbench;
-                                  onNavigate("satellite", workbench ? {
-                                    ...(workbench.jobId ? { jobId: workbench.jobId } : {}),
-                                    ...(workbench.projectId ? { projectId: workbench.projectId } : {}),
-                                    ...(workbench.runId ? { runId: workbench.runId } : {}),
-                                  } : parsed?.legacyRunId
-                                    ? { runId: parsed.legacyRunId }
-                                    : undefined);
+                                  void openSandbox(
+                                    workbench?.projectId ? { projectId: workbench.projectId } : undefined,
+                                  );
                                 }}
                               >
                                 <Globe className="size-3.5 shrink-0" />
-                                <span className="hidden sm:inline">Open in Satellite Workbench</span>
-                                <span className="sm:hidden">Open Workbench</span>
+                                <span className="hidden sm:inline">Open in Sandbox</span>
+                                <span className="sm:hidden">Open Sandbox</span>
                               </Button>
                             </div>
                           )}

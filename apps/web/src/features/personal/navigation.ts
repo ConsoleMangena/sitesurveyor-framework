@@ -15,6 +15,7 @@ export const personalNavGroups: WorkspaceNavGroup[] = [
       { view: "schedule", label: "Schedule", icon: "calendar" },
       { view: "timeTracking", label: "Time & Expenses", icon: "clock" },
       { view: "projects", label: "Projects", icon: "folder" },
+      { view: "sandbox", label: "Sandbox", icon: "satellite" },
       { view: "assets", label: "Asset Management", icon: "asset" },
       { view: "files", label: "File Manager", icon: "file-manager" },
       { view: "quotes", label: "Quotes", icon: "document" },

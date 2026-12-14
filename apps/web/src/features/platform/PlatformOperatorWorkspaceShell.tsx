@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { isWorkspaceView } from "../workspace/types";
 import WorkspaceShell from "../../components/workspace/WorkspaceShell";
@@ -34,7 +34,6 @@ export default function PlatformOperatorWorkspaceShell({
   }, [initialView, storageKey, user.isPlatformAdmin]);
   const routeView = searchParams.get("view");
   const currentView = isWorkspaceView(routeView) ? routeView : fallbackView;
-  const [isProjectFullscreen, setIsProjectFullscreen] = useState(false);
 
   const activeView = useMemo(
     () => getAccessibleView("personal", currentView, user.isPlatformAdmin),
@@ -81,7 +80,6 @@ export default function PlatformOperatorWorkspaceShell({
   const navigate = (view: string, context?: Record<string, string>) => {
     if (!isWorkspaceView(view)) return;
     const accessibleView = getAccessibleView("personal", view, user.isPlatformAdmin);
-    setIsProjectFullscreen(false);
     // Replace, rather than merge, context so ordinary navigation clears old EO routes.
     setSearchParams({ ...(accessibleView === view ? context : {}), view: accessibleView });
   };
@@ -108,15 +106,11 @@ export default function PlatformOperatorWorkspaceShell({
       navGroups={navGroups}
       accountLabel={getWorkspaceShellAccountLabel(user)}
       noticeBanner={noticeBanner}
-      isProjectFullscreen={isProjectFullscreen}
       onChangeView={navigate}
       onLogout={onLogout}
     >
       {renderPersonalView(activeView, {
         user,
-        isProjectFullscreen,
-        onEnterFullscreenProject: () => setIsProjectFullscreen(true),
-        onExitFullscreenProject: () => setIsProjectFullscreen(false),
         onNavigate: navigate,
       })}
     </WorkspaceShell>

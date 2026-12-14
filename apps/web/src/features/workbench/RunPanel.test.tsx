@@ -51,6 +51,40 @@ describe("sandbox RunPanel", () => {
     expect(screen.queryByText(/No AOI yet/i)).toBeNull();
   });
 
+  it("runs the water overlay on matching prepared layers and reveals its output", async () => {
+    const runWater = vi.fn(async () => ({
+      category: "water" as const,
+      output: "outputs/water-suitability-test.tif",
+      width: 2,
+      height: 2,
+      valid_pixels: 4,
+      min: 0.1,
+      mean: 0.5,
+      max: 0.9,
+      weights: {},
+      limitations: "screening only",
+    }));
+    const refresh = vi.fn(async () => undefined);
+    const revealLayer = vi.fn();
+    useWorkbenchStore.setState({
+      api: { runWater } as unknown as EngineApi,
+      layers: [
+        "drainage_density", "landcover_infiltration", "lineament_density", "ndvi", "rainfall", "slope", "twi",
+      ].map((name) => ({ name, id: `data/raw/${name}.tif`, group: "raw" })) as never,
+      weights: { water: { drainage_density: 0.1, landcover_infiltration: 0.12, lineament_density: 0.26, ndvi: 0.08, rainfall: 0.08, slope: 0.18, twi: 0.18 } },
+      refresh,
+      revealLayer,
+      aoiDefined: true,
+    });
+    render(<RunPanel />);
+    openSection(/Water suitability/);
+    fireEvent.click(screen.getByRole("button", { name: /Run water overlay/ }));
+
+    await waitFor(() => expect(runWater).toHaveBeenCalled());
+    await waitFor(() => expect(revealLayer).toHaveBeenCalledWith("outputs/water-suitability-test.tif"));
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it("shows no survey categories, weights or run-category controls", () => {
     render(<RunPanel />);
     for (const category of ["water", "minerals", "soil", "hazard"]) {

@@ -10,6 +10,7 @@ import {
   Plus,
   Satellite,
 } from "lucide-react";
+import { canOpenSandbox, openSandbox } from "@/features/workbench/openSandbox";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -325,8 +326,7 @@ export default function PersonalDashboardPage({
                 projects: projects.length,
                 assets: assetTotal,
                 quotes: quotes.length,
-                surveys: surveyRuns.length,
-                credits: creditBalance,
+                                credits: creditBalance,
                 members: 1,
               }}
               onNavigate={onNavigate}
@@ -373,12 +373,12 @@ export default function PersonalDashboardPage({
                 onClick={domains.credits === "loaded" ? () => onNavigate?.("billing") : undefined}
               />
               <KpiCard
-                title="EO surveys"
+                title="Sandbox runs"
                 value={domains.surveys === "error" ? "—" : domains.surveys === "loading" ? "…" : surveyRuns.filter((run) => isActiveStatus(run.status)).length}
                 subtext={domains.surveys === "error" ? <KpiError domain="surveys" onRetry={() => retryDomain("surveys")} /> : domains.surveys === "loading" ? "Loading surveys…" : `${surveyRuns.length} runs total`}
                 tone={domains.surveys === "error" ? "danger" : "info"}
                 icon={<Satellite />}
-                onClick={domains.surveys === "loaded" ? () => onNavigate?.("satellite") : undefined}
+                onClick={domains.surveys === "loaded" && canOpenSandbox() ? () => void openSandbox() : undefined}
               />
             </KpiGrid>
 
@@ -474,7 +474,6 @@ export default function PersonalDashboardPage({
               loading={domains.surveys === "loading"}
               error={domains.surveys === "error" ? domainErrors.surveys ?? "" : null}
               onRetry={() => retryDomain("surveys")}
-              onNavigate={onNavigate}
             />
 
             {/* Financial overview */}

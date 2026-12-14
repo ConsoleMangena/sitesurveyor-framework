@@ -21,6 +21,7 @@
 //! | `ENGINE_CORS_ORIGIN` | allowed origin, default `*` (a browser Sandbox) |
 //! | `RUST_LOG` | tracing filter, default `info` |
 
+mod analysis;
 mod api;
 mod auth;
 mod catalogue;

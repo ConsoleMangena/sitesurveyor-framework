@@ -20,7 +20,6 @@ import type {
   WorkspaceView,
 } from "@/features/workspace/types";
 import { getCookie } from "@/lib/cookies";
-import { cn } from "@/lib/utils";
 
 interface WorkspaceShellProps {
   user: UiUser;
@@ -29,7 +28,6 @@ interface WorkspaceShellProps {
   accountLabel: string;
   /** Shown below the top bar (e.g. pending platform operator grant). */
   noticeBanner?: React.ReactNode;
-  isProjectFullscreen?: boolean;
   onChangeView: (view: WorkspaceView) => void;
   onLogout: () => Promise<void> | void;
   children: React.ReactNode;
@@ -41,23 +39,11 @@ export default function WorkspaceShell({
   navGroups = [],
   accountLabel,
   noticeBanner,
-  isProjectFullscreen = false,
   onChangeView,
   onLogout,
   children,
 }: WorkspaceShellProps) {
-  // Only the satellite survey workbench goes fullscreen; a project always keeps
-  // the workspace sidebar, header and frame.
-  const shouldHideGlobalChrome = activeView === "satellite" && isProjectFullscreen;
-
-  // The guided Earth Observation form is a form, not a browse-and-jump page:
-  // the sidebar is folded and immovable while it is open. Locking beats the
-  // old fold-on-mount effect, which let the sidebar paint expanded for a frame
-  // and then snapped shut -- and snapped again whenever anything re-opened it.
-  const sidebarLocked = activeView === "satellite";
-
-  // Read once on mount: the sidebar primitive owns the cookie afterwards. A
-  // locked sidebar ignores the cookie so the first paint is already folded.
+  // Read once on mount: the sidebar primitive owns the cookie afterwards.
   const defaultSidebarOpen = useMemo(
     () => getCookie("sidebar_state") !== "false",
     [],
@@ -77,61 +63,48 @@ export default function WorkspaceShell({
     >
       <LayoutProvider>
         <SidebarProvider
-          defaultOpen={sidebarLocked ? false : defaultSidebarOpen}
-          locked={sidebarLocked}
-          className={cn(
-            "bg-background",
-            // Fullscreen project mode: the shell owns the viewport so the
-            // page below can size and scroll itself.
-            shouldHideGlobalChrome && "h-dvh min-h-0 overflow-hidden",
-          )}
+          defaultOpen={defaultSidebarOpen}
+          className="bg-background"
         >
           <SkipToMain />
-          {shouldHideGlobalChrome ? null : (
-            <AppSidebar
-              user={user}
-              accountLabel={accountLabel}
-              navGroups={navGroups}
-              activeView={activeView}
-              onChangeView={onChangeView}
-              onProfile={() => onChangeView("profile")}
-              onLogout={onLogout}
-            />
-          )}
+          <AppSidebar
+            user={user}
+            accountLabel={accountLabel}
+            navGroups={navGroups}
+            activeView={activeView}
+            onChangeView={onChangeView}
+            onProfile={() => onChangeView("profile")}
+            onLogout={onLogout}
+          />
 
           <SidebarInset
-            className={cn(
-              "flex h-svh flex-col overflow-hidden @container/content",
-              shouldHideGlobalChrome && "min-h-0 h-full",
-            )}
+            className="flex h-svh flex-col overflow-hidden @container/content"
           >
-            {shouldHideGlobalChrome ? null : (
-              <Header fixed>
-                <Search />
-                <div className="ms-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
-                  {/* Renders nothing outside the desktop shell, which is the
-                      only host where the Sandbox runs. */}
-                  <WorkbenchLauncher />
-                  <WorkspaceCredits
-                    workspaceId={user.workspaceId}
-                    onChangeView={onChangeView}
-                  />
-                  <ThemeToggle />
-                  <WorkspaceNotifications
-                    workspaceId={user.workspaceId}
-                    onChangeView={onChangeView}
-                  />
-                  <ConfigDrawer />
-                  <ProfileDropdown
-                    user={user}
-                    onChangeView={onChangeView}
-                    onLogout={onLogout}
-                  />
-                </div>
-              </Header>
-            )}
+            <Header fixed>
+              <Search />
+              <div className="ms-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+                {/* Renders nothing outside the desktop shell, which is the
+                    only host where the Sandbox runs. */}
+                <WorkbenchLauncher />
+                <WorkspaceCredits
+                  workspaceId={user.workspaceId}
+                  onChangeView={onChangeView}
+                />
+                <ThemeToggle />
+                <WorkspaceNotifications
+                  workspaceId={user.workspaceId}
+                  onChangeView={onChangeView}
+                />
+                <ConfigDrawer />
+                <ProfileDropdown
+                  user={user}
+                  onChangeView={onChangeView}
+                  onLogout={onLogout}
+                />
+              </div>
+            </Header>
 
-            {noticeBanner && !shouldHideGlobalChrome ? (
+            {noticeBanner ? (
               <div className="shrink-0 px-4 pt-2">{noticeBanner}</div>
             ) : null}
 
@@ -140,12 +113,7 @@ export default function WorkspaceShell({
                 contract the pre-sidebar shell had. */}
             <Main
               fluid
-              className={cn(
-                "min-h-0 min-w-0 flex-1 bg-background",
-                shouldHideGlobalChrome
-                  ? "overflow-hidden"
-                  : "overflow-y-auto px-4 pt-4 pb-[max(3.5rem,env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-16",
-              )}
+              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background px-4 pt-4 pb-[max(3.5rem,env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-16"
             >
               {children}
             </Main>

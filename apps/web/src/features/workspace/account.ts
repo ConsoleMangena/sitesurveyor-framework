@@ -49,9 +49,6 @@ export const SHARED_VIEWS: WorkspaceView[] = [
   "billing",
   "timeTracking",
   "team",
-  // Satellite surveying is a feature of the platform, not a page someone enables:
-  // every account can queue a survey and read its own workspace's results.
-  "satellite",
   "settings",
 ];
 

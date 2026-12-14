@@ -8,14 +8,25 @@
 //!
 //! **Why a container.** Shipping the engine inside the installer would mean
 //! building the engine into every platform artifact, and the raster work in it
-//! still reaches for a Python toolchain. A local Docker container is the only
-//! way to hand the user the real engine without an installer that carries a
-//! Python runtime: the image is built and published once, the shell pulls it
-//! and starts it on this machine, and the engine keeps its own dependencies
-//! inside. The trade-off is Docker itself — the user has to have it installed
-//! and running, so every status probe checks for it and answers with a sentence
-//! that says what to do, instead of leaving a Sandbox that silently does
-//! nothing.
+//! still reaches for a Python toolchain. A local container is the only way to
+//! hand the user the real engine without an installer that carries a Python
+//! runtime: the image is built and published once, the shell pulls it and
+//! starts it on this machine, and the engine keeps its own dependencies
+//! inside. The trade-off is a container runtime on the user's machine — Kiri
+//! (runkiri.com) is the one this shell looks for first, because it is a small
+//! Docker-API-compatible runtime rather than a whole desktop suite; Docker
+//! Desktop works too. The shell talks to whichever daemon answers through
+//! bollard, straight over its socket or named pipe (Kiri's `//./pipe/kiri` on
+//! Windows, `~/.kiri/run/docker.sock` on macOS, `/run/kiri/docker.sock` on
+//! Linux), so there is no `docker` CLI to install at all. Every status probe
+//! pings the daemon and answers with a sentence that says what to do, instead
+//! of leaving a Sandbox that silently does nothing.
+//!
+//! **One capped container, never more.** The shell's own Rust backend already
+//! runs in this process, so the container only carries the Earth Observation
+//! engine: exactly one container of a fixed name, reused across windows and
+//! launches, started with memory/CPU/pid caps and bounded logs so a heavy
+//! survey cannot eat the machine the app itself is running on.
 //!
 //! **Why the token lives in a file.** The container gets the shared secret as
 //! `ENGINE_API_TOKEN` at `docker run` time, and a container's environment cannot
@@ -35,12 +46,146 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use bollard::{Docker, API_DEFAULT_VERSION};
+use bollard::auth::DockerCredentials;
+use bollard::models::{
+    ContainerCreateBody, HostConfig, HostConfigLogConfig, PortBinding, RestartPolicy,
+    RestartPolicyNameEnum,
+};
+use bollard::query_parameters::{
+    CreateContainerOptions, CreateImageOptions, InspectContainerOptions, InspectImageOptions,
+    LogsOptions, RemoveContainerOptions, StartContainerOptions, StatsOptions,
+};
+use futures_util::StreamExt;
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// Container name. Fixed, because the name is how a start finds — and an exit
+/// removes — the container an earlier run left behind.
+const CONTAINER_NAME: &str = "sitesurveyor-engine";
+
+/// The port the engine listens on *inside* the container. The host side is
+/// chosen per start, so two apps cannot collide on it.
+const CONTAINER_PORT: u16 = 8642;
+
+/// Where the host state directory is mounted in the container.
+const STATE_MOUNT: &str = "/state";
+
+/// Default image repository. The tag is this crate's version, so a shell
+/// release and the engine image it pulls move together.
+const IMAGE_REPOSITORY: &str = "ghcr.io/consolemangena/sitesurveyor-engine";
+
+/// Names the image outright, for a local build (`sitesurveyor-engine:dev`) or
+/// for pinning an engine older than the shell.
+const IMAGE_OVERRIDE_ENV: &str = "SITESURVEYOR_ENGINE_IMAGE";
+
+/// A personal access token for pulling a *private* engine image, as
+/// `username:token`. Anonymous pulls work for a public package; this is only
+/// for a private one.
+const REGISTRY_AUTH_ENV: &str = "SITESURVEYOR_REGISTRY_AUTH";
+
+/// The health route. It is the one route the engine serves without a token,
+/// which is what makes it usable as a readiness probe.
+const HEALTH_ROUTE: &str = "/health";
+
+/// A daemon that has not answered in this long is treated as absent: a runtime
+/// that is starting, or a socket that is hanging, must not freeze the Sandbox.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `remove_container` with force stops a running container first, so it gets
+/// longer than a probe.
+const REMOVE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// `create_container` + `start_container` are daemon-local operations.
+const RUN_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A first start downloads the whole image. A slow link is not an error, so
+/// the pull gets minutes rather than seconds.
+const PULL_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// How long the engine gets to answer `/health`. The binary is listening in
+/// well under a second; the rest is container start-up on a loaded machine.
+const READY_TIMEOUT: Duration = Duration::from_secs(40);
+
+/// Gap between readiness probes, and the connect/read timeout of one.
+const READY_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Characters in a token: 48 hex characters, 24 bytes of hasher output.
+const TOKEN_LEN: usize = 48;
+
+/// The last thing that went wrong, for `engine_status` to report.
+///
+/// A failed `engine_start` answers the caller that asked for it, but the page
+/// redraws from `engine_status`, which has no other way to learn why the engine
+/// is down — a failed pull, a port that stayed silent, a daemon that went away.
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+/// What the Sandbox page needs to know about the engine.
+///
+/// The field names are the wire format: the TypeScript side reads exactly
+/// `docker`, `runtime`, `running`, `port`, `token`, `image` and `error`, so this
+/// struct carries no rename attribute. `docker` says whether a container
+/// runtime answered, `runtime` names which one, and `error` is a sentence —
+/// never empty, never a debug dump — that the page can show as it is.
+#[derive(Debug, Clone, Serialize)]
+pub struct EngineStatus {
+    /// Whether a container runtime answered, which is what the user has to
+    /// install first.
+    pub docker: bool,
+    /// Which runtime answered: `kiri`, `docker`, `custom`; `none` when neither did.
+    pub runtime: String,
+    /// Whether the engine container is up right now.
+    pub running: bool,
+    /// The loopback port the container publishes, once it is running.
+    pub port: Option<u16>,
+    /// The shared secret the engine expects, read from the token file.
+    pub token: Option<String>,
+    /// The image a start would run.
+    pub image: String,
+    /// The last failure, in words the page can show.
+    pub error: Option<String>,
+}
+
+impl EngineStatus {
+    /// A status that has probed nothing yet: no runtime, nothing running, the
+    /// stored token if there is one.
+    fn new(image: &str, token: Option<String>) -> Self {
+        Self {
+            docker: false,
+            runtime: "none".to_string(),
+            running: false,
+            port: None,
+            token,
+            image: image.to_string(),
+            error: None,
+        }
+    }
+
+    /// A status for an engine that is up and answering.
+    fn up(image: &str, token: String, port: u16, runtime: &str) -> Self {
+        Self {
+            docker: true,
+            runtime: runtime.to_string(),
+            running: true,
+            port: Some(port),
+            token: Some(token),
+            image: image.to_string(),
+            error: None,
+        }
+    }
+}
+
+/// One snapshot of the engine container's resource use, for the Sandbox's
+/// status strip. Percentages are of the container's own caps, not the host.
+#[derive(Debug, Clone, Serialize)]
+pub struct EngineStats {
+    pub cpu_percent: f64,
+    pub memory_bytes: u64,
+    pub memory_limit: u64,
+}
 
 /// Workbench window label. Capabilities grant it the same surface as `main`.
 pub const WORKBENCH_WINDOW: &str = "workbench";
@@ -94,314 +239,193 @@ pub async fn workbench_open(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The command the shell drives. On Windows this resolves `docker.exe` on
-/// `PATH`: the shell never guesses where Docker was installed.
-const DOCKER_BIN: &str = "docker";
-
-/// Container name. Fixed, because the name is how a start finds — and an exit
-/// removes — the container an earlier run left behind.
-const CONTAINER_NAME: &str = "sitesurveyor-engine";
-
-/// The port the engine listens on *inside* the container. The host side is
-/// chosen per start, so two apps cannot collide on it.
-const CONTAINER_PORT: u16 = 8642;
-
-/// Where the host state directory is mounted in the container.
-const STATE_MOUNT: &str = "/state";
-
-/// Default image repository. The tag is this crate's version, so a shell
-/// release and the engine image it pulls move together.
-const IMAGE_REPOSITORY: &str = "ghcr.io/consolemangena/sitesurveyor-engine";
-
-/// Names the image outright, for a local build (`sitesurveyor-engine:dev`) or
-/// for pinning an engine older than the shell.
-const IMAGE_OVERRIDE_ENV: &str = "SITESURVEYOR_ENGINE_IMAGE";
-
-/// The health route. It is the one route the engine serves without a token,
-/// which is what makes it usable as a readiness probe.
-const HEALTH_ROUTE: &str = "/health";
-
-/// Docker that has not answered in this long is treated as absent: a daemon
-/// that is starting, or a socket that is hanging, must not freeze the Sandbox.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// `docker rm -f` stops a running container before removing it, so it gets
-/// longer than a probe.
-const REMOVE_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// `docker run -d` returns once the container is created and started; creating
-/// a container is a daemon-local operation.
-const RUN_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// A first start downloads the whole image. A slow link is not an error, so
-/// the pull gets minutes rather than seconds.
-const PULL_TIMEOUT: Duration = Duration::from_secs(600);
-
-/// How long the engine gets to answer `/health`. The binary is listening in
-/// well under a second; the rest is container start-up on a loaded machine.
-const READY_TIMEOUT: Duration = Duration::from_secs(40);
-
-/// Gap between readiness probes, and the connect/read timeout of one.
-const READY_INTERVAL: Duration = Duration::from_millis(500);
-
-/// Characters in a token: 48 hex characters, 24 bytes of hasher output.
-const TOKEN_LEN: usize = 48;
-
-/// The last thing that went wrong, for `engine_status` to report.
-///
-/// A failed `engine_start` answers the caller that asked for it, but the page
-/// redraws from `engine_status`, which has no other way to learn why the engine
-/// is down — a failed pull, a port that stayed silent, a daemon that went away.
-static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
-
-/// What the Sandbox page needs to know about the engine.
-///
-/// The field names are the wire format: the TypeScript side reads exactly
-/// `docker`, `running`, `port`, `token`, `image` and `error`, so this struct
-/// carries no rename attribute. `docker` says whether the user has a usable
-/// Docker, and `error` is a sentence — never empty, never a debug dump — that
-/// the page can show as it is.
-#[derive(Debug, Clone, Serialize)]
-pub struct EngineStatus {
-    /// Whether `docker` answered, which is what the user has to install first.
-    pub docker: bool,
-    /// Whether the engine container is up right now.
-    pub running: bool,
-    /// The loopback port the container publishes, once it is running.
-    pub port: Option<u16>,
-    /// The shared secret the engine expects, read from the token file.
-    pub token: Option<String>,
-    /// The image a start would run.
-    pub image: String,
-    /// The last failure, in words the page can show.
-    pub error: Option<String>,
+/// How to reach a container daemon: a named pipe on Windows, a unix socket on
+/// macOS/Linux, or plain HTTP for a remote `DOCKER_HOST`.
+#[derive(Debug, Clone)]
+enum Endpoint {
+    Npipe(String),
+    Unix(String),
+    Http(String),
 }
 
-impl EngineStatus {
-    /// A status that has probed nothing yet: no docker, nothing running, the
-    /// stored token if there is one.
-    fn new(image: &str, token: Option<String>) -> Self {
-        Self {
-            docker: false,
-            running: false,
-            port: None,
-            token,
-            image: image.to_string(),
-            error: None,
-        }
-    }
-
-    /// A status for an engine that is up and answering.
-    fn up(image: &str, token: String, port: u16) -> Self {
-        Self {
-            docker: true,
-            running: true,
-            port: Some(port),
-            token: Some(token),
-            image: image.to_string(),
-            error: None,
+impl Endpoint {
+    fn connect(&self) -> Result<Docker, bollard::errors::Error> {
+        match self {
+            // Named pipes are Windows-only in bollard; this variant is only
+            // constructed on Windows.
+            // `connect_with_socket` speaks both unix sockets and, on Windows,
+            // named pipes — Kiri's `//./pipe/kiri` included.
+            Endpoint::Npipe(path) | Endpoint::Unix(path) => {
+                Docker::connect_with_socket(path, 120, API_DEFAULT_VERSION)
+            }
+            Endpoint::Http(url) => Docker::connect_with_http(url, 120, API_DEFAULT_VERSION),
         }
     }
 }
 
-/// A `docker` invocation that did not produce a usable answer.
-#[derive(Debug)]
-enum DockerError {
-    /// `docker` is not on `PATH` at all: the user has not installed it.
-    Missing,
-    /// The command ran and failed, or could not be started.
-    Failed(String),
-    /// The command was still running when its time ran out.
-    Timeout(Duration),
-}
+/// The daemon endpoints to try, in order: an explicit `SITESURVEYOR_DOCKER_HOST`
+/// override first, then Kiri's well-known socket for this platform, then Docker
+/// Desktop's. Kiri first, because it is the lightweight runtime — on a machine
+/// with both, the Sandbox runs on Kiri.
+fn candidate_endpoints() -> Vec<(&'static str, Endpoint)> {
+    let mut out: Vec<(&'static str, Endpoint)> = Vec::new();
 
-/// What a successful `docker` invocation printed.
-struct DockerAnswer {
-    stdout: String,
-    stderr: String,
-}
-
-/// Turns a failed invocation into one sentence.
-fn describe(error: DockerError) -> String {
-    match error {
-        DockerError::Missing => format!("{DOCKER_BIN} is not installed"),
-        DockerError::Timeout(timeout) => {
-            format!(
-                "{DOCKER_BIN} did not answer within {} seconds",
-                timeout.as_secs()
-            )
-        }
-        DockerError::Failed(detail) => detail,
+    if let Ok(raw) = std::env::var("SITESURVEYOR_DOCKER_HOST") {
+        let trimmed = raw.trim();
+        let endpoint = if let Some(rest) = trimmed.strip_prefix("npipe://") {
+            Endpoint::Npipe(rest.to_string())
+        } else if let Some(rest) = trimmed.strip_prefix("unix://") {
+            Endpoint::Unix(rest.to_string())
+        } else {
+            Endpoint::Http(trimmed.to_string())
+        };
+        out.push(("custom", endpoint));
     }
-}
 
-/// A `docker` command with the console window suppressed.
-///
-/// The shell is a GUI process without a console of its own, so every `docker`
-/// child would otherwise flash a console window on the user's screen.
-fn docker_command() -> Command {
-    let mut command = Command::new(DOCKER_BIN);
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW
-        command.creation_flags(0x0800_0000);
+        out.push(("kiri", Endpoint::Npipe("//./pipe/kiri".to_string())));
+        out.push(("docker", Endpoint::Npipe("//./pipe/docker_engine".to_string())));
     }
-    command
-}
-
-/// Runs `docker` with `args` and returns what it printed, or why it failed.
-///
-/// Every call is bounded: no probe, pull or start is allowed to hang the shell
-/// on a daemon that stopped answering. The two pipes are drained on their own
-/// threads, because a child that writes more than a pipe buffer would otherwise
-/// block on the write and never be seen to exit.
-fn run_docker(args: &[&str], timeout: Duration) -> Result<DockerAnswer, DockerError> {
-    let mut child = docker_command()
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound => DockerError::Missing,
-            _ => DockerError::Failed(format!("could not run {DOCKER_BIN}: {error}")),
-        })?;
-
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-            Ok(None) => std::thread::sleep(READY_INTERVAL),
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(DockerError::Failed(format!(
-                    "could not wait for {DOCKER_BIN}: {error}"
-                )));
-            }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            out.push((
+                "kiri",
+                Endpoint::Unix(format!("{}/.kiri/run/docker.sock", home.to_string_lossy())),
+            ));
         }
-    };
-
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
-
-    let Some(status) = status else {
-        return Err(DockerError::Timeout(timeout));
-    };
-
-    if status.success() {
-        return Ok(DockerAnswer { stdout, stderr });
+        out.push(("docker", Endpoint::Unix("/var/run/docker.sock".to_string())));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        out.push(("kiri", Endpoint::Unix("/run/kiri/docker.sock".to_string())));
+        out.push(("docker", Endpoint::Unix("/var/run/docker.sock".to_string())));
     }
 
-    let detail = match (stderr.trim(), stdout.trim()) {
-        ("", "") => "no output".to_string(),
-        ("", out) => out.to_string(),
-        (err, _) => err.to_string(),
-    };
-    Err(DockerError::Failed(match status.code() {
-        Some(code) => format!("{DOCKER_BIN} {} exited {code}: {detail}", args.join(" ")),
-        None => format!("{DOCKER_BIN} {} was killed: {detail}", args.join(" ")),
-    }))
+    out
 }
 
-/// Reads a child's pipe to the end on its own thread.
-fn drain<R>(pipe: Option<R>) -> std::thread::JoinHandle<String>
-where
-    R: Read + Send + 'static,
-{
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_string(&mut text);
+/// A connected daemon plus the name of the runtime it is.
+#[derive(Clone)]
+struct Client {
+    docker: Docker,
+    runtime: &'static str,
+}
+
+/// The daemon found by the first probe. Held behind a mutex so a machine whose
+/// runtime is still starting re-probes on every call until one answers; the
+/// lock only ever caches a success.
+static CLIENT: tokio::sync::Mutex<Option<Client>> = tokio::sync::Mutex::const_new(None);
+
+/// The connected daemon, probing the candidate endpoints until one answers
+/// `ping`. `Ok` carries which runtime answered (`kiri`, `docker` or `custom`).
+async fn client() -> Result<Client, String> {
+    if let Some(found) = CLIENT.lock().await.as_ref() {
+        return Ok(found.clone());
+    }
+
+    for (label, endpoint) in candidate_endpoints() {
+        let Ok(docker) = endpoint.connect() else { continue };
+        if tokio::time::timeout(PROBE_TIMEOUT, docker.ping()).await.is_ok() {
+            let found = Client { docker, runtime: label };
+            *CLIENT.lock().await = Some(found.clone());
+            return Ok(found);
         }
-        text
-    })
+    }
+
+    Err("no container runtime answered. The Sandbox runs the Earth Observation engine in a local container: install Kiri from runkiri.com (the lightweight runtime) or Docker Desktop, start it, then open the Sandbox again.".to_string())
 }
 
-/// Whether Docker answers, and why not when it does not.
+/// Whether a bollard error is the daemon saying the object is not there.
+fn is_not_found(error: &bollard::errors::Error) -> bool {
+    matches!(
+        error,
+        bollard::errors::Error::DockerResponseServerError { status_code, .. } if *status_code == 404
+    )
+}
+
+/// Whether a bollard error is the registry refusing an anonymous pull.
+fn is_unauthorized(error: &bollard::errors::Error) -> bool {
+    match error {
+        bollard::errors::Error::DockerResponseServerError { status_code, message } => {
+            *status_code == 403
+                || message.contains("unauthorized")
+                || message.contains("denied")
+                || message.contains("login")
+        }
+        _ => false,
+    }
+}
+
+/// Whether a container runtime answers, and why not when it does not.
 ///
-/// The version command is the cheapest question that proves all three things at
-/// once — the binary exists, the daemon is up, and this user may talk to it —
-/// and it fails the same way whether docker is missing, stopped or refusing.
-fn docker_available() -> Result<(), String> {
-    run_docker(&["version", "--format", "{{.Server.Version}}"], PROBE_TIMEOUT)
-        .map(|_| ())
-        .map_err(|error| match error {
-            DockerError::Missing => format!(
-                "{DOCKER_BIN} is not installed. The Sandbox runs the Earth Observation engine in a local container, so it needs Docker: install Docker Desktop, start it, then open the Sandbox again."
-            ),
-            DockerError::Timeout(_) => format!(
-                "{DOCKER_BIN} did not answer within {} seconds. Docker is installed but not ready: start Docker Desktop and try again.",
-                PROBE_TIMEOUT.as_secs()
-            ),
-            DockerError::Failed(detail) => format!(
-                "{DOCKER_BIN} is installed but its daemon did not answer: {detail}"
-            ),
-        })
+/// `ping` is the cheapest question that proves the daemon is up and this user
+/// may talk to it; which endpoint answered is what `runtime` reports.
+async fn runtime_available() -> Result<Client, String> {
+    client().await
 }
 
 /// Whether the named container is running right now.
 ///
 /// `engine_status` asks exactly this question, so the probe stays read-only: a
 /// missing container, a stopped one and an unreachable daemon all answer no.
-fn container_running() -> bool {
-    matches!(
-        run_docker(
-            &["inspect", "-f", "{{.State.Running}}", CONTAINER_NAME],
-            PROBE_TIMEOUT
-        ),
-        Ok(answer) if answer.stdout.trim() == "true"
+async fn container_running(docker: &Docker) -> bool {
+    match tokio::time::timeout(
+        PROBE_TIMEOUT,
+        docker.inspect_container(CONTAINER_NAME, None::<InspectContainerOptions>),
     )
+    .await
+    {
+        Ok(Ok(info)) => info.state.and_then(|state| state.running).unwrap_or(false),
+        _ => false,
+    }
 }
 
 /// The host port the container publishes for its `8642/tcp`, if it publishes
 /// one.
-fn published_port() -> Option<u16> {
-    let answer = run_docker(
-        &["port", CONTAINER_NAME, &format!("{CONTAINER_PORT}/tcp")],
+async fn published_port(docker: &Docker) -> Option<u16> {
+    let info = tokio::time::timeout(
         PROBE_TIMEOUT,
+        docker.inspect_container(CONTAINER_NAME, None::<InspectContainerOptions>),
     )
+    .await
+    .ok()?
     .ok()?;
 
-    // One line per binding, `127.0.0.1:49613` for the loopback mapping (or
-    // `[::]:49613` when docker adds a v6 one). The last colon separates the
-    // address from the port in either form.
-    answer
-        .stdout
-        .lines()
-        .find_map(|line| line.trim().rsplit(':').next()?.parse::<u16>().ok())
+    info.network_settings
+        .and_then(|net| net.ports)
+        .and_then(|mut ports| {
+            ports
+                .remove(&format!("{CONTAINER_PORT}/tcp"))
+                .and_then(|bindings| bindings.and_then(|b| b.into_iter().next()))
+        })
+        .and_then(|binding| binding.host_port)
+        .and_then(|port| port.parse::<u16>().ok())
 }
 
 /// The tail of the container log, for an error a user can act on.
-fn container_logs() -> String {
-    match run_docker(&["logs", "--tail", "20", CONTAINER_NAME], PROBE_TIMEOUT) {
-        // `docker logs` splits the container's own stdout and stderr across its
-        // two streams, and the line that explains a crash can be in either.
-        Ok(answer) => {
-            let mut text = answer.stdout.trim().to_string();
-            let errors = answer.stderr.trim();
-            if !errors.is_empty() {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(errors);
-            }
-            if text.is_empty() {
-                format!("{DOCKER_BIN} logs printed nothing")
-            } else {
-                text
-            }
+async fn container_logs(docker: &Docker) -> String {
+    let options = LogsOptions {
+        stdout: true,
+        stderr: true,
+        tail: "20".to_string(),
+        ..Default::default()
+    };
+    let stream = docker.logs(CONTAINER_NAME, Some(options));
+    let mut text = String::new();
+    let mut stream = std::pin::pin!(stream);
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(line) => text.push_str(&line.to_string()),
+            Err(error) => return format!("could not read the container log: {error}"),
         }
-        Err(error) => format!("could not read the container log: {}", describe(error)),
+    }
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        "the container log printed nothing".to_string()
+    } else {
+        text
     }
 }
 
@@ -414,28 +438,79 @@ fn engine_image() -> String {
     }
 }
 
+/// Registry credentials for a private image, from `SITESURVEYOR_REGISTRY_AUTH`
+/// as `username:token`. Anonymous pulls work for a public package.
+fn registry_auth() -> Option<DockerCredentials> {
+    let raw = std::env::var(REGISTRY_AUTH_ENV).ok()?;
+    let (username, token) = raw.split_once(':')?;
+    Some(DockerCredentials {
+        username: Some(username.to_string()),
+        password: Some(token.to_string()),
+        ..Default::default()
+    })
+}
+
 /// Makes the image present locally, pulling it when it is not.
 ///
-/// This is where a wrong tag and a blocked network surface, so the message has
-/// to say which of the two it was: a pull that fails on the registry is not the
-/// same problem as a pull that never finished.
-fn ensure_image(image: &str) -> Result<(), String> {
-    if run_docker(&["image", "inspect", image], PROBE_TIMEOUT).is_ok() {
-        return Ok(());
+/// Pull progress streams to the page as `engine://pull-progress` events, so a
+/// first start shows a live line instead of a frozen button. This is where a
+/// wrong tag, a private package and a blocked network surface, so the message
+/// has to say which of the three it was.
+async fn ensure_image(app: &AppHandle, docker: &Docker, image: &str) -> Result<(), String> {
+    let inspect = tokio::time::timeout(
+        PROBE_TIMEOUT,
+        docker.inspect_image(image, None::<InspectImageOptions>),
+    )
+    .await;
+    match inspect {
+        Ok(Ok(_)) => return Ok(()),
+        Ok(Err(error)) if !is_not_found(&error) => {
+            // Present but not readable is still a daemon problem, not a pull.
+            return Err(format!("could not inspect {image}: {error}"));
+        }
+        _ => {}
     }
 
-    run_docker(&["pull", image], PULL_TIMEOUT)
-        .map(|_| ())
-        .map_err(|error| match error {
-            DockerError::Missing => describe(DockerError::Missing),
-            DockerError::Timeout(_) => format!(
-                "pulling {image} did not finish within {} seconds. Check the connection and try again.",
-                PULL_TIMEOUT.as_secs()
-            ),
-            DockerError::Failed(detail) => format!(
-                "could not pull {image}. {detail}. Check the network connection and that the tag exists."
-            ),
-        })
+    let options = CreateImageOptions {
+        from_image: Some(image.to_string()),
+        ..Default::default()
+    };
+    let mut stream = std::pin::pin!(docker.create_image(Some(options), None, registry_auth()));
+
+    let result: Result<(), bollard::errors::Error> = async {
+        while let Some(item) = stream.next().await {
+            let info = item?;
+            let status = info.status.unwrap_or_default();
+            let _ = app.emit(
+                "engine://pull-progress",
+                serde_json::json!({
+                    "image": image,
+                    "status": status,
+                    "progress": info.progress_detail.map(|d| serde_json::json!({
+                        "current": d.current, "total": d.total,
+                    })),
+                }),
+            );
+        }
+        Ok(())
+    }
+    .await;
+
+    // Wrap the whole pull in the pull timeout: a stalled registry must not
+    // hang the start forever.
+    match tokio::time::timeout(PULL_TIMEOUT, async { result }).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) if is_unauthorized(&error) => Err(format!(
+            "could not pull {image}: the registry asked for a login, so the package is private. Make ghcr.io/{IMAGE_REPOSITORY} public, point {IMAGE_OVERRIDE_ENV} at a public image, or set {REGISTRY_AUTH_ENV} to username:token."
+        )),
+        Ok(Err(error)) => Err(format!(
+            "could not pull {image}: {error}. Check the network connection and that the tag exists."
+        )),
+        Err(_) => Err(format!(
+            "pulling {image} did not finish within {} seconds. Check the connection and try again.",
+            PULL_TIMEOUT.as_secs()
+        )),
+    }
 }
 
 /// `<app data>/engine`: everything the shell keeps for the engine lives here,
@@ -619,23 +694,96 @@ fn set_last_error(error: Option<String>) {
     }
 }
 
-/// Whether docker's complaint is that the container is not there, which is the
-/// outcome a stop wanted anyway.
-fn is_missing_container(detail: &str) -> bool {
-    let detail = detail.to_lowercase();
-    detail.contains("no such container") || detail.contains("no such object")
+/// The container's memory cap. The shell's own Rust backend runs in this
+/// process on the host, so the container — which only carries the EO engine —
+/// gets a fixed, modest slice rather than the machine's whole memory.
+const MEMORY_ENV: &str = "SITESURVEYOR_ENGINE_MEMORY";
+const MEMORY_DEFAULT: &str = "1g";
+
+/// The container's CPU cap, in cores.
+const CPUS_ENV: &str = "SITESURVEYOR_ENGINE_CPUS";
+const CPUS_DEFAULT: &str = "2";
+
+/// The container's process cap, so a runaway engine cannot fork-bomb the host.
+const PIDS_ENV: &str = "SITESURVEYOR_ENGINE_PIDS_LIMIT";
+const PIDS_DEFAULT: &str = "512";
+
+/// Log rotation for the container: a long survey writes a lot, and an
+/// unbounded json-file would grow until the disk fills.
+const LOG_MAX_SIZE: &str = "10m";
+const LOG_MAX_FILE: &str = "3";
+
+/// An environment override, or the default when it is unset or blank.
+fn env_or(name: &str, default: &str) -> String {
+    match std::env::var(name) {
+        Ok(value) if !value.trim().is_empty() => value.trim().to_string(),
+        _ => default.to_string(),
+    }
+}
+
+/// A memory cap like `1g` / `512m` in bytes.
+fn memory_bytes(cap: &str) -> i64 {
+    let trimmed = cap.trim().to_lowercase();
+    let last = trimmed.chars().last();
+    let (digits, multiplier) = match last.map(|c| (c.is_ascii_digit(), c)) {
+        Some((true, _)) => (trimmed.as_str(), 1i64),
+        Some((false, 'k')) => (&trimmed[..trimmed.len() - 1], 1024),
+        Some((false, 'm')) => (&trimmed[..trimmed.len() - 1], 1024 * 1024),
+        Some((false, 'g')) => (&trimmed[..trimmed.len() - 1], 1024 * 1024 * 1024),
+        _ => (trimmed.as_str(), 1),
+    };
+    digits.parse::<i64>().unwrap_or(1024 * 1024 * 1024) * multiplier
+}
+
+/// The container's host config: one fixed-name container, capped and
+/// log-bounded, published on loopback only, reused across windows and launches
+/// rather than started per request. Restart policy `no` keeps the lifecycle in
+/// this module's hands — start on demand, remove on exit.
+fn host_config(volume: &str, port: u16) -> HostConfig {
+    let mut port_bindings = std::collections::HashMap::new();
+    port_bindings.insert(
+        format!("{CONTAINER_PORT}/tcp"),
+        Some(vec![PortBinding {
+            host_ip: Some("127.0.0.1".to_string()),
+            host_port: Some(port.to_string()),
+        }]),
+    );
+
+    let mut log_config_map = std::collections::HashMap::new();
+    log_config_map.insert("max-size".to_string(), LOG_MAX_SIZE.to_string());
+    log_config_map.insert("max-file".to_string(), LOG_MAX_FILE.to_string());
+
+    let cpus: f64 = env_or(CPUS_ENV, CPUS_DEFAULT).parse().unwrap_or(2.0);
+
+    HostConfig {
+        binds: Some(vec![volume.to_string()]),
+        port_bindings: Some(port_bindings),
+        memory: Some(memory_bytes(&env_or(MEMORY_ENV, MEMORY_DEFAULT))),
+        nano_cpus: Some((cpus * 1_000_000_000.0) as i64),
+        pids_limit: Some(env_or(PIDS_ENV, PIDS_DEFAULT).parse().unwrap_or(512)),
+        restart_policy: Some(RestartPolicy {
+            name: Some(RestartPolicyNameEnum::NO),
+            ..Default::default()
+        }),
+        log_config: Some(HostConfigLogConfig {
+            typ: Some("json-file".to_string()),
+            config: Some(log_config_map),
+        }),
+        ..Default::default()
+    }
 }
 
 /// Reads the engine's state without touching it.
-fn probe_status(app: &AppHandle) -> EngineStatus {
+async fn probe_status(app: &AppHandle) -> EngineStatus {
     let mut status = EngineStatus::new(&engine_image(), read_token(app));
 
-    match docker_available() {
-        Ok(()) => {
+    match runtime_available().await {
+        Ok(found) => {
             status.docker = true;
-            if container_running() {
+            status.runtime = found.runtime.to_string();
+            if container_running(&found.docker).await {
                 status.running = true;
-                status.port = published_port();
+                status.port = published_port(&found.docker).await;
                 if status.port.is_none() {
                     status.error = Some(format!(
                         "the {CONTAINER_NAME} container is running but publishes no port"
@@ -657,10 +805,8 @@ fn probe_status(app: &AppHandle) -> EngineStatus {
 
 /// Starts the engine, or reuses the one that is already up, and waits for it to
 /// answer. The failure is recorded for `engine_status` as well as returned.
-fn start_engine(app: &AppHandle) -> Result<EngineStatus, String> {
-    let image = engine_image();
-
-    match start_container(app, &image) {
+async fn start_engine(app: &AppHandle) -> Result<EngineStatus, String> {
+    match start_container(app).await {
         Ok(status) => {
             set_last_error(None);
             Ok(status)
@@ -673,19 +819,21 @@ fn start_engine(app: &AppHandle) -> Result<EngineStatus, String> {
 }
 
 /// The work behind `engine_start`, with no status bookkeeping.
-fn start_container(app: &AppHandle, image: &str) -> Result<EngineStatus, String> {
-    docker_available()?;
+async fn start_container(app: &AppHandle) -> Result<EngineStatus, String> {
+    let image = engine_image();
+    let found = runtime_available().await?;
+    let docker = &found.docker;
 
     let engine_dir = engine_dir(app)?;
     let state = state_dir(&engine_dir)?;
     let token = ensure_token(&engine_dir)?;
 
     // A container of that name that is already up was started by an earlier
-    // launch. Its port and its token were fixed at `docker run` time, so reuse
+    // launch. Its port and its token were fixed at create time, so reuse
     // both — the page needs the token the engine actually has — and only check
     // that the engine behind them is alive.
-    if container_running() {
-        let port = published_port().ok_or_else(|| {
+    if container_running(docker).await {
+        let port = published_port(docker).await.ok_or_else(|| {
             format!("the {CONTAINER_NAME} container is running but publishes no port")
         })?;
 
@@ -693,130 +841,194 @@ fn start_container(app: &AppHandle, image: &str) -> Result<EngineStatus, String>
             return Err(format!(
                 "the {CONTAINER_NAME} container is running on 127.0.0.1:{port} but {HEALTH_ROUTE} did not answer within {} seconds. Last log lines:\n{}",
                 READY_TIMEOUT.as_secs(),
-                container_logs()
+                container_logs(docker).await
             ));
         }
 
-        return Ok(EngineStatus::up(image, token, port));
+        return Ok(EngineStatus::up(&image, token, port, found.runtime));
     }
 
     // The pull is the slow, fallible half of a start, so it happens before
     // anything is removed: a user whose image cannot be fetched keeps the
     // container they already had.
-    ensure_image(image)?;
+    ensure_image(app, docker, &image).await?;
 
-    // A stopped container keeps the name and `docker run` refuses a name that
+    // A stopped container keeps the name and create refuses a name that
     // exists, so anything left behind — by a crash, by a quit that could not
-    // reach docker — goes first. A failure here means there was nothing to
-    // remove.
-    let _ = run_docker(&["rm", "-f", CONTAINER_NAME], REMOVE_TIMEOUT);
+    // reach the daemon — goes first. A failure here means there was nothing
+    // to remove.
+    let _ = tokio::time::timeout(
+        REMOVE_TIMEOUT,
+        docker.remove_container(
+            CONTAINER_NAME,
+            Some(RemoveContainerOptions {
+                force: true,
+                ..Default::default()
+            }),
+        ),
+    )
+    .await;
 
     let port = free_port()?;
-    let publish = format!("127.0.0.1:{port}:{CONTAINER_PORT}");
     let token_env = format!("ENGINE_API_TOKEN={token}");
     let volume = format!("{}:{STATE_MOUNT}", state.display());
 
-    run_docker(
-        &[
-            "run",
-            "-d",
-            "--name",
-            CONTAINER_NAME,
-            "-p",
-            publish.as_str(),
-            "-e",
-            token_env.as_str(),
-            "-v",
-            volume.as_str(),
-            image,
-        ],
+    let config = ContainerCreateBody {
+        image: Some(image.clone()),
+        env: Some(vec![token_env]),
+        host_config: Some(host_config(&volume, port)),
+        ..Default::default()
+    };
+    let options = CreateContainerOptions {
+        name: Some(CONTAINER_NAME.to_string()),
+        ..Default::default()
+    };
+
+    tokio::time::timeout(RUN_TIMEOUT, docker.create_container(Some(options), config))
+        .await
+        .map_err(|_| format!("creating the {CONTAINER_NAME} container did not finish within {} seconds", RUN_TIMEOUT.as_secs()))?
+        .map_err(|error| format!("could not create the engine container: {error}"))?;
+
+    tokio::time::timeout(
         RUN_TIMEOUT,
+        docker.start_container(CONTAINER_NAME, None::<StartContainerOptions>),
     )
-    .map_err(|error| format!("could not start the engine container: {}", describe(error)))?;
+    .await
+    .map_err(|_| format!("starting the {CONTAINER_NAME} container did not finish within {} seconds", RUN_TIMEOUT.as_secs()))?
+    .map_err(|error| format!("could not start the engine container: {error}"))?;
 
     if !engine_is_ready(port) {
         return Err(format!(
             "the engine container started but {HEALTH_ROUTE} did not answer on 127.0.0.1:{port} within {} seconds. Last log lines:\n{}",
             READY_TIMEOUT.as_secs(),
-            container_logs()
+            container_logs(docker).await
         ));
     }
 
-    Ok(EngineStatus::up(image, token, port))
+    Ok(EngineStatus::up(&image, token, port, found.runtime))
 }
 
 /// Stops the engine container.
 ///
 /// Synchronous on purpose: this is what `lib.rs` calls from `RunEvent::Exit`,
-/// where there is no runtime left to await anything on, and the `engine_stop`
-/// command runs the same code on a blocking thread. A container would otherwise
-/// outlive the app that started it.
+/// where the app's own runtime is already shutting down, so the remove runs on
+/// a throwaway current-thread runtime. A container would otherwise outlive the
+/// app that started it.
 pub fn stop_container() -> Result<(), String> {
-    match run_docker(&["rm", "-f", CONTAINER_NAME], REMOVE_TIMEOUT) {
-        Ok(_) => {
-            set_last_error(None);
-            Ok(())
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => return Err(format!("could not start a runtime to stop the engine: {error}")),
+    };
+
+    runtime.block_on(async {
+        match client().await {
+            Ok(found) => {
+                let result = tokio::time::timeout(
+                    REMOVE_TIMEOUT,
+                    found.docker.remove_container(
+                        CONTAINER_NAME,
+                        Some(RemoveContainerOptions {
+                            force: true,
+                            ..Default::default()
+                        }),
+                    ),
+                )
+                .await;
+                match result {
+                    Ok(Ok(_)) => {
+                        set_last_error(None);
+                        Ok(())
+                    }
+                    // Nothing to stop: the outcome the stop wanted anyway.
+                    Ok(Err(error)) if is_not_found(&error) => {
+                        set_last_error(None);
+                        Ok(())
+                    }
+                    Ok(Err(error)) => {
+                        let message = format!("could not stop the engine container: {error}");
+                        set_last_error(Some(message.clone()));
+                        Err(message)
+                    }
+                    Err(_) => {
+                        let message = format!(
+                            "stopping the engine container did not finish within {} seconds",
+                            REMOVE_TIMEOUT.as_secs()
+                        );
+                        set_last_error(Some(message.clone()));
+                        Err(message)
+                    }
+                }
+            }
+            // No runtime means no container of ours to leave behind.
+            Err(_) => {
+                set_last_error(None);
+                Ok(())
+            }
         }
-        // Nothing to stop, and a machine without docker has no container of
-        // ours to leave behind.
-        Err(DockerError::Missing) => {
-            set_last_error(None);
-            Ok(())
-        }
-        // `docker rm -f` on a name that does not exist exits non-zero; that is
-        // the outcome the stop wanted.
-        Err(DockerError::Failed(detail)) if is_missing_container(&detail) => {
-            set_last_error(None);
-            Ok(())
-        }
-        Err(error) => {
-            let message = format!("could not stop the engine container: {}", describe(error));
-            set_last_error(Some(message.clone()));
-            Err(message)
-        }
-    }
+    })
 }
 
-/// Reads the engine's state and never changes it: docker availability, whether
+/// Reads the engine's state and never changes it: runtime availability, whether
 /// the container is up, its published port, the stored token, the image and the
 /// last failure. The page calls this to decide what to show — including the
-/// sentence that asks the user to install Docker — so it must not pull, start
-/// or remove anything.
-///
-/// The docker work happens on a blocking thread: a probe waits on a process,
-/// and a command must not hold the runtime it runs on.
+/// sentence that asks the user to install a runtime — so it must not pull,
+/// start or remove anything.
 #[tauri::command]
 pub async fn engine_status(app: AppHandle) -> EngineStatus {
-    let handle = app.clone();
-
-    match tauri::async_runtime::spawn_blocking(move || probe_status(&handle)).await {
-        Ok(status) => status,
-        Err(error) => {
-            let mut status = EngineStatus::new(&engine_image(), None);
-            status.error = Some(format!("could not read the engine status: {error}"));
-            status
-        }
-    }
+    probe_status(&app).await
 }
 
 /// Starts the engine container — pulling the image if it is missing, reusing a
 /// container that is already running — and returns once `/health` answers.
 #[tauri::command]
 pub async fn engine_start(app: AppHandle) -> Result<EngineStatus, String> {
-    let handle = app.clone();
-
-    tauri::async_runtime::spawn_blocking(move || start_engine(&handle))
-        .await
-        .map_err(|error| format!("could not start the engine: {error}"))?
+    start_engine(&app).await
 }
 
-/// Stops the engine container. The handle is not needed, but the command keeps
-/// the same shape as the other two so the page calls all three alike.
+/// Stops the engine container.
 #[tauri::command]
 pub async fn engine_stop(_app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(stop_container)
-        .await
-        .map_err(|error| format!("could not stop the engine: {error}"))?
+    stop_container()
+}
+
+/// One snapshot of the engine container's CPU and memory, for the Sandbox's
+/// status strip. Errors (no runtime, container not running) answer as
+/// `Ok(None)` so the page simply hides the readout.
+#[tauri::command]
+pub async fn engine_stats() -> Option<EngineStats> {
+    let found = client().await.ok()?;
+    if !container_running(&found.docker).await {
+        return None;
+    }
+    let options = StatsOptions {
+        stream: false,
+        one_shot: true,
+    };
+    let mut stream = std::pin::pin!(found.docker.stats(CONTAINER_NAME, Some(options)));
+    let stats = stream.next().await?.ok()?;
+
+    let cpu = stats.cpu_stats.unwrap_or_default();
+    let precpu = stats.precpu_stats.unwrap_or_default();
+    let cpu_delta = cpu.cpu_usage.as_ref().and_then(|u| u.total_usage).unwrap_or(0) as f64
+        - precpu.cpu_usage.as_ref().and_then(|u| u.total_usage).unwrap_or(0) as f64;
+    let system_delta = cpu.system_cpu_usage.unwrap_or(0) as f64
+        - precpu.system_cpu_usage.unwrap_or(0) as f64;
+    let online_cpus = cpu.online_cpus.unwrap_or(1) as f64;
+    let cpu_percent = if system_delta > 0.0 {
+        (cpu_delta / system_delta) * online_cpus * 100.0
+    } else {
+        0.0
+    };
+
+    let memory = stats.memory_stats.unwrap_or_default();
+    Some(EngineStats {
+        cpu_percent: (cpu_percent * 10.0).round() / 10.0,
+        memory_bytes: memory.usage.unwrap_or(0),
+        memory_limit: memory.limit.unwrap_or(0),
+    })
 }
 
 #[cfg(test)]
@@ -861,12 +1073,62 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_container_is_not_a_failed_stop() {
-        assert!(is_missing_container(
-            "Error response from daemon: No such container: sitesurveyor-engine"
-        ));
-        assert!(!is_missing_container(
-            "permission denied while trying to connect to the docker daemon"
-        ));
+    fn kiri_is_probed_before_docker_desktop() {
+        let endpoints = candidate_endpoints();
+        #[cfg(windows)]
+        {
+            assert_eq!(endpoints[0].0, "kiri");
+            assert!(matches!(&endpoints[0].1, Endpoint::Npipe(p) if p.contains("kiri")));
+            assert_eq!(endpoints[1].0, "docker");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(endpoints[0].0, "kiri");
+            assert!(matches!(&endpoints[0].1, Endpoint::Unix(p) if p.contains(".kiri")));
+            assert_eq!(endpoints[1].0, "docker");
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            assert_eq!(endpoints[0].0, "kiri");
+            assert!(matches!(&endpoints[0].1, Endpoint::Unix(p) if p == "/run/kiri/docker.sock"));
+            assert_eq!(endpoints[1].0, "docker");
+        }
+    }
+
+    #[test]
+    fn memory_caps_parse_to_bytes() {
+        assert_eq!(memory_bytes("1g"), 1024 * 1024 * 1024);
+        assert_eq!(memory_bytes("512m"), 512 * 1024 * 1024);
+        assert_eq!(memory_bytes("256k"), 256 * 1024);
+        assert_eq!(memory_bytes("1073741824"), 1073741824);
+        assert_eq!(memory_bytes("bogus"), 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn the_engine_container_is_capped_log_bounded_and_loopback_only() {
+        let host = host_config("/state:/state", 48642);
+        assert_eq!(host.memory, Some(1024 * 1024 * 1024));
+        assert_eq!(host.nano_cpus, Some(2_000_000_000));
+        assert_eq!(host.pids_limit, Some(512));
+        assert_eq!(
+            host.restart_policy.and_then(|p| p.name),
+            Some(RestartPolicyNameEnum::NO)
+        );
+        let log = host.log_config.expect("log config");
+        assert_eq!(log.typ.as_deref(), Some("json-file"));
+        let config = log.config.expect("log opts");
+        assert_eq!(config.get("max-size").map(String::as_str), Some("10m"));
+        assert_eq!(config.get("max-file").map(String::as_str), Some("3"));
+
+        let bindings = host.port_bindings.expect("port bindings");
+        let binding = bindings
+            .get(&format!("{CONTAINER_PORT}/tcp"))
+            .and_then(|b| b.as_ref())
+            .and_then(|b| b.first())
+            .expect("a binding");
+        assert_eq!(binding.host_ip.as_deref(), Some("127.0.0.1"));
+        assert_eq!(binding.host_port.as_deref(), Some("48642"));
+
+        assert_eq!(host.binds, Some(vec!["/state:/state".to_string()]));
     }
 }

@@ -14,6 +14,7 @@ import {
   Crosshair,
   Download,
   Loader2,
+  Waves,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -350,6 +351,17 @@ function PanelSection({
   );
 }
 
+const WATER_INPUT_NAMES = ["drainage_density", "landcover_infiltration", "lineament_density", "ndvi", "rainfall", "slope", "twi"] as const;
+const defaultWaterWeights = (): Record<string, number> => ({ drainage_density: 0.1, landcover_infiltration: 0.12, lineament_density: 0.26, ndvi: 0.08, rainfall: 0.08, slope: 0.18, twi: 0.18 });
+function waterInputPaths(layers: import("./types").LayerInfo[]): Record<string, string> | null {
+  const result: Record<string, string> = {};
+  for (const input of WATER_INPUT_NAMES) {
+    const match = layers.find((layer) => layer.group !== "output" && layer.name.toLowerCase() === input);
+    if (!match) return null;
+    result[input] = match.id;
+  }
+  return result;
+}
 export default function RunPanel() {
   const job = useWorkbenchStore((s) => s.job);
   const startJob = useWorkbenchStore((s) => s.startJob);
@@ -360,6 +372,13 @@ export default function RunPanel() {
   const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
   const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
   const recommended = useWorkbenchStore((s) => s.health?.coverage?.recommended);
+  const api = useWorkbenchStore((s) => s.api);
+  const layers = useWorkbenchStore((s) => s.layers);
+  const weights = useWorkbenchStore((s) => s.weights);
+  const appendLog = useWorkbenchStore((s) => s.appendLog);
+  const refresh = useWorkbenchStore((s) => s.refresh);
+  const revealLayer = useWorkbenchStore((s) => s.revealLayer);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
 
   // Collapsed sections carry their setting as a one-line summary.
   const targetSummary = aoi
@@ -423,6 +442,36 @@ export default function RunPanel() {
           )}
         </PanelSection>
 
+        <PanelSection title="Water suitability" summary="prepared raster inputs">
+          <p className="text-[10px] leading-snug text-muted-foreground">
+            Weighted overlay of local, single-band rasters normalized to 0–1. Exploratory screening only, not a groundwater prediction.
+          </p>
+          <button
+            type="button"
+            disabled={analysisBusy || !api || !aoiDefined || !waterInputPaths(layers)}
+            onClick={() => {
+              if (!api) return;
+              const inputs = waterInputPaths(layers);
+              if (!inputs) return;
+              setAnalysisBusy(true);
+              void api.runWater(inputs, weights.water ?? defaultWaterWeights())
+                .then(async (result) => {
+                  appendLog(`water overlay: ${result.valid_pixels} valid pixels; mean ${result.mean.toFixed(3)}; output ${result.output}`);
+                  await refresh();
+                  revealLayer(result.output);
+                })
+                .catch((error: unknown) => appendLog(`!! water overlay failed: ${error instanceof Error ? error.message : String(error)}`))
+                .finally(() => setAnalysisBusy(false));
+            }}
+            className="flex w-full items-center justify-center gap-1.5 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
+          >
+            {analysisBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Waves className="h-3 w-3" />}
+            Run water overlay
+          </button>
+          {!waterInputPaths(layers) ? (
+            <p className="text-[10px] text-muted-foreground">Requires matching rasters named drainage_density, landcover_infiltration, lineament_density, ndvi, rainfall, slope, and twi. Values must be 0–1.</p>
+          ) : null}
+        </PanelSection>
         <PanelSection title="Geodetic data" summary="satellite-measured">
           <GeodeticPanel />
         </PanelSection>

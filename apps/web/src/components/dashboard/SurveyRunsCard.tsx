@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DashboardCard } from "@/components/dashboard/DashboardCard";
 import { PanelMeta } from "@/components/dashboard/DashboardShell";
 import { cn } from "@/lib/utils";
+import { canOpenSandbox, openSandbox } from "@/features/workbench/openSandbox";
 import {
   isActiveStatus,
   type SurveyRun,
@@ -44,21 +45,19 @@ interface SurveyRunsCardProps {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  onNavigate?: (view: string) => void;
   maxItems?: number;
 }
 
 /**
  * Home-dashboard panel for the workspace's latest Earth Observation runs:
  * status, ground covered and progress at a glance, with a jump into the
- * satellite workbench.
+ * Sandbox (desktop).
  */
 export function SurveyRunsCard({
   runs,
   loading,
   error,
   onRetry,
-  onNavigate,
   maxItems = 6,
 }: SurveyRunsCardProps) {
   const shown = runs.slice(0, maxItems);
@@ -74,17 +73,17 @@ export function SurveyRunsCard({
           {runs.length} total
         </PanelMeta>
       }
-      footer={
+      footer={canOpenSandbox() ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
           className="h-7 gap-1 px-2 text-xs"
-          onClick={() => onNavigate?.("satellite")}
+          onClick={() => void openSandbox()}
         >
-          Open Earth Observation <ArrowRight className="size-3" aria-hidden="true" />
+          Open Sandbox <ArrowRight className="size-3" aria-hidden="true" />
         </Button>
-      }
+      ) : undefined}
     >
       {error ? (
         <ErrorNotice
@@ -101,7 +100,7 @@ export function SurveyRunsCard({
         <Skeleton className="h-32 w-full" />
       ) : shown.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No satellite surveys yet — queue one from a project to see runs here.
+          No Earth Observation runs yet — start one from the Sandbox to see runs here.
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">

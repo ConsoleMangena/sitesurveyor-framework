@@ -28,11 +28,11 @@ function notification(metadata: Record<string, unknown> | null): NotificationRow
  * have a category with an icon, or the inbox shows a generic bell for real
  * activity.
  */
-const EVENTS: ReadonlyArray<readonly [string, NotificationCategory, string]> = [
-  ["survey_run_created", "survey", "satellite"],
-  ["survey_run_completed", "survey", "satellite"],
-  ["survey_run_failed", "survey", "satellite"],
-  ["survey_run_cancelled", "survey", "satellite"],
+const EVENTS: ReadonlyArray<readonly [string, NotificationCategory, string | null]> = [
+  ["survey_run_created", "survey", null], // runs live in the desktop Sandbox, which has no workspace view
+  ["survey_run_completed", "survey", null], // runs live in the desktop Sandbox, which has no workspace view
+  ["survey_run_failed", "survey", null], // runs live in the desktop Sandbox, which has no workspace view
+  ["survey_run_cancelled", "survey", null], // runs live in the desktop Sandbox, which has no workspace view
   ["deliverable_ready", "deliverable", "files"],
   ["invoice_issued", "invoice", "invoices"],
   ["invoice_paid", "invoice", "invoices"],

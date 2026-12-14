@@ -146,7 +146,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/outcomes", get(outcomes).post(record_outcome))
         .route("/cache/clear", post(not_ported("Clearing the fetch cache")))
         .route("/fetch", post(not_ported("Fetching layers")))
-        .route("/run", post(not_ported("Running a survey")))
+        .route("/run", post(run_analysis))
         .route("/timeseries", post(not_ported("The time-series tool")))
         .route("/dossier", post(not_ported("Building a dossier")))
         .route("/jobs/:id", get(not_ported("Job results")))
@@ -480,6 +480,28 @@ async fn set_weights(
     state::write_json(&state.config.weights_path(), &next).map_err(ApiError::internal)?;
     *state.weights.write().expect("weights lock") = next.clone();
     Ok(Json(next))
+}
+
+#[derive(Debug, Deserialize)]
+struct RunRequest {
+    category: String,
+    inputs: BTreeMap<String, String>,
+    #[serde(default)]
+    weights: BTreeMap<String, f64>,
+}
+
+async fn run_analysis(
+    State(state): State<Arc<AppState>>,
+    Json(request): Json<RunRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if request.category != "water" {
+        return Err(ApiError::bad_request(
+            "the first implemented analysis is 'water'; other categories are not supported yet",
+        ));
+    }
+    let result = crate::analysis::run_water(&state.config.root, &request.inputs, &request.weights)
+        .map_err(ApiError::bad_request)?;
+    Ok(Json(json!(result)))
 }
 
 async fn set_target(

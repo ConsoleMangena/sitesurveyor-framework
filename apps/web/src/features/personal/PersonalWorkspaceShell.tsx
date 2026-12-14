@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import WorkspaceShell from "../../components/workspace/WorkspaceShell";
 import { platformAdminNavGroup } from "../admin/adminNav.ts";
@@ -6,7 +6,8 @@ import {
   getAccessibleView,
   getWorkspaceShellAccountLabel,
 } from "../workspace/account";
-import { personalNavGroups } from "./navigation";
+import { personalNavGroups } from "./navigation";import { canOpenSandbox, openSandbox } from "../workbench/openSandbox";
+
 import { renderPersonalView } from "./viewRegistry";
 import type { UiUser, WorkspaceView } from "../workspace/types";
 import { isWorkspaceView } from "../workspace/types";
@@ -33,7 +34,6 @@ export default function PersonalWorkspaceShell({
   }, [initialView, storageKey]);
   const routeView = searchParams.get("view");
   const currentView = isWorkspaceView(routeView) ? routeView : fallbackView;
-  const [isProjectFullscreen, setIsProjectFullscreen] = useState(false);
 
   const activeView = useMemo(
     () => getAccessibleView("personal", currentView, user.isPlatformAdmin),
@@ -52,7 +52,11 @@ export default function PersonalWorkspaceShell({
     const base = personalNavGroups
       .map((group) => ({
         ...group,
-        items: group.items.filter((item) => allowed.has(item.view)),
+        // The Sandbox entry appears only in the desktop shell, the one host
+        // whose window can run the local engine.
+        items: group.items.filter((item) =>
+          item.view === "sandbox" ? canOpenSandbox() : allowed.has(item.view),
+        ),
       }))
       .filter((group) => group.items.length > 0);
 
@@ -76,9 +80,14 @@ export default function PersonalWorkspaceShell({
 
   const navigate = (view: string, context?: Record<string, string>) => {
     if (!isWorkspaceView(view)) return;
+    // The Sandbox is not a routed view: it opens in the desktop shell's own
+    // window over the local engine, so the nav entry never changes this view.
+    if (view === "sandbox") {
+      void openSandbox();
+      return;
+    }
     const accessibleView = getAccessibleView("personal", view, user.isPlatformAdmin);
-    setIsProjectFullscreen(false);
-    // Replace, rather than merge, context so ordinary navigation clears old EO routes.
+    // Replace, rather than merge, context so ordinary navigation clears old routes.
     setSearchParams({ ...(accessibleView === view ? context : {}), view: accessibleView });
   };
 
@@ -88,15 +97,11 @@ export default function PersonalWorkspaceShell({
       activeView={activeView}
       navGroups={navGroups}
       accountLabel={getWorkspaceShellAccountLabel(user)}
-      isProjectFullscreen={isProjectFullscreen}
       onChangeView={navigate}
       onLogout={onLogout}
     >
       {renderPersonalView(activeView, {
         user,
-        isProjectFullscreen,
-        onEnterFullscreenProject: () => setIsProjectFullscreen(true),
-        onExitFullscreenProject: () => setIsProjectFullscreen(false),
         onNavigate: navigate,
       })}
     </WorkspaceShell>

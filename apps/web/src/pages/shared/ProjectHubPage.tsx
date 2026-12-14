@@ -123,7 +123,6 @@ export type HubProject = UiHubProject
 interface ProjectHubPageProps {
   userName: string
   workspaceId: string
-  onNavigate?: (view: string, context?: Record<string, string>) => void
 }
 
 type ProjectTab = 'overview' | 'earthObservation' | 'settings'
@@ -174,7 +173,7 @@ const kpiTones: Record<ProjectFilter, 'primary' | 'success' | 'purple' | 'neutra
   Archived: 'neutral',
 }
 
-export default function ProjectHubPage({ userName, workspaceId, onNavigate }: ProjectHubPageProps) {
+export default function ProjectHubPage({ userName, workspaceId }: ProjectHubPageProps) {
   const { projects: projectRows, loading: projectsLoading, error: projectsError, refresh: refreshProjectRows } = useProjects(workspaceId)
   const [projectSnapshot, setProjectSnapshot] = useState<{
     workspaceId: string
@@ -1158,7 +1157,6 @@ export default function ProjectHubPage({ userName, workspaceId, onNavigate }: Pr
                 <ProjectEarthObservationPanel
                   workspaceId={workspaceId}
                   projectId={activeProject.dbId}
-                  onNavigate={onNavigate}
                 />
               ) : effectiveProjectTab === 'overview' ? (
                 <ProjectDashboard

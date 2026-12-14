@@ -42,14 +42,12 @@ import { parseJobSpec } from "@/lib/surveys/jobSpec";
 interface ProjectEarthObservationPanelProps {
   workspaceId: string;
   projectId: string;
-  onNavigate?: (view: string, context?: Record<string, string>) => void;
 }
 
-/** Survey history remains project-scoped even though field jobs have no UI. */
+/** Survey history remains project-scoped; new runs start in the Sandbox. */
 export function ProjectEarthObservationPanel({
   workspaceId,
   projectId,
-  onNavigate,
 }: ProjectEarthObservationPanelProps) {
   const [surveys, setSurveys] = useState<JobWithProject[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,9 +93,6 @@ export function ProjectEarthObservationPanel({
               <FlaskConical className="size-3.5" /> Open Sandbox
             </Button>
           ) : null}
-          <Button size="sm" className="gap-1.5" onClick={() => onNavigate?.("satellite", { projectId })}>
-            <Satellite className="size-3.5" /> New survey
-          </Button>
         </div>
       </CardHeader>
       <CardContent>
@@ -112,19 +107,21 @@ export function ProjectEarthObservationPanel({
               <EmptyMedia variant="icon">
                 <Satellite />
               </EmptyMedia>
-              <EmptyTitle>No Earth Observation surveys yet</EmptyTitle>
+              <EmptyTitle>No Earth Observation runs yet</EmptyTitle>
               <EmptyDescription>
-                Start a survey to analyse this project's area of interest.
+                Open the Sandbox to analyse this project's area of interest.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button
-                size="sm"
-                className="gap-1.5"
-                onClick={() => onNavigate?.("satellite", { projectId })}
-              >
-                <Satellite className="size-3.5" /> New survey
-              </Button>
+              {canOpenSandbox() ? (
+                <Button
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => void openSandbox({ projectId })}
+                >
+                  <FlaskConical className="size-3.5" /> Open Sandbox
+                </Button>
+              ) : null}
             </EmptyContent>
           </Empty>
         ) : (
@@ -168,14 +165,6 @@ export function ProjectEarthObservationPanel({
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">{meta}</p>
                     ) : null}
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="shrink-0 gap-1.5"
-                    onClick={() => onNavigate?.("satellite", { projectId, jobId: survey.id })}
-                  >
-                    <Satellite className="size-3.5" /> Open survey
-                  </Button>
                 </div>
               );
             })}

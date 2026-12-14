@@ -36,6 +36,7 @@ import {
 import { HANDOFF_PROJECT_KEY } from "./openSandbox";
 import { getProject } from "@/lib/repositories/projects";
 import { sandboxSessionKey, useWorkbenchStore } from "./workbench-store";
+import { desktopEngineStats, type EngineStats } from "./engineApi";
 import { clampHalfDeg } from "./vectors";
 type BottomTab = "log" | "sites" | "files";
 /** A hairline between tool clusters — grouping without drawing boxes. */
@@ -79,15 +80,16 @@ function ToolButton({
  * The engine is not running.
  *
  * The Sandbox is a desktop feature and the engine is a container, so the two
- * failures a person actually meets are Docker not being installed and Docker
- * being installed but not running. Both are answered here, with the shell's own
- * words underneath so the next step is not a guess.
+ * failures a person actually meets are no container runtime (Kiri or Docker
+ * Desktop) being installed and one being installed but not running. Both are
+ * answered here, with the shell's own words underneath so the next step is
+ * not a guess.
  */
 function Offline({ refused = false }: { refused?: boolean }) {
   const connect = useWorkbenchStore((s) => s.connect);
   const connectionError = useWorkbenchStore((s) => s.connectionError);
   const [retrying, setRetrying] = useState(false);
-  const needsDocker = /docker/i.test(connectionError ?? "");
+  const needsRuntime = /runtime|docker|kiri/i.test(connectionError ?? "");
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center">
@@ -96,15 +98,15 @@ function Offline({ refused = false }: { refused?: boolean }) {
         <h2 className="text-lg font-semibold">
           {refused
             ? "This session was not accepted"
-            : needsDocker
-              ? "Docker is required"
+            : needsRuntime
+              ? "A container runtime is required"
               : "The engine is not running"}
         </h2>
         <p className="text-sm text-muted-foreground">
           {refused
             ? "The engine answered, but it would not take this session. Signing in again usually settles it."
-            : needsDocker
-              ? "The Sandbox runs the Earth Observation engine in a container on this machine. Install Docker Desktop, start it, then try again — nothing is uploaded."
+            : needsRuntime
+              ? "The Sandbox runs the Earth Observation engine in one capped container on this machine. Install Kiri (runkiri.com — the lightweight runtime) or Docker Desktop, start it, then try again — nothing is uploaded."
               : "The engine container is not answering yet. The first start can take a minute while the image downloads."}
         </p>
         {connectionError ? (
@@ -129,14 +131,14 @@ function Offline({ refused = false }: { refused?: boolean }) {
             )}
             Try again
           </button>
-          {needsDocker ? (
+          {needsRuntime ? (
             <a
-              href="https://docs.docker.com/desktop/"
+              href="https://runkiri.com/"
               target="_blank"
               rel="noreferrer"
               className="rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
             >
-              Get Docker
+              Get Kiri
             </a>
           ) : null}
         </div>
@@ -161,6 +163,24 @@ export default function WorkbenchPage() {
   // job this Sandbox belongs to. The id travels with the name so a slow answer
   // for the previous project cannot label this one.
   const projectName = loadedProject && loadedProject.id === projectId ? loadedProject.name : null;
+  // Live CPU/memory of the engine container, polled while the Sandbox is up:
+  // the shell reports it from the daemon, so the analyst sees what a heavy
+  // run costs the machine without opening a separate monitor.
+  const [engineStats, setEngineStats] = useState<EngineStats | null>(null);
+  useEffect(() => {
+    if (connection !== "ready") return;
+    let cancelled = false;
+    const poll = async () => {
+      const stats = await desktopEngineStats();
+      if (!cancelled) setEngineStats(stats);
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [connection]);
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
@@ -461,6 +481,9 @@ export default function WorkbenchPage() {
             : connection === "connecting"
               ? "connecting to engine…"
               : "engine offline"}
+          {connection === "ready" && engineStats
+            ? ` · cpu ${engineStats.cpu_percent.toFixed(1)}% · mem ${(engineStats.memory_bytes / 1048576).toFixed(0)}/${(engineStats.memory_limit / 1048576).toFixed(0)} MB`
+            : ""}
         </span>
         <div className="ms-auto flex shrink-0 items-center gap-1.5">
           {/* Canvas tools: each one changes what a click on the map does, so

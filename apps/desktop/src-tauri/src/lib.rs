@@ -333,7 +333,8 @@ pub fn run() {
             // image and runs the container, `stop` takes it down.
             engine::engine_status,
             engine::engine_start,
-            engine::engine_stop
+            engine::engine_stop,
+            engine::engine_stats
         ])
         .setup(|app| {
             app.manage(DeepLinkState::default());

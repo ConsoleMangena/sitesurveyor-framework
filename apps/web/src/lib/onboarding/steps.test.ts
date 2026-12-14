@@ -14,13 +14,12 @@ const empty: OnboardingStats = {
   projects: 0,
   assets: 0,
   quotes: 0,
-  surveys: 0,
   credits: null,
   members: 1,
 };
 
 describe("onboarding steps", () => {
-  it("gives personal accounts the five core steps, business one extra", () => {
+  it("gives personal accounts the four core steps, business one extra", () => {
     expect(stepsForAccount(false).map((s) => s.id)).toEqual(ONBOARDING_STEPS.map((s) => s.id));
     const business = stepsForAccount(true);
     expect(business).toHaveLength(ONBOARDING_STEPS.length + 1);
@@ -35,7 +34,6 @@ describe("onboarding steps", () => {
     expect(isStepDoneByData("create_project", { ...empty, projects: 1 })).toBe(true);
     expect(isStepDoneByData("add_asset", { ...empty, assets: 2 })).toBe(true);
     expect(isStepDoneByData("create_quote", { ...empty, quotes: 1 })).toBe(true);
-    expect(isStepDoneByData("queue_survey", { ...empty, surveys: 3 })).toBe(true);
     expect(isStepDoneByData("top_up_credits", { ...empty, credits: 50 })).toBe(true);
     expect(isStepDoneByData("invite_teammate", { ...empty, members: 3 })).toBe(true);
     // zero credits is not "topped up"; null means unknown → not done
@@ -53,14 +51,14 @@ describe("onboarding steps", () => {
 
   it("summarizes progress and all-done", () => {
     const steps = stepsForAccount(false);
-    const stats: OnboardingStats = { ...empty, projects: 1, assets: 1, quotes: 0, surveys: 0, credits: 10, members: 1 };
+    const stats: OnboardingStats = { ...empty, projects: 1, assets: 1, quotes: 0, credits: 10, members: 1 };
     const progress = summarizeOnboarding(steps, stats, []);
-    expect(progress.total).toBe(5);
+    expect(progress.total).toBe(4);
     expect(progress.done).toBe(3);
-    expect(progress.percent).toBe(60);
+    expect(progress.percent).toBe(75);
     expect(progress.allDone).toBe(false);
 
-    const all = summarizeOnboarding(steps, { projects: 1, assets: 1, quotes: 1, surveys: 1, credits: 5, members: 1 }, []);
+    const all = summarizeOnboarding(steps, { projects: 1, assets: 1, quotes: 1, credits: 5, members: 1 }, []);
     expect(all.allDone).toBe(true);
     expect(all.percent).toBe(100);
   });

@@ -78,9 +78,15 @@ function renderSettings(entry = "/?view=settings", onNavigate = vi.fn()) {
   return onNavigate;
 }
 
+/** Sections now live in tabs; open the one the assertion needs. */
+async function openTab(name: string | RegExp) {
+  await userEvent.click(await screen.findByRole("tab", { name }));
+}
+
 describe("WorkspaceSettingsPage billing placement", () => {
   it("does not host the prepaid balance top-up any more", async () => {
     renderSettings();
+    await openTab("Storage & data");
     await screen.findByText("How this quota is built");
     expect(screen.queryByRole("button", { name: "Add funds by card" })).not.toBeInTheDocument();
 
@@ -101,6 +107,7 @@ describe("WorkspaceSettingsPage storage", () => {
 
   it("splits the quota into base allowance and purchased storage", async () => {
     renderSettings();
+    await openTab("Storage & data");
 
     expect(await screen.findByText(/Base quota 10240 MB/)).toBeInTheDocument();
     expect(screen.getByText(/10240 MB of purchased add-ons/)).toBeInTheDocument();
@@ -109,6 +116,7 @@ describe("WorkspaceSettingsPage storage", () => {
 
   it("sends storage purchases to Billing instead of checking out here", async () => {
     const onNavigate = renderSettings();
+    await openTab("Storage & data");
     await screen.findByText("How this quota is built");
 
     await userEvent.click(screen.getByRole("button", { name: "Buy storage" }));
@@ -129,6 +137,7 @@ describe("WorkspaceSettingsPage DE Africa token", () => {
 
   async function typeAndSave(token: string) {
     renderSettings();
+    await openTab("Secrets");
     const input = await screen.findByLabelText("DE Africa token");
     await userEvent.click(input);
     await userEvent.paste(token);

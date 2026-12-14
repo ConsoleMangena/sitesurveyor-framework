@@ -38,15 +38,9 @@ const TimeTrackingPage = lazy(() => import("../../pages/shared/TimeTrackingPage"
 const AssetManagementPage = lazy(() => import("../../pages/shared/AssetManagementPage"));
 const AssistantPage = lazy(() => import("../../pages/shared/AssistantPage"));
 const TeamChatPage = lazy(() => import("../../pages/shared/TeamChatPage"));
-const SatelliteSurveyPage = lazy(
-  () => import("../../pages/shared/satellite-survey/index.tsx"),
-);
 
 interface BusinessViewRegistryOptions {
   user: UiUser;
-  isProjectFullscreen?: boolean;
-  onEnterFullscreenProject: () => void;
-  onExitFullscreenProject: () => void;
   onNavigate?: (view: string, context?: Record<string, string>) => void;
 }
 
@@ -54,7 +48,7 @@ export function renderBusinessView(
   activeView: WorkspaceView,
   options: BusinessViewRegistryOptions,
 ) {
-  const { user, onEnterFullscreenProject, onExitFullscreenProject, onNavigate } = options;
+  const { user, onNavigate } = options;
 
   switch (activeView) {
     case "dashboard":
@@ -100,7 +94,6 @@ export function renderBusinessView(
           <ProjectHubPage
             userName={user.name}
             workspaceId={user.workspaceId}
-            onNavigate={onNavigate}
           />
         </Suspense>
       );
@@ -152,19 +145,6 @@ export function renderBusinessView(
 
     case "settings":
       return <WorkspaceSettingsPage workspaceId={user.workspaceId} isPlatformAdmin={user.isPlatformAdmin} onNavigate={onNavigate} />;
-
-    case "satellite":
-      return (
-        <Suspense fallback={<PageLoader />}>
-          <SatelliteSurveyPage
-            workspaceId={user.workspaceId}
-            onNavigate={onNavigate}
-            onEnterFullscreen={onEnterFullscreenProject}
-            onExitFullscreen={onExitFullscreenProject}
-            isFullscreen={options.isProjectFullscreen}
-          />
-        </Suspense>
-      );
 
     case "invoices":
       return <InvoicesPage workspaceId={user.workspaceId} />;

@@ -38,8 +38,8 @@ function Preview() {
         onLogout={() => undefined}
       >
         {view === "portfolio"
-          ? renderBusinessView("portfolio", { user, onEnterFullscreenProject: () => undefined, onExitFullscreenProject: () => undefined })
-          : renderBusinessView("dashboard", { user, onEnterFullscreenProject: () => undefined, onExitFullscreenProject: () => undefined })}
+          ? renderBusinessView("portfolio", { user })
+          : renderBusinessView("dashboard", { user })}
       </WorkspaceShell>
     </MemoryRouter>
   );

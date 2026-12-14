@@ -5,9 +5,12 @@ GDAL: the workspace, the layer index, the settings a project keeps, and the
 endpoints in `apps/web/src/features/workbench/types.ts`.
 
 The Sandbox is a desktop-app screen, and the desktop shell runs this engine in a
-local Docker container on the user's own machine — the image is published to
-`ghcr.io/consolemangena/sitesurveyor-engine`, so an install never builds or
-pip-installs anything.
+local container on the user's own machine, through Kiri (runkiri.com — the
+lightweight Docker-API runtime the shell prefers) or Docker Desktop — the image
+is published to `ghcr.io/consolemangena/sitesurveyor-engine`, so an install
+never builds or pip-installs anything. The shell starts exactly one container,
+capped (`--memory 1g --cpus 2 --pids-limit 512`, log-rotated), because the
+shell's own Rust backend already runs in-process on the host.
 
 It replaced a Python service (`apps/engine`, FastAPI + rasterio + a polling
 worker) whose installer could never carry it: a GDAL/PROJ installation was a
@@ -30,7 +33,8 @@ Container — built from the repository root, because the Dockerfile copies
 
 ```bash
 docker build -f apps/engine-rs/Dockerfile -t sitesurveyor-engine .
-docker run -p 127.0.0.1:8642:8642 -e ENGINE_API_TOKEN=… -v sitesurveyor-state:/state sitesurveyor-engine
+docker --context kiri run -p 127.0.0.1:8642:8642 -e ENGINE_API_TOKEN=… -v sitesurveyor-state:/state sitesurveyor-engine
+# (`docker --context kiri` when running under Kiri; plain `docker` under Docker Desktop)
 ```
 
 The shell pulls `ghcr.io/consolemangena/sitesurveyor-engine` at its own version,

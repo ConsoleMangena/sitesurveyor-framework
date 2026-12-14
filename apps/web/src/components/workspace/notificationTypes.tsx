@@ -225,7 +225,6 @@ export function getNotificationTargetView(
   if (type === "job_assigned") return "dispatch";
   if (type.startsWith("quote_")) return "quotes";
   if (type === "workspace_invitation" || type.startsWith("member_")) return "team";
-  if (type.startsWith("survey_")) return "satellite";
   if (type === "deliverable_ready") return "files";
   if (type.startsWith("invoice_")) return "invoices";
   if (type.startsWith("payment_") || type === "storage_purchased") return "billing";

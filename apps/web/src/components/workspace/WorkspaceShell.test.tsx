@@ -18,6 +18,7 @@ vi.mock("@/components/theme/ThemeToggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/components/profile-dropdown", () => ({ ProfileDropdown: () => null }));
 vi.mock("@/components/workspace/WorkspaceNotifications", () => ({ WorkspaceNotifications: () => null }));
 vi.mock("@/components/workspace/WorkspaceCredits", () => ({ WorkspaceCredits: () => null }));
+vi.mock("@/features/workbench/WorkbenchLauncher", () => ({ default: () => null }));
 vi.mock("@/context/layout-provider", () => ({
   LayoutProvider: ({ children }: { children: ReactNode }) => children,
 }));
@@ -47,11 +48,7 @@ function SidebarProbe() {
   );
 }
 
-function renderShell(
-  isProjectFullscreen: boolean,
-  activeView: WorkspaceView = "satellite",
-) {
-  // The header's Sandbox button is a route now, so the shell needs a router.
+function renderShell(activeView: WorkspaceView = "dashboard") {
   return render(
     <MemoryRouter initialEntries={["/workspace"]}>
       <WorkspaceShell
@@ -59,63 +56,49 @@ function renderShell(
         activeView={activeView}
         navGroups={[]}
         accountLabel="Business account"
-        isProjectFullscreen={isProjectFullscreen}
         onChangeView={vi.fn()}
         onLogout={vi.fn()}
       >
         <SidebarProbe />
-        <button>Workbench control</button>
       </WorkspaceShell>
     </MemoryRouter>,
   );
 }
 
 describe("WorkspaceShell skip navigation", () => {
-  it("keeps the skip link and focusable target in fullscreen satellite mode", () => {
-    renderShell(true);
+  it("keeps the skip link, header and sidebar on every view", () => {
+    renderShell("projects");
 
     const skipLink = screen.getByRole("link", { name: "Skip to main content" });
     const target = document.getElementById("main-content");
 
     expect(skipLink).toHaveAttribute("href", "#main-content");
     expect(target).toHaveAttribute("tabindex", "-1");
-    expect(screen.queryByTestId("workspace-header")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("workspace-sidebar")).not.toBeInTheDocument();
+    expect(screen.getByTestId("workspace-header")).toBeInTheDocument();
+    expect(screen.getByTestId("workspace-sidebar")).toBeInTheDocument();
 
     skipLink.focus();
     expect(skipLink).toHaveFocus();
     target?.focus();
     expect(target).toHaveFocus();
   });
-
-  it("retains normal workspace chrome outside fullscreen mode", () => {
-    renderShell(false);
-
-    expect(screen.getByRole("link", { name: "Skip to main content" })).toBeInTheDocument();
-    expect(screen.getByTestId("workspace-header")).toBeInTheDocument();
-    expect(screen.getByTestId("workspace-sidebar")).toBeInTheDocument();
-  });
 });
 
-describe("the sidebar while the guided Earth Observation form is open", () => {
-  it("is folded on the first render, not folded after it", () => {
-    // The stored preference says open; the EO form still owns the fold, so
-    // there is no expanded frame to correct -- the flash was that correction.
+describe("the workspace sidebar", () => {
+  it("opens expanded when the stored preference says so", () => {
     document.cookie = "sidebar_state=true; path=/";
 
-    renderShell(false);
-
-    expect(screen.getByTestId("sidebar-state").textContent).toBe("collapsed");
-    expect(screen.getByTestId("sidebar-locked").textContent).toBe("true");
-    expect(screen.getByTestId("workspace-sidebar")).toBeInTheDocument();
-  });
-
-  it("hands the reader their own fold state back on any other view", () => {
-    document.cookie = "sidebar_state=true; path=/";
-
-    renderShell(false, "projects");
+    renderShell();
 
     expect(screen.getByTestId("sidebar-state").textContent).toBe("expanded");
     expect(screen.getByTestId("sidebar-locked").textContent).toBe("false");
+  });
+
+  it("opens folded when the stored preference says so", () => {
+    document.cookie = "sidebar_state=false; path=/";
+
+    renderShell();
+
+    expect(screen.getByTestId("sidebar-state").textContent).toBe("collapsed");
   });
 });

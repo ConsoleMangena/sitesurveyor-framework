@@ -110,6 +110,7 @@ window:
 ```json
 {
   "docker": true,
+  "runtime": "kiri",
   "running": true,
   "port": 49613,
   "token": "…48 hex characters…",
@@ -118,11 +119,26 @@ window:
 }
 ```
 
-**Docker is required.** A machine without Docker, or with Docker Desktop not started, gets
-`docker: false` and a sentence in `error` that says which of the two it is; `engine_start`
-fails with that sentence instead of waiting. Docker is probed with
-`docker version --format {{.Server.Version}}`, and a probe that has not answered within 10 s
-counts as unavailable.
+**A container runtime is required — Kiri (runkiri.com) preferred, Docker Desktop accepted.**
+The shell talks to the daemon directly with bollard, over its socket or named pipe — no
+`docker` CLI needed. It probes, in order: `SITESURVEYOR_DOCKER_HOST` if set, then Kiri's
+well-known endpoint for the platform (`//./pipe/kiri` on Windows, `~/.kiri/run/docker.sock`
+on macOS, `/run/kiri/docker.sock` on Linux), then Docker Desktop's (`//./pipe/docker_engine`,
+`/var/run/docker.sock`). The first to answer `ping` within 10 s wins and its name is reported
+as `runtime` (`kiri`, `docker` or `custom`). A machine with neither gets `docker: false`,
+`runtime: "none"` and a sentence in `error` that says what to install.
+
+**Pull progress and live stats.** A missing image is pulled with progress streamed to the
+page as `engine://pull-progress` events; `engine_stats` returns one CPU/memory snapshot of
+the running container (the Sandbox polls it every 5 s). A private registry image can be
+pulled with `SITESURVEYOR_REGISTRY_AUTH=username:token`; an anonymous 403 answers with a
+sentence saying the package is private.
+
+**One capped container, never more.** The shell's Rust backend already runs in-process, so
+the engine container gets a fixed slice: `--memory 1g --cpus 2 --pids-limit 512` (each
+overridable via `SITESURVEYOR_ENGINE_MEMORY` / `_CPUS` / `_PIDS_LIMIT`), `--restart no`, and
+json-file logs rotated at 10 MB × 3. The single `sitesurveyor-engine` container is reused
+across windows and launches rather than started per request.
 
 **Where the state lives**, under the app data dir:
 
@@ -256,8 +272,8 @@ Two consequences:
   email opens the website, not the app.
 - **One platform at a time.** Icons and the installer set are generated for the host platform;
   run `npm --prefix apps/desktop run icon` again after changing the logo.
-- **The Sandbox needs Docker.** Nothing else in the app does. Without Docker, or with Docker Desktop
-  stopped, `engine_status` says so and the Sandbox shows the reason instead of a workspace; the
+- **The Sandbox needs a container runtime (Kiri or Docker Desktop).** Nothing else in the app
+  does; the shell reaches it over bollard, so no docker CLI is required. Without one, or with it stopped, `engine_status` says so and the Sandbox shows the reason instead of a workspace; the
   engine's state stays under the app data dir, so installing Docker later picks up where the user
   left off. A container started by an earlier run that was killed rather than quit is cleared by the
   next `engine_start`, which removes anything of the same name before it runs a new one.

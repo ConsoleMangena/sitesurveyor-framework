@@ -12,7 +12,6 @@ export type OnboardingStepId =
   | "create_project"
   | "add_asset"
   | "create_quote"
-  | "queue_survey"
   | "top_up_credits"
   | "invite_teammate";
 
@@ -45,12 +44,6 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     view: "quotes",
   },
   {
-    id: "queue_survey",
-    label: "Queue an Earth Observation survey",
-    description: "From the project, queue a satellite run and read the results in the workbench.",
-    view: "satellite",
-  },
-  {
     id: "top_up_credits",
     label: "Top up AI credits",
     description: "Surveys and the AI assistant spend credits — check the balance in Billing & Payments.",
@@ -76,7 +69,6 @@ export interface OnboardingStats {
   projects: number;
   assets: number;
   quotes: number;
-  surveys: number;
   credits: number | null;
   members: number;
 }
@@ -93,8 +85,6 @@ export function isStepDoneByData(
       return stats.assets > 0;
     case "create_quote":
       return stats.quotes > 0;
-    case "queue_survey":
-      return stats.surveys > 0;
     case "top_up_credits":
       return stats.credits !== null && stats.credits > 0;
     case "invite_teammate":

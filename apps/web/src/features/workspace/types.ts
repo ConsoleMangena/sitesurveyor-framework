@@ -23,7 +23,9 @@ export const WORKSPACE_VIEWS = [
   "billing",
   "contacts",
   "timeTracking",
-  "satellite",
+  // The Sandbox opens in its own desktop window; it is a nav entry, not a
+  // routed view, so the shells intercept it before it reaches a registry.
+  "sandbox",
   "admin_overview",
   "admin_pricing",
   "admin_activity",

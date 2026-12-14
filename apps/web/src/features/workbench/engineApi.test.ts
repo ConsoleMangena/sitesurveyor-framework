@@ -18,7 +18,9 @@ const { invokeShell, isTauri } = vi.hoisted(() => ({
 vi.mock("@/lib/desktop/tauri", () => ({
   invokeShell,
   isTauri,
-  loadEvent: vi.fn(),
+  // connectEngine subscribes to pull-progress events; a no-op listener is
+  // all the tests need.
+  loadEvent: vi.fn(async () => ({ listen: vi.fn(async () => vi.fn()) })),
 }));
 import { EngineApi, connectEngine, describeEngineError } from "./engineApi";
 

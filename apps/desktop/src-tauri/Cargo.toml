@@ -1,6 +1,6 @@
 [package]
 name = "sitesurveyor-desktop"
-version = "2.2.2"
+version = "2.2.3"
 description = "SiteSurveyor desktop shell (Tauri)"
 authors = ["SiteSurveyor"]
 edition = "2021"
@@ -43,6 +43,13 @@ tauri-plugin-log = "2"
 tauri-plugin-serialport = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Talks to the local container runtime (Kiri or Docker Desktop) directly over
+# its socket/named pipe instead of shelling out to the docker CLI, so the
+# shell works wherever a Docker-API daemon listens and reports which one it
+# found. Default features cover unix sockets and Windows npipe.
+bollard = "0.22"
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
