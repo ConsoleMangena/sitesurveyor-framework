@@ -8,19 +8,33 @@
  * Scripts run with the workspace as their working directory, so paths are
  * workspace-relative: raw fetches live under `data/raw`, results under
  * `outputs`, and the Sandbox publishes the current AOI as `aoi.geojson`.
+ *
+ * Templates that use the seeded crates (tiff, serde_json) are flagged
+ * `cargoOnly` and only compile as Cargo bins; the editor refuses to paste
+ * them into a bare-rustc single file.
  */
+
+import { scriptKind } from "./scriptEditorModel";
 
 export interface Snippet {
   name: string;
   description: string;
   code: string;
+  /**
+   * True when the template uses the seeded Cargo crates (tiff, serde_json),
+   * so it only compiles as a Cargo bin under `scripts/src/bin/`. Single files
+   * in `scripts/` compile with bare rustc — std only — and would fail with
+   * "unresolved crate" the moment the snippet is pasted there.
+   */
+  cargoOnly?: boolean;
 }
 
 export const SNIPPETS: Snippet[] = [
   {
     name: "DEM stats",
     description:
-      "Read every .tif under data/raw and write per-raster min/max/mean to outputs/dem_stats.csv (tiff crate).",
+      "Read every .tif under data/raw and write per-raster min/max/mean to outputs/dem_stats.csv. Cargo bin only (tiff crate).",
+    cargoOnly: true,
     code: `// DEM stats — walk data/raw, decode each .tif with the tiff crate, and
 // write per-raster min/max/mean to outputs/dem_stats.csv. Cargo bin: tiff
 // is a seeded dependency in scripts/Cargo.toml. Runs with the workspace
@@ -90,7 +104,8 @@ fn main() -> Result<(), String> {
   {
     name: "NDVI from bands",
     description:
-      "Compute NDVI = (NIR - Red) / (NIR + Red) from optical bands in data/raw (or outputs) and write outputs/ndvi_check.csv. Note: the engine's /indices endpoint already does this server-side.",
+      "Compute NDVI = (NIR - Red) / (NIR + Red) from optical bands in data/raw (or outputs) and write outputs/ndvi_check.csv. Note: the engine's /indices endpoint already does this server-side. Cargo bin only (tiff crate).",
+    cargoOnly: true,
     code: `// NDVI from bands — (NIR - Red) / (NIR + Red) per pixel, written as a CSV
 // check raster summary to outputs/ndvi_check.csv. Cargo bin (tiff crate).
 //
@@ -178,7 +193,8 @@ fn main() -> Result<(), String> {
   {
     name: "AOI reader",
     description:
-      "Read aoi.geojson (the AOI the Sandbox publishes in the workspace root) and parse the ring with serde_json — a seeded Cargo dependency.",
+      "Read aoi.geojson (the AOI the Sandbox publishes in the workspace root) and parse the ring with serde_json — a seeded Cargo dependency. Cargo bin only.",
+    cargoOnly: true,
     code: `// AOI reader — the Sandbox writes the current area of interest to
 // aoi.geojson in the workspace root (a GeoJSON Polygon, [lon, lat] ring).
 // Scripts run with the workspace as cwd, so the file is at the root.
@@ -256,4 +272,13 @@ fn main() {
 /** Find a snippet by its menu name; undefined when no such snippet exists. */
 export function snippetByName(name: string): Snippet | undefined {
   return SNIPPETS.find((snippet) => snippet.name === name);
+}
+
+/**
+ * Whether a snippet may be pasted into the script at `scriptPath`: a
+ * crate-dependent template only compiles as a Cargo bin, never as a bare
+ * rustc single file.
+ */
+export function canUseSnippet(snippet: Snippet, scriptPath: string): boolean {
+  return !snippet.cargoOnly || scriptKind(scriptPath) === "cargo";
 }

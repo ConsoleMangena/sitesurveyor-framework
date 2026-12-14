@@ -30,7 +30,7 @@ import { useWorkbenchStore } from "./workbench-store";
 import { runScript } from "./engineApi";
 
 import { AOI_FILE, AOI_SNIPPET_RUST } from "./aoiVariable";
-import { SNIPPETS, snippetByName } from "./snippets";
+import { SNIPPETS, canUseSnippet, snippetByName } from "./snippets";
 import {
   activeAfterClose,
   clampFontSize,
@@ -437,14 +437,25 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     insertAtCaret(AOI_SNIPPET_RUST);
   }, [insertAtCaret]);
 
-  // The Snippets menu's onChange: insert the chosen template, then reset the
-  // select so the same snippet can be picked again.
+  // The Snippets menu's onChange: insert the chosen template at the caret,
+  // then reset the select so the same snippet can be picked again. A template
+  // that needs the seeded crates (tiff, serde_json) only compiles as a Cargo
+  // bin — pasting it into a bare-rustc single file would fail with
+  // "unresolved crate", so refuse it there with the reason on the status bar.
   const insertSnippet = useCallback(
     (name: string) => {
       const snippet = snippetByName(name);
-      if (snippet) insertAtCaret(snippet.code);
+      if (!snippet || !activeTab) return;
+      if (!canUseSnippet(snippet, activeTab.path)) {
+        setFailed(false);
+        setMessage(
+          `“${snippet.name}” uses the seeded Cargo crates — paste it into a Cargo bin under scripts/src/bin/ (single files compile with bare rustc, std only)`,
+        );
+        return;
+      }
+      insertAtCaret(snippet.code);
     },
-    [insertAtCaret],
+    [activeTab, insertAtCaret],
   );
 
   const submitCreate = useCallback(async () => {

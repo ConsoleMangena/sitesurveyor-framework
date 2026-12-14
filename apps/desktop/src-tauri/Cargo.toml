@@ -1,6 +1,6 @@
 [package]
 name = "sitesurveyor-desktop"
-version = "2.2.6"
+version = "2.2.7"
 description = "SiteSurveyor desktop shell (Tauri)"
 authors = ["SiteSurveyor"]
 edition = "2021"

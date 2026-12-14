@@ -236,6 +236,38 @@ describe("ScriptEditor", () => {
     expect((screen.getByLabelText("Snippets") as HTMLSelectElement).value).toBe("");
   });
 
+  it("refuses a Cargo-only snippet in a bare-rustc single file, with the reason shown", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ScriptEditor />);
+    await user.click(await screen.findByRole("button", { name: "alpha.rs" }));
+    await screen.findByRole("tab", { name: "alpha.rs" });
+    const content = container.querySelector(".cm-content") as HTMLElement;
+    await user.click(content);
+
+    // alpha.rs is scripts/alpha.rs — a single file, compiled with bare rustc
+    // (std only), so a template using tiff/serde_json must not be pasted.
+    await user.selectOptions(screen.getByLabelText("Snippets"), "DEM stats");
+    expect(await screen.findByText(/uses the seeded Cargo crates/)).toBeTruthy();
+    expect(screen.getByText(/scripts\/src\/bin\//)).toBeTruthy();
+    expect(container.querySelector(".cm-content")?.textContent).not.toContain("tiff::decoder");
+  });
+
+  it("inserts a Cargo-only snippet into a Cargo bin tab", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ScriptEditor />);
+    await user.click(await screen.findByRole("button", { name: "analyse.rs" }));
+    await screen.findByRole("tab", { name: "analyse.rs" });
+    const content = container.querySelector(".cm-content") as HTMLElement;
+    await user.click(content);
+
+    // analyse.rs is scripts/src/bin/analyse.rs — compiled with the seeded
+    // Cargo project, so the tiff crate resolves.
+    await user.selectOptions(screen.getByLabelText("Snippets"), "DEM stats");
+    await waitFor(() =>
+      expect(container.querySelector(".cm-content")?.textContent).toContain("tiff::decoder"),
+    );
+  });
+
   it("runs the active script with Ctrl+Enter, like the Run button", async () => {
     const user = userEvent.setup();
     const runScriptMock = vi.mocked(runScript);

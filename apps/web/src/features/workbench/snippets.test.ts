@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { SNIPPETS, snippetByName } from "./snippets";
+import { SNIPPETS, canUseSnippet, snippetByName } from "./snippets";
 
 describe("SNIPPETS", () => {
   it("is non-empty", () => {
@@ -51,5 +51,25 @@ describe("snippetByName", () => {
 
   it("returns undefined for an unknown name", () => {
     expect(snippetByName("no such snippet")).toBeUndefined();
+  });
+});
+
+describe("canUseSnippet", () => {
+  it("flags crate-dependent templates as Cargo-bin only", () => {
+    // tiff / serde_json exist only in the seeded Cargo project, so a bare
+    // rustc single file cannot compile them ("unresolved crate").
+    for (const name of ["DEM stats", "NDVI from bands", "AOI reader"]) {
+      const snippet = snippetByName(name);
+      expect(snippet?.cargoOnly).toBe(true);
+      expect(canUseSnippet(snippet!, "scripts/eeer.rs")).toBe(false);
+      expect(canUseSnippet(snippet!, "scripts/src/bin/eeer.rs")).toBe(true);
+    }
+  });
+
+  it("lets std-only templates into any script", () => {
+    const snippet = snippetByName("Workspace listing");
+    expect(snippet?.cargoOnly).toBeUndefined();
+    expect(canUseSnippet(snippet!, "scripts/eeer.rs")).toBe(true);
+    expect(canUseSnippet(snippet!, "scripts/src/bin/eeer.rs")).toBe(true);
   });
 });
