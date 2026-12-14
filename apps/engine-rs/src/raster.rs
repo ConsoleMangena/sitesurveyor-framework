@@ -458,6 +458,96 @@ pub fn decode(path: &Path) -> Result<Raster, String> {
     })
 }
 
+/// Hard ceiling for windowed reads: the tiff crate decodes whole images, so
+/// the full native sample buffer exists for a moment before the window is
+/// sliced out. This bounds that allocation.
+const MAX_WINDOWED_PIXELS: usize = 400_000_000;
+
+/// Decode only a pixel window `(col0, row0, col1, row1)` of a raster. The full
+/// image is read once (the tiff crate has no partial reads), but only the
+/// window is kept, and the returned georeferencing is shifted so pixel (0, 0)
+/// of the result is the window's top-left corner.
+pub fn decode_window(path: &Path, window: (u32, u32, u32, u32)) -> Result<Raster, String> {
+    let label = path.display().to_string();
+    let file = std::fs::File::open(path).map_err(|e| format!("cannot open {label}: {e}"))?;
+    let mut decoder = Decoder::new(BufReader::new(file))
+        .map_err(|e| format!("{label} is not a readable TIFF: {e}"))?;
+    let color = decoder
+        .colortype()
+        .map_err(|e| format!("{label} has no readable colour type: {e}"))?;
+    let (width, height) = decoder
+        .dimensions()
+        .map_err(|e| format!("{label} has no raster dimensions: {e}"))?;
+    let pixels = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| format!("{label} dimensions overflow"))?;
+    if pixels == 0 || pixels > MAX_WINDOWED_PIXELS {
+        return Err(format!(
+            "{label} has {pixels} pixels; windowed reads accept up to {MAX_WINDOWED_PIXELS}"
+        ));
+    }
+    let band_count = channels(&color);
+    let (mut col0, mut row0, mut col1, mut row1) = window;
+    col0 = col0.min(width);
+    row0 = row0.min(height);
+    col1 = col1.clamp(col0, width);
+    row1 = row1.clamp(row0, height);
+    if col1 == col0 || row1 == row0 {
+        return Err(format!(
+            "{label}: the AOI window cols {col0}..{col1}, rows {row0}..{row1} is empty"
+        ));
+    }
+    let image = decoder
+        .read_image()
+        .map_err(|e| format!("{label} could not be decoded: {e}"))?;
+    let georef = read_georef_from(&mut decoder);
+
+    let extract = |band: usize| -> Vec<f64> {
+        let win_w = (col1 - col0) as usize;
+        let win_h = (row1 - row0) as usize;
+        let mut out = Vec::with_capacity(win_w * win_h);
+        macro_rules! collect_window {
+            ($values:expr) => {{
+                let values: &[_] = $values;
+                for row in row0..row1 {
+                    for col in col0..col1 {
+                        let index =
+                            (row as usize * width as usize + col as usize) * band_count + band;
+                        out.push(values[index] as f64);
+                    }
+                }
+            }};
+        }
+        match &image {
+            DecodingResult::U8(values) => collect_window!(values),
+            DecodingResult::U16(values) => collect_window!(values),
+            DecodingResult::U32(values) => collect_window!(values),
+            DecodingResult::U64(values) => collect_window!(values),
+            DecodingResult::I8(values) => collect_window!(values),
+            DecodingResult::I16(values) => collect_window!(values),
+            DecodingResult::I32(values) => collect_window!(values),
+            DecodingResult::I64(values) => collect_window!(values),
+            DecodingResult::F32(values) => collect_window!(values),
+            DecodingResult::F64(values) => collect_window!(values),
+        }
+        out
+    };
+    let bands: Vec<Vec<f64>> = (0..band_count).map(extract).collect();
+
+    let georef = georef.map(|mut g| {
+        g.origin_x += col0 as f64 * g.scale_x;
+        g.origin_y += row0 as f64 * g.scale_y;
+        g
+    });
+    Ok(Raster {
+        width: col1 - col0,
+        height: row1 - row0,
+        bands,
+        band_names: band_names(&color, band_count),
+        georef,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // GeoTIFF writing (single-band float32, uncompressed, classic TIFF)
 // ---------------------------------------------------------------------------
@@ -638,6 +728,38 @@ mod tests {
 
     fn temp(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("engine-raster-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn decode_window_keeps_only_the_window_and_shifts_the_georef() {
+        let path = temp("window");
+        let georef = GeoRef {
+            epsg: 4326,
+            origin_x: 29.7,
+            origin_y: -19.3,
+            scale_x: 0.01,
+            scale_y: 0.01,
+            nodata: Some(f64::NAN),
+        };
+        let values: Vec<f32> = (0..16).map(|i| i as f32).collect();
+        write_geotiff_f32(&path, 4, 4, &values, Some(&georef)).expect("write");
+
+        let windowed = decode_window(&path, (1, 1, 3, 3)).expect("window");
+        assert_eq!((windowed.width, windowed.height), (2, 2));
+        // Window pixel (0, 0) = source pixel (col 1, row 1) = 5.
+        assert_eq!(windowed.bands[0], vec![5.0, 6.0, 9.0, 10.0]);
+        let g = windowed.georef.expect("shifted georef");
+        assert!((g.origin_x - 29.71).abs() < 1e-9);
+        assert!((g.origin_y - -19.29).abs() < 1e-9);
+
+        // An empty window is an error, not a silent full read.
+        assert!(decode_window(&path, (3, 3, 3, 4)).is_err());
+        // A window clamped past the edge reads what exists.
+        let clamped = decode_window(&path, (3, 3, 99, 99)).expect("clamped");
+        assert_eq!((clamped.width, clamped.height), (1, 1));
+        assert_eq!(clamped.bands[0], vec![15.0]);
+
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]

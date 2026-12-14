@@ -218,6 +218,27 @@ pub fn stats_with_aoi(
     let (width, height) = decoder
         .dimensions()
         .map_err(|error| format!("'{id}' has no dimensions: {error}"))?;
+    let georef = crate::raster::read_georef(&path);
+    let nodata = georef.as_ref().and_then(|g| g.nodata);
+    let windowed = aoi_bbox.is_some()
+        && georef
+            .as_ref()
+            .is_some_and(|g| crate::geo_conv::supported(g.epsg))
+        && (width as u64) * (height as u64) > MAX_SAMPLES as u64;
+    if windowed {
+        // Huge rasters are sampled over the AOI window only, never rejected:
+        // only the window is decoded into memory.
+        let g = georef.as_ref().expect("checked above");
+        let window = crate::raster::aoi_pixel_window(g, width, height, aoi_bbox.unwrap());
+        let raster = crate::raster::decode_window(&path, window)
+            .map_err(|error| format!("cannot window '{id}': {error}"))?;
+        let samples: Vec<f64> = raster.bands.into_iter().next().unwrap_or_default();
+        let finite: Vec<f64> = samples
+            .into_iter()
+            .filter(|value| value.is_finite() && nodata != Some(*value))
+            .collect();
+        return Ok(build_stats(id, suggested, finite));
+    }
     // Cap before decoding: the sample check below must not be what stands
     // between a huge file and the decode allocation.
     if (width as u64) * (height as u64) > MAX_SAMPLES as u64 {
@@ -250,8 +271,6 @@ pub fn stats_with_aoi(
         ));
     }
 
-    let georef = crate::raster::read_georef(&path);
-    let nodata = georef.as_ref().and_then(|g| g.nodata);
     let samples: Vec<f64> = match aoi_bbox {
         Some(bbox)
             if georef
@@ -279,8 +298,14 @@ pub fn stats_with_aoi(
         .into_iter()
         .filter(|value| value.is_finite() && nodata != Some(*value))
         .collect();
+    Ok(build_stats(id, suggested, finite))
+}
+
+/// Turn the finite samples of one band into the stats payload the layer tree
+/// renders. Shared by the full-decode and the AOI-windowed paths.
+fn build_stats(id: &str, suggested: String, finite: Vec<f64>) -> LayerStats {
     if finite.is_empty() {
-        return Ok(LayerStats {
+        return LayerStats {
             id: id.to_string(),
             vmin: 0.0,
             vmax: 1.0,
@@ -292,7 +317,7 @@ pub fn stats_with_aoi(
             count: 0,
             histogram: vec![0; HISTOGRAM_BINS],
             edges: (0..=HISTOGRAM_BINS).map(|bin| bin as f64).collect(),
-        });
+        };
     }
 
     let count = finite.len() as u64;
@@ -329,7 +354,7 @@ pub fn stats_with_aoi(
         .map(|bin| vmin + step * bin as f64)
         .collect();
 
-    Ok(LayerStats {
+    LayerStats {
         id: id.to_string(),
         vmin,
         vmax,
@@ -341,7 +366,7 @@ pub fn stats_with_aoi(
         count,
         histogram,
         edges,
-    })
+    }
 }
 
 /// Remove one layer file from the workspace's layer folders.

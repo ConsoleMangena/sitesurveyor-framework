@@ -440,22 +440,44 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
   // The Snippets menu's onChange: insert the chosen template at the caret,
   // then reset the select so the same snippet can be picked again. A template
   // that needs the seeded crates (tiff, serde_json) only compiles as a Cargo
-  // bin — pasting it into a bare-rustc single file would fail with
-  // "unresolved crate", so refuse it there with the reason on the status bar.
+  // bin — a bare-rustc single file would fail with "unresolved crate" — so on
+  // a single-file tab the snippet becomes a new Cargo bin (named after the
+  // snippet) that is created and opened instead of pasting uncompilable code.
   const insertSnippet = useCallback(
     (name: string) => {
       const snippet = snippetByName(name);
       if (!snippet || !activeTab) return;
-      if (!canUseSnippet(snippet, activeTab.path)) {
-        setFailed(false);
-        setMessage(
-          `“${snippet.name}” uses the seeded Cargo crates — paste it into a Cargo bin under scripts/src/bin/ (single files compile with bare rustc, std only)`,
-        );
+      if (canUseSnippet(snippet, activeTab.path)) {
+        insertAtCaret(snippet.code);
         return;
       }
-      insertAtCaret(snippet.code);
+      if (!api) return;
+      const slug = name.toLowerCase().replace(/[^\w-]+/g, "_");
+      const path = scriptPathFor("cargo", slug);
+      void (async () => {
+        let created = false;
+        try {
+          await api.createWorkspaceText(path, snippet.code);
+          created = true;
+        } catch (error) {
+          const text = error instanceof Error ? error.message : String(error);
+          if (!text.includes("already exists")) {
+            setFailed(true);
+            setMessage(text);
+            return;
+          }
+          // The bin already exists: just open it.
+        }
+        await listScripts();
+        await open(path);
+        // After open: activating the new tab clears the status message.
+        if (created) {
+          setFailed(false);
+          setMessage(`created ${path} — a Cargo bin, compiled with the seeded crates`);
+        }
+      })();
     },
-    [activeTab, insertAtCaret],
+    [activeTab, api, insertAtCaret, listScripts, open],
   );
 
   const submitCreate = useCallback(async () => {

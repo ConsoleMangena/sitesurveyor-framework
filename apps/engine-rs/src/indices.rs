@@ -205,8 +205,53 @@ fn compute_and_write(
         format!("{index} = (a - b)/(a + b) from {label_a} and {label_b}"),
     );
 
-    let raster_a = raster::decode(path_a).map_err(|e| format!("band a: {e}"))?;
-    let raster_b = raster::decode(path_b).map_err(|e| format!("band b: {e}"))?;
+    // Window first, decode second: the optical composite tiles are far larger
+    // than the full-decode cap, so only the AOI window is ever kept in memory.
+    let raw_dir = root.join("data").join("raw");
+    let georef = match raster::read_georef(&raw_dir.join(band_file("red"))) {
+        Some(g) => {
+            jobs::log(job, "georeferencing reused from optical_red.tif");
+            Some(g)
+        }
+        None => {
+            jobs::log(
+                job,
+                format!("no red band georeferencing; probing {label_a}"),
+            );
+            raster::read_georef(path_a)
+        }
+    };
+    let dims = {
+        let file =
+            std::fs::File::open(path_a).map_err(|e| format!("cannot open {label_a}: {e}"))?;
+        let mut decoder = tiff::decoder::Decoder::new(std::io::BufReader::new(file))
+            .map_err(|e| format!("{label_a} is not a readable TIFF: {e}"))?;
+        decoder
+            .dimensions()
+            .map_err(|e| format!("{label_a} has no raster dimensions: {e}"))?
+    };
+    let (full_width, full_height) = dims;
+    let window = match &georef {
+        Some(g) => raster::aoi_pixel_window(g, full_width, full_height, aoi.bbox_wgs84),
+        None => {
+            jobs::log(
+                job,
+                "!! input has no georeferencing; computing over the full raster",
+            );
+            (0, 0, full_width, full_height)
+        }
+    };
+    let (col0, row0, col1, row1) = window;
+    jobs::log(
+        job,
+        format!(
+            "AOI bbox [{:.5}, {:.5}, {:.5}, {:.5}] -> pixel window cols {col0}..{col1}, rows {row0}..{row1} of {full_width}x{full_height}",
+            aoi.bbox_wgs84[0], aoi.bbox_wgs84[1], aoi.bbox_wgs84[2], aoi.bbox_wgs84[3]
+        ),
+    );
+
+    let raster_a = raster::decode_window(path_a, window).map_err(|e| format!("band a: {e}"))?;
+    let raster_b = raster::decode_window(path_b, window).map_err(|e| format!("band b: {e}"))?;
     if raster_a.bands.len() != 1 || raster_b.bands.len() != 1 {
         return Err("index bands must be single-band rasters".to_string());
     }
@@ -217,56 +262,19 @@ fn compute_and_write(
         ));
     }
     let (width, height) = (raster_a.width, raster_a.height);
-
-    // The red band carries the composite's georeferencing; when it was not
-    // fetched (NDWI needs only green+nir) the first band's tags stand in.
-    let raw_dir = root.join("data").join("raw");
-    let georef = match raster::read_georef(&raw_dir.join(band_file("red"))) {
-        Some(g) => {
-            jobs::log(job, "georeferencing reused from optical_red.tif");
-            Some(g)
-        }
-        None => {
-            jobs::log(
-                job,
-                format!("no red band georeferencing; reusing {label_a}"),
-            );
-            raster_a.georef.clone()
-        }
-    };
-
-    let (col0, row0, col1, row1) = match &georef {
-        Some(g) => raster::aoi_pixel_window(g, width, height, aoi.bbox_wgs84),
-        None => {
-            jobs::log(
-                job,
-                "!! input has no georeferencing; computing over the full raster",
-            );
-            (0, 0, width, height)
-        }
-    };
-    jobs::log(
-        job,
-        format!(
-            "AOI bbox [{:.5}, {:.5}, {:.5}, {:.5}] -> pixel window cols {col0}..{col1}, rows {row0}..{row1}",
-            aoi.bbox_wgs84[0], aoi.bbox_wgs84[1], aoi.bbox_wgs84[2], aoi.bbox_wgs84[3]
-        ),
-    );
+    let georef = raster_a.georef.clone();
 
     let band_a = &raster_a.bands[0];
     let band_b = &raster_b.bands[0];
     let mut values = vec![f32::NAN; width as usize * height as usize];
-    for row in row0..row1 {
-        for col in col0..col1 {
-            let pixel = row as usize * width as usize + col as usize;
-            let a = band_a[pixel];
-            let b = band_b[pixel];
-            values[pixel] = if raster_a.is_nodata(a) || raster_b.is_nodata(b) {
-                f32::NAN
-            } else {
-                index_value(a, b)
-            };
-        }
+    for pixel in 0..width as usize * height as usize {
+        let a = band_a[pixel];
+        let b = band_b[pixel];
+        values[pixel] = if raster_a.is_nodata(a) || raster_b.is_nodata(b) {
+            f32::NAN
+        } else {
+            index_value(a, b)
+        };
     }
 
     let finite: Vec<f64> = values
@@ -434,16 +442,22 @@ mod tests {
         )
         .expect("index");
         assert_eq!(summary.out_rel, "outputs/ndvi.tif");
-        assert_eq!((summary.width, summary.height), (4, 4));
+        // The output is the AOI window itself, not a full-grid raster with NaN
+        // margins — huge composite tiles must never be held whole in memory.
+        assert_eq!((summary.width, summary.height), (2, 2));
         assert_eq!(summary.valid, 4, "the 2x2 window holds four pixels");
 
         let written = raster::decode(&root.join("outputs/ndvi.tif")).expect("read output");
-        assert_eq!(written.georef.expect("georef copied").epsg, 4326);
-        // Pixel (col 1, row 1) = index 5: red 0.30, nir 0.60 -> 0.30/0.90.
-        let expected = (0.60f64 - 0.30) / (0.60 + 0.30);
-        assert!((written.bands[0][5] - expected).abs() < 1e-6);
-        // Outside the window the output is NaN.
-        assert!(written.bands[0][0].is_nan());
+        assert_eq!((written.width, written.height), (2, 2));
+        let out_georef = written.georef.expect("georef copied");
+        assert_eq!(out_georef.epsg, 4326);
+        // The georeferencing is shifted to the window origin (col 1, row 1).
+        assert!((out_georef.origin_x - 29.71).abs() < 1e-9);
+        assert!((out_georef.origin_y - -19.29).abs() < 1e-9);
+        // Output pixel (1, 1) = source pixel (col 2, row 2) = index 10:
+        // red 0.40, nir 0.70 -> 0.30/1.10.
+        let expected = (0.70f64 - 0.40) / (0.70 + 0.40);
+        assert!((written.bands[0][3] - expected).abs() < 1e-6);
 
         std::fs::remove_dir_all(root).ok();
     }

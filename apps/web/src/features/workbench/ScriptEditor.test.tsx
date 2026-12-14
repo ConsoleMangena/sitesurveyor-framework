@@ -31,6 +31,12 @@ if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
 }
 
 function fakeApi() {
+  // A tiny in-memory workspace, so a file created during a test reads back
+  // with the text it was created with.
+  const files = new Map<string, string>([
+    ["scripts/alpha.rs", "fn main() {}\n"],
+    ["scripts/src/bin/analyse.rs", "fn main() {}\n"],
+  ]);
   const entry = (path: string) => ({
     name: path.split("/").pop(),
     path,
@@ -49,9 +55,21 @@ function fakeApi() {
             ? [entry("scripts/src/bin/analyse.rs")]
             : [],
     })),
-    readWorkspaceText: vi.fn(async (path: string) => ({ path, text: "fn main() {}\n", size_bytes: 13, mtime: 0 })),
-    saveWorkspaceText: vi.fn(async () => ({})),
-    createWorkspaceText: vi.fn(async () => ({})),
+    readWorkspaceText: vi.fn(async (path: string) => ({
+      path,
+      text: files.get(path) ?? "",
+      size_bytes: 13,
+      mtime: 0,
+    })),
+    saveWorkspaceText: vi.fn(async (path: string, text: string) => {
+      files.set(path, text);
+      return {};
+    }),
+    createWorkspaceText: vi.fn(async (path: string, text: string) => {
+      if (files.has(path)) throw new Error(`HTTP 409: ${path} already exists`);
+      files.set(path, text);
+      return {};
+    }),
     deleteWorkspaceEntry: vi.fn(async () => ({})),
   };
 }
@@ -236,20 +254,29 @@ describe("ScriptEditor", () => {
     expect((screen.getByLabelText("Snippets") as HTMLSelectElement).value).toBe("");
   });
 
-  it("refuses a Cargo-only snippet in a bare-rustc single file, with the reason shown", async () => {
+  it("turns a Cargo-only snippet picked on a single file into a new Cargo bin", async () => {
     const user = userEvent.setup();
+    const api = useWorkbenchStore.getState().api as unknown as ReturnType<typeof fakeApi>;
     const { container } = render(<ScriptEditor />);
     await user.click(await screen.findByRole("button", { name: "alpha.rs" }));
     await screen.findByRole("tab", { name: "alpha.rs" });
-    const content = container.querySelector(".cm-content") as HTMLElement;
-    await user.click(content);
 
-    // alpha.rs is scripts/alpha.rs — a single file, compiled with bare rustc
-    // (std only), so a template using tiff/serde_json must not be pasted.
+    // alpha.rs is scripts/alpha.rs — compiled with bare rustc (std only), so
+    // a template using tiff must not be pasted into it; it becomes a bin.
     await user.selectOptions(screen.getByLabelText("Snippets"), "DEM stats");
-    expect(await screen.findByText(/uses the seeded Cargo crates/)).toBeTruthy();
-    expect(screen.getByText(/scripts\/src\/bin\//)).toBeTruthy();
-    expect(container.querySelector(".cm-content")?.textContent).not.toContain("tiff::decoder");
+
+    await waitFor(() =>
+      expect(api.createWorkspaceText).toHaveBeenCalledWith(
+        "scripts/src/bin/dem_stats.rs",
+        expect.stringContaining("tiff::decoder"),
+      ),
+    );
+    // The new bin is opened, and the snippet is its content.
+    expect(await screen.findByRole("tab", { name: "dem_stats.rs" })).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelector(".cm-content")?.textContent).toContain("tiff::decoder"),
+    );
+    expect(screen.getByText(/created scripts\/src\/bin\/dem_stats\.rs/)).toBeTruthy();
   });
 
   it("inserts a Cargo-only snippet into a Cargo bin tab", async () => {

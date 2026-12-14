@@ -40,6 +40,15 @@ describe("SNIPPETS", () => {
     expect(all).toContain("outputs/");
     expect(all).toContain("aoi.geojson");
   });
+
+  it("reads the engine's canonical optical band names for NDVI", () => {
+    // /indices 400s unless data/raw holds optical_nir.tif + optical_red.tif,
+    // so the from-scratch check must read exactly those files.
+    const ndvi = snippetByName("NDVI from bands");
+    expect(ndvi?.code).toContain("optical_nir.tif");
+    expect(ndvi?.code).toContain("optical_red.tif");
+    expect(ndvi?.description).toContain("/indices");
+  });
 });
 
 describe("snippetByName", () => {

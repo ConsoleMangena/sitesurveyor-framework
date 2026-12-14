@@ -104,17 +104,19 @@ fn main() -> Result<(), String> {
   {
     name: "NDVI from bands",
     description:
-      "Compute NDVI = (NIR - Red) / (NIR + Red) from optical bands in data/raw (or outputs) and write outputs/ndvi_check.csv. Note: the engine's /indices endpoint already does this server-side. Cargo bin only (tiff crate).",
+      "Compute NDVI = (NIR - Red) / (NIR + Red) from data/raw/optical_nir.tif + optical_red.tif (the exact files the engine's /indices button needs — fetch the optical composite first) and write outputs/ndvi_check.csv. Cargo bin only (tiff crate).",
     cargoOnly: true,
     code: `// NDVI from bands — (NIR - Red) / (NIR + Red) per pixel, written as a CSV
 // check raster summary to outputs/ndvi_check.csv. Cargo bin (tiff crate).
 //
 // NOTE: the engine's /indices button already computes NDVI server-side
-// into outputs/; this script is the from-scratch check against the raw
-// optical bands you fetched into data/raw (or outputs).
+// into outputs/ — and it 400s unless data/raw holds optical_nir.tif and
+// optical_red.tif, so fetch the optical composite first. This script is
+// the from-scratch check against those same raw bands.
 //
-// Expects data/raw/<scene>_nir.tif and data/raw/<scene>_red.tif with
-// identical dimensions; reads the first band of each.
+// Reads data/raw/optical_nir.tif + data/raw/optical_red.tif (the engine's
+// canonical names), falling back to any *_nir.tif / *_red.tif under
+// data/raw or outputs. Identical dimensions expected; first band each.
 use std::fs::{self, File};
 use std::io::{BufReader, Write};
 
@@ -139,28 +141,37 @@ fn band_f32(path: &str) -> Result<Vec<f32>, String> {
 }
 
 fn main() -> Result<(), String> {
-    // Read the first *_nir.tif / *_red.tif pair found in data/raw, falling
-    // back to outputs/ for already-processed bands.
+    // The engine's /indices expects exactly optical_<band>.tif in data/raw;
+    // accept any *<pattern>*.tif under data/raw or outputs as a fallback.
     let dirs = ["data/raw", "outputs"];
-    let mut nir_path = None;
-    let mut red_path = None;
-    for dir in dirs {
-        let Ok(entries) = fs::read_dir(dir) else { continue };
-        let mut names: Vec<String> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".tif"))
-            .collect();
-        names.sort();
-        if nir_path.is_none() {
-            nir_path = names.iter().find(|n| n.contains("nir")).map(|n| format!("{dir}/{n}"));
+    let find_band = |canonical: &str, pattern: &str| -> Option<String> {
+        for dir in dirs {
+            let exact = format!("{dir}/{canonical}");
+            if std::path::Path::new(&exact).is_file() {
+                return Some(exact);
+            }
         }
-        if red_path.is_none() {
-            red_path = names.iter().find(|n| n.contains("red") && !n.contains("nir")).map(|n| format!("{dir}/{n}"));
+        for dir in dirs {
+            let Ok(entries) = fs::read_dir(dir) else { continue };
+            let mut names: Vec<String> = entries
+                .filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.ends_with(".tif"))
+                .collect();
+            names.sort();
+            if let Some(found) = names
+                .into_iter()
+                .find(|n| n.contains(pattern) && !(pattern == "red" && n.contains("nir")))
+            {
+                return Some(format!("{dir}/{found}"));
+            }
         }
-    }
-    let nir_path = nir_path.ok_or("no *_nir.tif in data/raw or outputs")?;
-    let red_path = red_path.ok_or("no *_red.tif in data/raw or outputs")?;
+        None
+    };
+    let nir_path = find_band("optical_nir.tif", "nir")
+        .ok_or("no optical_nir.tif (or *_nir.tif) in data/raw or outputs — fetch the optical composite first")?;
+    let red_path = find_band("optical_red.tif", "red")
+        .ok_or("no optical_red.tif (or *_red.tif) in data/raw or outputs — fetch the optical composite first")?;
 
     let nir = band_f32(&nir_path)?;
     let red = band_f32(&red_path)?;

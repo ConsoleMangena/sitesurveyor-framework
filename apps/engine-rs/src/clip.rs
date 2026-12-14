@@ -155,19 +155,32 @@ fn compute_and_write(
     if !path.is_file() {
         return Err(format!("no layer '{id}'"));
     }
-    let source = raster::decode(path).map_err(|e| format!("cannot decode '{id}': {e}"))?;
-    let (width, height) = (source.width, source.height);
-
-    let window = match &source.georef {
-        Some(g) => raster::aoi_pixel_window(g, width, height, aoi.bbox_wgs84),
+    // Window first, decode second: huge tiles are clipped without ever holding
+    // the full grid in memory.
+    let (full_width, full_height) = {
+        let file = std::fs::File::open(path).map_err(|e| format!("cannot open '{id}': {e}"))?;
+        let mut decoder = tiff::decoder::Decoder::new(std::io::BufReader::new(file))
+            .map_err(|e| format!("'{id}' is not a readable TIFF: {e}"))?;
+        decoder
+            .dimensions()
+            .map_err(|e| format!("'{id}' has no raster dimensions: {e}"))?
+    };
+    let source_georef = raster::read_georef(path);
+    let window = match &source_georef {
+        Some(g) => raster::aoi_pixel_window(g, full_width, full_height, aoi.bbox_wgs84),
         None => {
             jobs::log(
                 job,
                 "!! the layer has no georeferencing; copying it unclipped",
             );
-            (0, 0, width, height)
+            (0, 0, full_width, full_height)
         }
     };
+    let source =
+        raster::decode_window(path, window).map_err(|e| format!("cannot decode '{id}': {e}"))?;
+    let (width, height) = (source.width, source.height);
+    // The decoded raster is the window itself; clip in window-relative coords.
+    let window = (0, 0, width, height);
     let polygon = aoi
         .polygon
         .as_ref()
