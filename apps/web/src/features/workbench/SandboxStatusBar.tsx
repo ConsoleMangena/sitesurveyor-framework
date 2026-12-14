@@ -41,7 +41,7 @@ interface SandboxStatusBarProps {
   /** Area of the drawn AOI polygon, in square kilometres. */
   aoiAreaKm2: number | null;
   job: JobInfo | null;
-  python: string | null;
+  runtime: string | null;
   connected: boolean;
   /** `cloud` when the workspace's deployed engine answered, `local` otherwise. */
   backend?: "cloud" | "local" | null;
@@ -65,7 +65,7 @@ export default function SandboxStatusBar({
   measure,
   aoiAreaKm2,
   job,
-  python,
+  runtime,
   connected,
   backend = null,
 }: SandboxStatusBarProps) {
@@ -152,12 +152,12 @@ export default function SandboxStatusBar({
         title={
           backend === "cloud"
             ? "The deployed engine: workspace folders, the Storage archive, surveys that outlive this machine"
-            : "The Python on this machine: nothing leaves the disk"
+            : "An engine on this machine: nothing leaves the disk"
         }
       >
         <span className={cn("me-1 inline-block size-1.5 rounded-full align-middle", connected ? "bg-emerald-500" : "bg-red-500")} />
         {connected
-          ? `engine${backend ? ` · ${backend}` : ""}${python ? ` · ${python}` : ""}`
+          ? `engine${backend ? ` · ${backend}` : ""}${runtime ? ` · ${runtime}` : ""}`
           : "engine offline"}
         {job ? ` · ${job.kind} ${job.status}` : ""}
       </Cell>

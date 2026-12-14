@@ -7,11 +7,11 @@
  * and puts one back on demand.
  *
  * The listing comes from the table (row-level security scopes it to the
- * caller's membership), not from the engine: a desktop sidecar has no service
- * role and could not answer, but the person signed in can. Restoring still goes
+ * caller's membership), not from the engine: the engine holds no service-role
+ * key and could not answer, but the person signed in can. Restoring still goes
  * through the engine, because the file has to land on the engine's disk — and
- * when the engine cannot reach Storage itself (the sidecar case) the bytes take
- * the long way round: signed URL, then an upload into the workspace folder.
+ * when the engine cannot reach Storage itself, the bytes take the long way
+ * round: signed URL, then an upload into the workspace folder.
  */
 
 import { Archive, Download, Loader2, RotateCw } from "lucide-react";
@@ -88,8 +88,8 @@ export default function ArchiveSection({
         const restored = await api.restoreArtifact(file.path);
         onNote(`restored ${restored.name} → ${restored.path}`);
       } catch {
-        // The engine has no platform of its own (a desktop sidecar): bring the
-        // bytes down here and hand them to the folder that is right here.
+        // The engine cannot reach Storage (no service-role key of its own):
+        // bring the bytes down here and hand them to a workspace folder.
         const blob = await fetchBlob(file.path);
         const folder = file.kind === "raw" ? "raw" : "outputs";
         await api.uploadWorkspaceFile(folder, new File([blob], file.name, { type: blob.type }));

@@ -68,11 +68,11 @@ flowchart TB
 | --- | --- |
 | `apps/web` | React SPA/PWA: workspaces, projects, jobs, files, finance |
 | `apps/desktop` | Tauri (Rust) shell over `apps/web`: native window, installers, external-link handling |
-| `apps/engine` | Python satellite engine — worker polls `survey_runs`, runs raster pipelines (water, minerals, soil, hazard), publishes deliverables, exposes MCP |
+| `apps/engine-rs` | Rust (axum) Earth Observation engine over HTTP: the workspace and its files, the layer index with statistics, the survey catalogue, weights, settings and field outcomes. The raster pipelines (water, minerals, soil, hazard), tiling and deliverables are not ported and answer `501` |
 | `supabase/functions/ai-chat` | Authenticated AI endpoint; streams NDJSON events into the shared agent core |
 | `supabase/functions/_shared` | Model routing, tools, memory, skills, workflows |
 | `solana-data`, `pesepay`, `web3-auth` | RPC proxy and market cache; fiat operations; SIWS nonces and wallet linking |
-| `satellite-survey` | Authenticated survey job intake and free dispatch to the engine |
+| `satellite-survey` | Authenticated survey job intake and free filing of the run; it writes the row, and nothing consumes it until the engine's `/run` pipeline is ported |
 | `supabase/migrations` | `20260823000000_base_schema.sql` is a dump of the deployed schema; later files are incremental. Together they rebuild the database from empty |
 | `ai-gateway` | Optional Node static host and self-hosted `/api/chat` using the same agent contract; hosts the MCP server |
 

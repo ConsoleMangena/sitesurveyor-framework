@@ -2,8 +2,8 @@
  * Opening the Sandbox from anywhere in the app.
  *
  * The Sandbox is one page with two homes:
- *  - the desktop shell gives it its own window over the Python engine it
- *    spawns (`workbench_open`);
+ *  - the desktop shell gives it its own window (`workbench_open`), and the page
+ *    connects to an engine over HTTPS like any other host;
  *  - a browser has no shell window, so the same page opens as an in-app route
  *    against whichever engine the workspace is pointed at — a hosted instance,
  *    configured from the Sandbox's own connect screen.

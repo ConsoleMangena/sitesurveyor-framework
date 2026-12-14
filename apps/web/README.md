@@ -63,7 +63,9 @@ src/
 
 `apps/desktop` is a Tauri (Rust) shell that packages this web frontend as a native window;
 `apps/mobile` and `apps/live` remain placeholders. This package is the shared frontend.
-`apps/engine` is a backend worker. The desktop shell skips the service worker and sends external
+`apps/engine-rs` is the Rust (axum) Earth Observation engine the Sandbox calls over HTTP: its
+workspace, layer-index and settings routes work, and fetching, scoring and tiling answer `501` until
+the raster pipeline is ported. The desktop shell skips the service worker and sends external
 links to the system browser. Auth redirects in the desktop shell come back through the bridge pages
 in `public/auth/`, which ship with this app — see the [desktop shell guide](../desktop/README.md).
 

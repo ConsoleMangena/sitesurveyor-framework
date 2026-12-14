@@ -2,9 +2,9 @@
  * The Sandbox page: a QGIS-style window over an Earth Observation engine.
  *
  * One page, two hosts. The desktop shell loads it at `/workbench` in its own
- * window and spawns the engine sidecar (see
- * `apps/desktop/src-tauri/src/engine.rs`); a browser loads the same route
- * in-app and connects to a hosted engine over HTTPS. Either way the page lays
+ * window (see `apps/desktop/src-tauri/src/engine.rs`); a browser loads the same
+ * route in-app. Both connect to an engine over HTTPS -- the workspace engine the
+ * deployment names, or one the analyst enters by hand. Either way the page lays
  * out the layer tree, map canvas, run panel and the log/sites/artifacts tabs.
  */
 
@@ -22,7 +22,6 @@ import LayerTree from "./LayerTree";
 import LogConsole from "./LogConsole";
 import RunPanel from "./RunPanel";
 import SandboxStatusBar from "./SandboxStatusBar";
-import EngineSetupPanel from "./EngineSetupPanel";
 import SidebarSplitter from "./SidebarSplitter";
 import SitesTable from "./SitesTable";
 import FilesPanel from "./FilesPanel";
@@ -131,57 +130,15 @@ function HostedEngineForm() {
 }
 
 /**
- * The engine is not reachable, and what that means depends on the host.
+ * The engine is not reachable.
  *
- * On the desktop shell it is a setup question ("which Python?"), so the shell's
- * interpreter report takes the screen and the operator can point it at their own
- * engine by hand. In a browser there is nothing to set up and no secret to type:
- * the deployment already names the engine and the session already carries the
- * credential, so all a visitor can do is wait for it or ask again.
+ * There is nothing to install and no interpreter to choose: the deployment
+ * names an engine, a session carries the credential, and all a visitor can do is
+ * ask again -- or point the page at an engine of their own.
  */
 function Offline({ refused = false }: { refused?: boolean }) {
   const connect = useWorkbenchStore((s) => s.connect);
   const [retrying, setRetrying] = useState(false);
-
-  if (isTauri()) {
-    // Signed-in users should never meet an interpreter screen. When the engine
-    // is out of reach the page offers the one action that helps, and keeps the
-    // backend and Python machinery behind a disclosure for the rare machine
-    // that really does run the pipeline locally.
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-6">
-        <div className="w-full max-w-2xl space-y-3">
-          <div className="rounded border border-border bg-background p-3">
-            <h2 className="text-sm font-semibold">The Sandbox is not connected</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              It opens against your workspace engine as soon as you are signed in. Nothing here
-              needs installing.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setRetrying(true);
-                void connect().finally(() => setRetrying(false));
-              }}
-              className="mt-2 flex items-center gap-1.5 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50"
-              disabled={retrying}
-            >
-              <RefreshCw className={retrying ? "h-3 w-3 animate-spin" : "h-3 w-3"} />
-              Reconnect
-            </button>
-          </div>
-          <details className="rounded border border-border bg-background p-3">
-            <summary className="cursor-pointer text-xs font-semibold">Advanced engine setup</summary>
-            <div className="mt-2">
-              <EngineSetupPanel onReady={() => void connect()}>
-                <HostedEngineForm />
-              </EngineSetupPanel>
-            </div>
-          </details>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center">
@@ -193,7 +150,7 @@ function Offline({ refused = false }: { refused?: boolean }) {
         <p className="text-sm text-muted-foreground">
           {refused
             ? "The engine answered, but it would not take this session. Signing in again usually settles it."
-            : "The Sandbox runs on our Earth Observation engine, and this browser cannot reach it at the moment. There is nothing to set up on your side — it is usually brief."}
+            : "The Sandbox runs on our Earth Observation engine, and this page cannot reach it at the moment. There is nothing to set up on your side — it is usually brief."}
         </p>
         <button
           type="button"
@@ -211,6 +168,12 @@ function Offline({ refused = false }: { refused?: boolean }) {
           )}
           Try again
         </button>
+        <details className="w-full rounded border border-border bg-background p-3 text-left">
+          <summary className="cursor-pointer text-xs font-semibold">Use another engine</summary>
+          <div className="mt-2">
+            <HostedEngineForm />
+          </div>
+        </details>
       </div>
     </div>
   );
@@ -591,7 +554,7 @@ export default function WorkbenchPage() {
 
           {health
 
-            ? `${health.aoi.slug} · UTM ${health.aoi.utm_zone} · ${health.aoi.cell_m.toFixed(0)} m · Python ${health.python}`
+            ? `${health.aoi.slug} · UTM ${health.aoi.utm_zone} · ${health.aoi.cell_m.toFixed(0)} m · ${health.runtime}`
 
             : connection === "connecting"
 
@@ -1056,7 +1019,7 @@ export default function WorkbenchPage() {
         measure={measureMode ? { mode: measureMode, ...measure } : null}
         aoiAreaKm2={aoiAreaKm2}
         job={job}
-        python={health?.python ?? null}
+        runtime={health?.runtime ?? null}
         connected={connection === "ready"}
         backend={engineBackend}
       />

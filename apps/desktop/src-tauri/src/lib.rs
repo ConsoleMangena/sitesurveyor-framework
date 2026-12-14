@@ -34,7 +34,6 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 mod engine;
-mod python_env;
 
 /// Window label. The capability file grants permissions to this label only.
 const MAIN_WINDOW: &str = "main";
@@ -329,18 +328,10 @@ pub fn run() {
             keychain_load,
             keychain_delete,
             show_notification,
-            engine::engine_start,
-            engine::engine_status,
-            engine::workbench_open,
-            python_env::engine_python_report,
-            python_env::engine_sources,
-            python_env::engine_set_python,
-            python_env::engine_install_requirements,
-            python_env::engine_prepare_env
+            engine::workbench_open
         ])
         .setup(|app| {
             app.manage(DeepLinkState::default());
-            app.manage(engine::EngineState::default());
 
             let handle = app.handle().clone();
             let navigation_handle = handle.clone();
@@ -404,11 +395,5 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
-            // The engine sidecar is this app's child process; it must not
-            // outlive the window it serves.
-            if let tauri::RunEvent::Exit = event {
-                engine::engine_shutdown(app);
-            }
-        });
+        .run(|_app, _event| {});
 }

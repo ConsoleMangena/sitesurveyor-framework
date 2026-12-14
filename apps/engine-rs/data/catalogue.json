@@ -1,0 +1,223 @@
+{
+  "CELL": 30.0,
+  "COMPOSITE_WINDOWS": {
+    "annual": "Full year",
+    "dry": "Dry season",
+    "wet": "Wet season"
+  },
+  "CONSTRAINT_OPTIONS": {
+    "hazard": [
+      "open_water",
+      "floodway",
+      "very_steep"
+    ],
+    "minerals": [
+      "open_water",
+      "builtup"
+    ],
+    "soil": [
+      "open_water",
+      "wetland",
+      "builtup"
+    ],
+    "water": [
+      "open_water",
+      "wetland",
+      "very_steep",
+      "builtup"
+    ]
+  },
+  "DATA_SOURCES": {
+    "dem": {
+      "default": "dem_cop_30",
+      "label": "Elevation model",
+      "layer": "dem",
+      "options": {
+        "dem_cop_30": "Copernicus DEM 30 m",
+        "dem_srtm": "SRTM 30 m",
+        "nasadem": "NASA DEM 30 m"
+      }
+    },
+    "landcover": {
+      "default": "esa_worldcover_2021",
+      "label": "Land cover map",
+      "layer": "landcover",
+      "options": {
+        "esa_worldcover_2020": "ESA WorldCover 2020",
+        "esa_worldcover_2021": "ESA WorldCover 2021"
+      }
+    },
+    "optical": {
+      "default": "gm_s2_annual",
+      "label": "Optical source",
+      "layer": "optical",
+      "options": {
+        "gm_ls5_ls7_annual": "Landsat 5-7 Annual GeoMAD (median composite)",
+        "gm_ls8_annual": "Landsat 8 Annual GeoMAD (median composite)",
+        "gm_ls8_ls9_annual": "Landsat 8-9 Annual GeoMAD (median composite)",
+        "gm_s2_annual": "Sentinel-2 Annual GeoMAD (median composite)",
+        "s2_l2a": "Sentinel-2 L2A (clear-scene composite)"
+      }
+    }
+  },
+  "DEFAULT_COMPOSITE": {
+    "window": "annual",
+    "year": 2023
+  },
+  "FIXED_SOURCES": {
+    "alos": "ALOS PALSAR 2007 L-band mosaic",
+    "crop_mask": "Digital Earth Africa cropland extent",
+    "fc_ls": "Digital Earth Africa Landsat fractional-cover annual summary",
+    "rainfall": "CHIRPS monthly rainfall, 24-month mean",
+    "wofs": "Water Observations from Space, Landsat all-time summary"
+  },
+  "HAZARD_WEIGHTS": {
+    "drought_stress": 0.15,
+    "erosion_washout": 0.2,
+    "flood_inundation": 0.3,
+    "slope_failure": 0.2,
+    "wildfire_fuel": 0.15
+  },
+  "MINERAL_WEIGHTS": {
+    "endowment": 0.06,
+    "ferrous_mafic": 0.12,
+    "gravity_gradient": 0.1,
+    "hydroxyl_clay": 0.12,
+    "iron_oxide": 0.12,
+    "lineament_density": 0.24,
+    "lineament_intersections": 0.17,
+    "relative_relief": 0.07
+  },
+  "OPTICAL_PRODUCTS": {
+    "gm_ls5_ls7_annual": {
+      "credit": "USGS/NASA Landsat",
+      "family": "Landsat",
+      "label": "Landsat 5-7 Annual GeoMAD (median composite)",
+      "windows": [
+        "annual"
+      ],
+      "years": [
+        1984,
+        2012
+      ]
+    },
+    "gm_ls8_annual": {
+      "credit": "USGS/NASA Landsat",
+      "family": "Landsat",
+      "label": "Landsat 8 Annual GeoMAD (median composite)",
+      "windows": [
+        "annual"
+      ],
+      "years": [
+        2013,
+        2020
+      ]
+    },
+    "gm_ls8_ls9_annual": {
+      "credit": "USGS/NASA Landsat",
+      "family": "Landsat",
+      "label": "Landsat 8-9 Annual GeoMAD (median composite)",
+      "windows": [
+        "annual"
+      ],
+      "years": [
+        2021,
+        2025
+      ]
+    },
+    "gm_s2_annual": {
+      "credit": "Copernicus Sentinel-2",
+      "family": "Sentinel-2",
+      "label": "Sentinel-2 Annual GeoMAD (median composite)",
+      "windows": [
+        "annual"
+      ],
+      "years": [
+        2019,
+        2025
+      ]
+    },
+    "s2_l2a": {
+      "credit": "Copernicus Sentinel-2",
+      "family": "Sentinel-2",
+      "label": "Sentinel-2 L2A (clear-scene composite)",
+      "windows": [
+        "annual",
+        "dry",
+        "wet"
+      ],
+      "years": [
+        2019,
+        2026
+      ]
+    }
+  },
+  "SOIL_WEIGHTS": {
+    "erosion_risk": 0.25,
+    "landcover": 0.15,
+    "rainfall": 0.1,
+    "soil_moisture": 0.2,
+    "vegetation": 0.18,
+    "wetness": 0.12
+  },
+  "WATER_WEIGHTS": {
+    "drainage_density": 0.1,
+    "landcover_infiltration": 0.12,
+    "lineament_density": 0.26,
+    "ndvi": 0.08,
+    "rainfall": 0.08,
+    "slope": 0.18,
+    "twi": 0.18
+  },
+  "WEIGHT_PRESETS": {
+    "balanced": {
+      "description": "The engine's published weights, unchanged.",
+      "label": "Balanced (calibrated defaults)",
+      "multipliers": {}
+    },
+    "conservative_hazard": {
+      "description": "Raises flood and slope-failure stakes so risky ground cannot hide.",
+      "label": "Conservative hazard",
+      "multipliers": {
+        "hazard": {
+          "erosion_washout": 1.2,
+          "flood_inundation": 1.5,
+          "slope_failure": 1.4
+        }
+      }
+    },
+    "rainfall_first": {
+      "description": "Leans on rainfall/moisture evidence over structure.",
+      "label": "Rainfall & moisture first",
+      "multipliers": {
+        "hazard": {
+          "drought_stress": 1.4,
+          "flood_inundation": 0.8
+        },
+        "soil": {
+          "rainfall": 1.6,
+          "soil_moisture": 1.3
+        },
+        "water": {
+          "lineament_density": 0.6,
+          "rainfall": 1.8,
+          "twi": 1.3
+        }
+      }
+    },
+    "structure_first": {
+      "description": "Leans harder on lineaments/intersections for water and minerals.",
+      "label": "Structure first",
+      "multipliers": {
+        "minerals": {
+          "lineament_density": 1.4,
+          "lineament_intersections": 1.4
+        },
+        "water": {
+          "drainage_density": 1.3,
+          "lineament_density": 1.6
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 /**
- * Types for the Earth Observation workbench: the local Python engine as a
- * QGIS-style desktop experience. Mirrors `apps/engine/src/api` — this file is
- * the contract, keep both sides in step.
+ * Types for the Earth Observation workbench: the Rust engine (`apps/engine-rs`)
+ * as a QGIS-style desktop experience. This file is the contract, keep both
+ * sides in step.
  */
 
 export interface EngineAoi {
@@ -42,7 +42,8 @@ export interface CoverageInfo {
 
 export interface EngineHealth {
   status: string;
-  python: string;
+  /** The engine binary's own version line, e.g. `sitesurveyor-engine 0.1.0`. */
+  runtime: string;
   aoi: EngineAoi;
   client: string;
   has_api_key: boolean;

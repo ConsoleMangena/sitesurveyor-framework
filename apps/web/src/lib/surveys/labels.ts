@@ -73,9 +73,10 @@ export const PRIORITY_CHOICES = [
  * The two files each category publishes, keyed as the worker keys them.
  *
  * The engine's export panel offered a row per domain, and the row was only live when that
- * category's files existed. Same here, but spelled against `SURVEY_DELIVERABLES` in
- * `apps/engine/worker.py`: a category the survey skipped simply has no file to open,
- * which is a truer answer than a link that 404s.
+ * category's files existed. Same here: a category the survey skipped simply has no
+ * file to open, which is a truer answer than a link that 404s. The names are the
+ * ones a run's deliverables are stored under, so an export row and the archive key
+ * are the same word.
  */
 export const CATEGORY_EXPORTS: Record<
   DossierCategory,
@@ -133,8 +134,8 @@ export const SHARED_EXPORTS = {
 } as const;
 
 /** Gravimetry products a minerals run writes when a Bouguer grid was provisioned.
- *  Keyed as `SURVEY_DELIVERABLES` in `apps/engine/worker.py`; absent on a gravity-free
- *  run, so the rows render disabled rather than promising a file that is not there. */
+ *  Absent on a gravity-free run, so the rows render disabled rather than promising a
+ *  file that is not there. */
 export const GRAVITY_EXPORTS = {
   zonesTif: "gravity_zones_tif",
   residualTif: "gravity_residual_tif",
@@ -145,9 +146,8 @@ export const GRAVITY_EXPORTS = {
  * 5 very high, 6 built-up; minerals is a catalogue instead — 0 water, 1-9 one code per
  * mineral system, 10 below threshold, 11 built-up.
  *
- * Mirrors `ZONE_PALETTES` in `apps/engine/src/utils/classification.py`. The engine writes
- * the same table into the GeoTIFF as a colour map; this copy is the fallback for files
- * produced before that change, and the source of the map legend.
+ * The engine writes the same table into the GeoTIFF as a colour map; this copy is the
+ * fallback for files produced before that change, and the source of the map legend.
  */
 export const CATEGORY_RASTER_PALETTE: Record<DossierCategory, readonly string[]> = {
   water: ["#1f77b4", "#d73027", "#f46d43", "#fdae61", "#a6d96a", "#1a9850", "#7f7f7f"],
@@ -172,8 +172,8 @@ export const CATEGORY_RASTER_PALETTE: Record<DossierCategory, readonly string[]>
 /**
  * The class names each category puts on its zones, in zone-code order.
  *
- * Mirrors `ZONE_LABELS` in `apps/engine/src/utils/classification.py`. This is the source
- * of the class names the map legend prints beside the classified raster drape.
+ * These are the class names the map legend prints beside the classified raster drape,
+ * and the names the engine's classified rasters carry.
  *
  * For minerals the code order is the engine's catalogue order, so entry 2 is copper,
  * zinc and lead and entry 5 is iron ore. The index in both this table and the palette

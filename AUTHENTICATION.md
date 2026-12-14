@@ -212,11 +212,16 @@ change.
 `src/lib/auth/*.test.ts`, `src/components/auth/AuthShell.test.tsx`, `src/pages/auth/*.test.tsx`) ·
 `deno test supabase/functions/_shared/` for SIWE parsing and signature verification.
 
-## 9. Satellite engine
+## 9. Earth Observation engine
 
-`apps/engine` is a background worker with no user-facing authentication. It claims `survey_runs` with
-`FOR UPDATE SKIP LOCKED` using `SUPABASE_SERVICE_ROLE_KEY` (writes deliverables, updates job status,
-restricted by migration grants) and `DE_AFRICA_TOKEN` for read-only DE Africa WCS raster access, with
-`SITESURVEYOR_STATE_DIR` for cached rasters and outputs. It never touches Auth, sessions or wallet
-identities. The MCP server (`python -m src.mcp_server`) exposes the same tools over stdio/SSE with the
-same credentials.
+`apps/engine-rs` is a Rust (axum) service with no user-facing authentication and no database
+credential: it reads and writes files under `ENGINE_STATE_DIR` and never touches Auth, sessions,
+`survey_runs` or wallet identities. Its one credential is the operator's shared secret,
+`ENGINE_API_TOKEN`: when set, every route but `/health` needs `Authorization: Bearer <token>` or
+`?token=`. `/health` stays open so a health check can tell a wrong token from a dead process.
+
+The tenancy it can enforce is therefore the filesystem. With no token the engine assumes it is on an
+analyst's own machine; a deployment always sets one and pins `ENGINE_CORS_ORIGIN` to the site's
+origin. The routes that would have to know who is asking — fetching coverages, running a survey, map
+tiling, dossiers — are the ones still answering `501`, so a run filed by `satellite-survey` has
+nothing to execute it.

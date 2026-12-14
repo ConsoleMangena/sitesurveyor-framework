@@ -1,5 +1,5 @@
 /**
- * The Python console: code against the real engine environment, run as a job.
+ * The console: code against the real engine environment, run as a job.
  *
  * Same trust model as the QGIS console — the analyst's own machine, their own
  * files. Code runs in a fresh interpreter with the engine importable; its
@@ -613,7 +613,7 @@ export default function ConsoleTab() {
       }
       setScriptFiles(files);
     } catch {
-      // An engine without /scripts (older sidecar, hosted build): stay on the
+      // An engine without /scripts (a build that has not ported them): stay on the
       // browser copy rather than pretending the menu is empty.
       setScriptFiles(null);
     }

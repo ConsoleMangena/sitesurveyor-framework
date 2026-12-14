@@ -428,7 +428,7 @@ export default function App() {
               <WorkspaceRouter />
             } />
             {/* The Sandbox: a QGIS-style window over the
-                local Python engine, opened by the desktop shell. */}
+                Earth Observation engine, opened by the desktop shell. */}
             <Route
               path="/workbench"
               element={

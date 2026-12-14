@@ -8,8 +8,9 @@ web
 
 Vite + React single-page app in `apps/web`, shipped as a responsive web app with desktop-console and
 mobile-web layouts. `apps/desktop` is a Tauri (Rust) shell that packages the same web frontend as a
-native desktop window; `apps/mobile` is a placeholder for the mobile shell. The Python engine at
-`apps/engine` is a backend worker.
+native desktop window; `apps/mobile` is a placeholder for the mobile shell. The Earth Observation
+engine the Sandbox talks to is a Rust (axum) service at `apps/engine-rs`; its raster pipeline is not
+ported yet, so the routes that would fetch imagery or score a survey answer `501`.
 
 ## Users
 

@@ -56,15 +56,18 @@ Beyond the window and installers, the shell now provides (all granted in
   `keychain_store` / `keychain_load` / `keychain_delete`) instead of
   localStorage.
 - **Sandbox window** — the "Sandbox" button in the workspace header
-  (desktop only) opens a QGIS-style window over the Earth Observation engine:
-  a Python sidecar (`apps/engine`, `python -m src.api`) is spawned on a free
-  127.0.0.1 port, the window loads the shared app's `/workbench` route, and the
-  two talk over localhost — layer tree with visibility/opacity/colormap,
-  engine-rendered map tiles, click-to-identify, layer fetching and a Python
-  console with a live log, candidate-site tables and artifact exports
-  through the OS save dialog. The sandbox is category-free by design; guided
-  survey categories live in the workspace EO flow. The sidecar is killed when
-  the app exits (`src-tauri/src/engine.rs`).
+  (desktop only) opens the Earth Observation workspace in a window of its own.
+  The shell spawns nothing: it opens that window on the shared app's
+  `/workbench` route (`src-tauri/src/engine.rs`), and the page connects over
+  HTTP to the engine it was pointed at — the deployment named in
+  `apps/web/src/features/workbench/engineApi.ts`, or a loopback engine on
+  `127.0.0.1` (ports 8642, 8771, 8000) started with
+  `cd apps/engine-rs && ENGINE_STATE_DIR=./state cargo run`. What the window can
+  do is what the engine answers: folders, the layer index with statistics,
+  snippets, the saved settings; tiling, identify, fetching and the console
+  runner answer `501` until the raster pipeline is ported. The sandbox is
+  category-free by design; guided survey categories live in the workspace EO
+  flow.
 - **Offline outbox** — when offline, attachment uploads are staged under the
   app data dir and flushed automatically when connectivity returns (the
   offline banner shows the queued count).
@@ -115,7 +118,8 @@ apps/desktop/
     ├── icons/            Generated from apps/web/public/logo.png
     └── src/
         ├── main.rs       Desktop entry point
-        └── lib.rs        Window setup, navigation policy
+        ├── lib.rs        Window setup, navigation policy
+        └── engine.rs     The Sandbox window
 ```
 
 ## How the shell behaves

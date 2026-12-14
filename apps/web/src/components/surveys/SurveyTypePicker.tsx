@@ -28,7 +28,7 @@ interface SurveyTypePickerProps {
   onChange: (id: SurveyCategory) => void;
   disabled?: boolean;
   /**
-   * Offer "Open Sandbox" — the local Python sandbox — as a separate action
+   * Offer "Open Sandbox" — the Earth Observation sandbox — as a separate action
    * under the choices. Selecting it does NOT change the survey type.
    */
   onOpenSandbox?: () => void;

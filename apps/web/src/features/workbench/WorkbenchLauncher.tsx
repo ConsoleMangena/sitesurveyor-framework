@@ -2,8 +2,8 @@
  * The workspace header button that opens the Sandbox.
  *
  * It appears wherever the Sandbox can run. The desktop shell opens its own
- * window over the Python engine it spawns; a browser opens the same page as an
- * in-app route, against the hosted engine configured on its connect screen.
+ * window; a browser opens the same page as an in-app route. Both talk to an
+ * engine over HTTPS: the workspace's deployment, or one on this machine.
  */
 
 import { Satellite } from "lucide-react";

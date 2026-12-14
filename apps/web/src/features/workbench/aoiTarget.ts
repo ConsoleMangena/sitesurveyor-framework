@@ -1,10 +1,9 @@
 /**
  * The engine's `/target` contract, checked before the request leaves the app.
  *
- * `apps/engine` validates the payload with pydantic (`TargetPayload`): a
- * latitude past ±84, a longitude past ±180, a half-size outside 0.02–0.5 or a
- * polygon with a corner that is not a coordinate answers HTTP 422 with a list
- * of details. Checking here turns that round-trip into a sentence beside the
+ * `apps/engine-rs` refuses the payload (`POST /target`): a latitude past ±90, a
+ * longitude past ±180 or a polygon with a corner that is not a coordinate
+ * answers HTTP 400 with a sentence, and a half-size outside 0.02–0.5 is clamped. Checking here turns that round-trip into a sentence beside the
  * field the operator just typed in, and keeps the same bounds the AOI inputs
  * advertise as their `min`/`max`.
  */

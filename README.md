@@ -41,8 +41,9 @@ Solana is used only where database guarantees are insufficient:
 
 An AI assistant is treated as an **operational actor**, not a chat window: it calls a typed,
 allowlisted tool surface scoped to the caller's workspace, reads its own writes back before
-reporting success, and requires explicit confirmation for destructive operations. An asynchronous
-Python worker screens open Earth-observation imagery into ranked field targets and deliverables.
+reporting success, and requires explicit confirmation for destructive operations. The Earth
+Observation engine is a Rust (axum) service in `apps/engine-rs`; the raster pipeline that screens
+open imagery into ranked field targets is not ported to it yet, so those routes answer `501`.
 
 ## Contributions
 
@@ -67,9 +68,10 @@ foundations.
 ## Live deployment
 
 The reference web app is served at **[https://sitesurveyor.tech](https://sitesurveyor.tech)** from
-[Render](render.yaml); the Earth Observation engine behind it runs on Railway, so the Sandbox
-analyses through a hosted instance rather than a local Python. [`DEPLOYMENT.md`](DEPLOYMENT.md) is
-the map of both; [`DNS.md`](DNS.md) is the hostname record. It is the maintainer's own instance: you are welcome to explore
+[Render](render.yaml). The Earth Observation engine is not served from there: the Sandbox talks to a
+Rust engine running on the same machine (`127.0.0.1:8642`) or to a deployment you point it at, and
+the Python services that used to host one on Railway are being retired. [`DEPLOYMENT.md`](DEPLOYMENT.md)
+is the map; [`DNS.md`](DNS.md) is the hostname record. It is the maintainer's own instance: you are welcome to explore
 it, but it is not a shared demo and nothing you do there reaches your own workspace. For your own
 data, deploy from this repository and supply your own accounts as described below.
 
@@ -98,7 +100,7 @@ so either surface uses the same workspace and the same account.
 | Projects & teams | Projects, jobs, clients, quotes, invoices, crew assignment, scheduling, time and expenses |
 | Evidence | File manager with versions and soft delete; hash-only or optional encrypted full-file anchoring on Solana |
 | AI | Streaming chat with conversation memory and allowlisted tools over workspace data, files and CAD records |
-| Surveying tools | Project CAD models (drawings, layers, entity metrics) readable by the AI, and job-scoped Earth Observation reports from the Python engine |
+| Surveying tools | Project CAD models (drawings, layers, entity metrics) readable by the AI, and a Sandbox over the Rust Earth Observation engine: workspace files, the layer index with real statistics, the survey catalogue and the outcomes ledger. Fetching coverages, scoring a survey and map tiling answer `501` until the raster pipeline is ported |
 | Workspaces | Personal and business workspaces with row-level security, plus platform administration views |
 
 The **web app is the shared frontend**. `apps/desktop` is a Tauri (Rust) shell that packages it as a
@@ -127,7 +129,7 @@ before handling real client data.
 apps/web/         React 19 + TypeScript PWA (the system: auth + workspace)
 apps/desktop/     Tauri (Rust) desktop shell over apps/web (Windows, macOS, Linux)
 apps/mobile/      Placeholder for the Tauri (Rust) mobile shell (Android / iOS)
-apps/engine/      Python satellite survey engine (worker, MCP server, CLI)
+apps/engine-rs/   Rust (axum) Earth Observation engine behind the Sandbox
 ai-gateway/       Optional self-hosted AI host + SiteSurveyor MCP tools
 supabase/         Postgres schema, RLS policies and Edge Functions (AI, payments, anchoring)
 scripts/ai-eval/  Deterministic AI evaluation checks
@@ -151,11 +153,11 @@ Root scripts: `npm run dev`, `npm run build`, `npm run typecheck`, `npm run lint
 Only `VITE_*` values reach the browser, so they must be treated as public: never put service-role
 keys, seed phrases or provider secrets in `apps/web/.env`.
 
-**Bring your own accounts.** The reference deployment runs on Render and Railway, but this repository
-does not come with credentials you can borrow: you
-supply your own Supabase project, your own Digital Earth Africa token for the satellite engine, and
-your own provider keys. Nothing here reaches the maintainer's deployment, and the credentials in
-`apps/web/.env` and `apps/engine/.env` are yours alone.
+**Bring your own accounts.** The reference site runs on Render, but this repository does not come
+with credentials you can borrow: you
+supply your own Supabase project, your own Digital Earth Africa token for the engine, and
+your own provider keys. Nothing here reaches the maintainer's deployment, and the values in
+`apps/web/.env` and in the engine's environment are yours alone.
 
 The desktop shell packages the same web app as a native window. Either download an installer from
 the [latest release](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest) or
@@ -179,7 +181,7 @@ npm run build:desktop      # installers in apps/desktop/src-tauri/target/release
 | [Product brief](PRODUCT.md) | Users, positioning and constraints |
 | [Web app guide](apps/web/README.md) | Frontend setup, structure, PWA and testing |
 | [Desktop shell guide](apps/desktop/README.md) | Tauri shell: toolchain, dev loop, installers |
-| [Engine guide](apps/engine/README.md) | Satellite analysis worker and MCP server |
+| [Engine guide](apps/engine-rs/README.md) | Rust Earth Observation engine: routes, configuration, what is not ported |
 | [Contributing](CONTRIBUTING.md) | Setup, checks and pull request expectations |
 | [Paper](paper/README.md) | Preprint source, Zenodo deposit metadata and build instructions |
 

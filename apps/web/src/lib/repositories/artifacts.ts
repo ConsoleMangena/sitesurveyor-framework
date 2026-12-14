@@ -15,7 +15,7 @@
 import { getCurrentSession } from "../auth/session.ts";
 import { supabase } from "../supabase/client.ts";
 
-/** The bucket the engine archives into (`apps/engine/src/artifacts.py`). */
+/** The bucket a workspace's archived files live in. */
 export const ARTIFACT_BUCKET = "workspace-artifacts";
 
 export type ArtifactKind = "raw" | "output" | "deliverable";

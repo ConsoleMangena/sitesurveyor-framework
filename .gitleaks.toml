@@ -16,8 +16,3 @@ regexes = ['''sb_publishable_[A-Za-z0-9_-]{10,}''']
 description = "Local-development mock AES key from the removed secure-field function; it is the base64 of \"mock-key-for-local-dev-only\"."
 regexTarget = "line"
 regexes = ['''bW9jLWtleS1mb3ItbG9jYWwtZGV2LW9ubHk=''']
-
-[[allowlists]]
-description = "Planning prose that the generic API-key rule mistakes for an assignment."
-targetRules = ["generic-api-key"]
-paths = ['''apps/engine/docs/PLATFORM_PLAN\.md''']

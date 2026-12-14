@@ -1,14 +1,14 @@
 # ==============================================================================
 # SiteSurveyor — Render blueprint (frontend only)
 # ==============================================================================
-# The website lives here; the engine does not. `apps/engine` runs on Railway as
-# two services (the HTTP API the Sandbox talks to, and the worker that claims
-# survey_runs), because it needs a Docker image with GDAL/PROJ and a persistent
-# disk — see apps/engine/docs/RAILWAY_DEPLOYMENT.md.
+# The website lives here; the engine does not. `apps/engine-rs` is a single Rust
+# binary — no Python, no GDAL — that runs as one container wherever you deploy
+# it, with a volume mounted for ENGINE_STATE_DIR. Its Dockerfile is in that
+# directory; this blueprint never builds it.
 #
 # `sitesurveyor.tech` and `www.sitesurveyor.tech` point at this static site, and
-# the engine's public hostname is supplied to the bundle as VITE_ENGINE_URL, so
-# the frontend can move between hosts without the domain moving with it.
+# the engine's URL is supplied to the bundle as VITE_ENGINE_URL, so the frontend
+# can move between hosts without the domain moving with it.
 
 services:
   - type: web
@@ -35,8 +35,10 @@ services:
         value: 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU
       - key: VITE_SOLANA_TREASURY_ADDRESS
         sync: false
-      # The hosted engine the Sandbox connects to. Public by nature: it is in
-      # the bundle either way. Access to it is the engine's own token.
+      # The engine the Sandbox connects to. Public by nature: it is in the
+      # bundle either way, and the engine guards itself with ENGINE_API_TOKEN.
+      # The value below is the retired Python service on Railway — point it at
+      # your own `apps/engine-rs` deployment.
       - key: VITE_ENGINE_URL
         value: https://engine-api-production-2f700d43.up.railway.app
       # Where the app believes it is served from: the desktop shell finishes its

@@ -400,7 +400,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         api: null,
         connectionError:
           mode === "local"
-            ? "This machine has no engine to run: the installer carries no apps/engine sources, and the cloud workspace could not be reached either"
+            ? "No engine answered on this machine (start apps/engine-rs with `cargo run`), and the cloud workspace could not be reached either"
             : "no engine answered on this machine, and no hosted engine was reachable",
       });
       return;

@@ -31,8 +31,10 @@ features additionally need the `ai-chat` Edge Function or the optional
 
 ## Checks
 
-Run these before opening a pull request. CI runs the same set plus the engine,
-MCP, Edge Function, and deterministic AI checks:
+Run these before opening a pull request. CI runs the same set plus the Rust
+engine's `cargo fmt`, `clippy` and tests with a container build, the MCP server
+tests, the Edge Function tests, the migrations applied to an empty database and
+the deterministic AI checks:
 
 ```bash
 npm run lint
@@ -55,15 +57,23 @@ The AI evaluation harness that calls a real model (`npm run ai:eval`) needs
 `NVIDIA_API_KEY` (or `MISTRAL_API_KEY` with `--model=mistral-large-latest`) and
 must run against non-production fixtures.
 
-For the Python engine:
+For the engine (`apps/engine-rs`, Rust + axum — there is no Python service any
+more):
 
 ```bash
-cd apps/engine
-pip install -r requirements-dev.txt
-pytest
+cd apps/engine-rs
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test
 ```
 
-The engine also runs deterministic AI consistency checks and exposes an MCP server for AI agent integration.
+To run an engine by hand, `ENGINE_STATE_DIR=./state cargo run` binds `8642` from
+that directory; CI's container build is
+`docker build -t sitesurveyor-engine apps/engine-rs`. Most of the raster pipeline
+is **not ported yet** — fetching coverages, survey scoring, map tiling, dossiers
+and the console runner answer `501` — so a green engine job says nothing about
+surveys; [`apps/engine-rs/README.md`](apps/engine-rs/README.md) lists what is
+implemented.
 
 ## Database changes
 

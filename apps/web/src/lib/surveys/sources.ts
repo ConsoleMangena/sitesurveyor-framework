@@ -2,10 +2,10 @@
  * The coverages a survey can be run on, exactly as the engine declares them.
  *
  * The source of truth is `OPTICAL_PRODUCTS`, `DATA_SOURCES`, `COMPOSITE_WINDOWS` and
- * `FIXED_SOURCES` in [apps/engine/src/config.py](file:///C:/Users/BizIntel/Documents/sitesurveyor-framework/apps/engine/src/config.py).
- * The sandbox page used to fetch these over HTTP from the engine process itself; that
- * process no longer answers a port, so the registry is compiled in and the worker applies
- * whatever the form sends (`cfg.set_data_sources` / `cfg.set_composite`).
+ * `FIXED_SOURCES` in `apps/engine-rs/data/catalogue.json`, which the engine serves at
+ * `GET /sources`. Building a survey must not wait on that fetch, so the registry is also
+ * compiled in here — the same calibration, in both places, and the engine is asked
+ * again when a survey runs.
  *
  * Drift here is not harmless: an option the coverage does not answer for is a 404 in the
  * middle of a paid survey. So the year and window controls below are *derived* from the

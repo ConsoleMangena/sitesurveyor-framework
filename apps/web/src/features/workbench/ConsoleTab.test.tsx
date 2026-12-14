@@ -81,7 +81,7 @@ describe("ConsoleTab", () => {
       api: mockApi(exec),
       health: {
         status: "ok",
-        python: "3.12",
+        runtime: "sitesurveyor-engine 0.1.0",
         aoi: {
           lat: -19.5,
           lon: 29.85,

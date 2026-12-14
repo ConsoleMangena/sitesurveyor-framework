@@ -34,7 +34,7 @@ function renderBar(overrides: Partial<React.ComponentProps<typeof SandboxStatusB
       measure={null}
       aoiAreaKm2={null}
       job={null}
-      python="3.14.5"
+      runtime="sitesurveyor-engine 0.1.0"
       connected
       {...overrides}
     />,
@@ -63,7 +63,7 @@ describe("sandbox status bar", () => {
     expect(screen.getByText(/^z12 · 1 : /)).toBeInTheDocument();
     expect(screen.getByText(/EPSG:4326 · EPSG:32736/)).toBeInTheDocument();
     expect(screen.getByText("3/8 layers")).toBeInTheDocument();
-    expect(screen.getByText(/engine · 3\.14\.5/)).toBeInTheDocument();
+    expect(screen.getByText(/engine · sitesurveyor-engine 0\.1\.0/)).toBeInTheDocument();
   });
 
   it("copies the coordinates as a script-ready pair", async () => {
@@ -87,7 +87,7 @@ describe("sandbox status bar", () => {
         measure={{ mode: "area", distanceKm: null, areaKm2: 12.44 }}
         aoiAreaKm2={5.5}
         job={null}
-        python="3.14.5"
+        runtime="sitesurveyor-engine 0.1.0"
         connected
       />,
     );
@@ -96,7 +96,7 @@ describe("sandbox status bar", () => {
   });
 
   it("says so when the pointer is off the canvas and the engine is down", () => {
-    renderBar({ cursor: null, connected: false, python: null });
+    renderBar({ cursor: null, connected: false, runtime: null });
     expect(screen.getByRole("button", { name: /copy coordinates/i })).toBeDisabled();
     expect(screen.getByText(/engine offline/)).toBeInTheDocument();
   });

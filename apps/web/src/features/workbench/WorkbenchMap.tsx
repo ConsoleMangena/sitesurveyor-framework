@@ -1,6 +1,6 @@
 /**
  * The map canvas: basemap, the AOI, engine-rendered styled rasters, candidate
- * sites, and click-to-identify — the QGIS canvas over the real Python engine.
+ * sites, and click-to-identify — the QGIS canvas over the real engine.
  *
  * Also: draw-a-polygon AOI mode (click vertices, double-click to finish --
  * the ring is stored and applied as the survey target), a measure tool
@@ -705,7 +705,7 @@ export default function WorkbenchMap({
               <TerminalSquare className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
               <span>
                 <span className="font-medium">3 · Open the console</span>
-                <span className="block text-[10px] text-muted-foreground">Drive the real Python engine yourself (Ctrl+`).</span>
+                <span className="block text-[10px] text-muted-foreground">Drive the real engine yourself (Ctrl+`).</span>
               </span>
             </button>
           </div>

@@ -1,24 +1,24 @@
 /**
- * Client for the Earth Observation engine sidecar.
+ * Client for the Earth Observation engine.
  *
- * Two transports:
- *  - Desktop (Tauri): the shell spawns `python -m src.api` on a free
- *    loopback port and reports it over `engine://ready`.
- *  - Hosted: the same FastAPI app deployed behind a URL. This is the browser
- *    sandbox -- no local Python required.
+ * The engine is a service over HTTP (`apps/engine-rs`), reached the same way
+ * from both hosts:
+ *  - Hosted: the workspace's deployed engine, named by the build or typed in.
+ *  - This machine: an engine already listening on a loopback port, for an
+ *    analyst running one beside the app. Nothing is spawned for them.
  *
  * Credentials, in the order the class applies them:
  *  - an explicit token, which on the desktop is the operator's shared secret;
- *  - otherwise the shell's own session (`tokenSource`), which is a Supabase
- *    access token the engine verifies itself. That is what a browser uses, so
- *    no visitor is ever asked to hold the operator's secret.
+ *  - otherwise the caller's session (`tokenSource`), which is a Supabase access
+ *    token the engine verifies itself. That is what a browser uses, so no
+ *    visitor is ever asked to hold the operator's secret.
  *
- * In a plain browser with neither, everything reports `null` and the workbench
- * says the engine is unavailable instead of pretending.
+ * With neither, everything reports `null` and the workbench says the engine is
+ * unavailable instead of pretending.
  */
 
 import { engineWorkspaceId } from "@/lib/activeWorkspace";
-import { invokeShell, isTauri, loadEvent } from "@/lib/desktop/tauri";
+import { isTauri } from "@/lib/desktop/tauri";
 import type {
   CoverageInfo,
   EngineHealth,
@@ -36,11 +36,6 @@ import type {
   WeightPreset,
   WeightSets,
 } from "./types";
-
-interface ShellEngineStatus {
-  running: boolean;
-  port: number;
-}
 
 /** One entry of FastAPI's 422 `detail` list. */
 interface ValidationDetail {
@@ -90,12 +85,12 @@ export const HOSTED_ENGINE_TOKEN_KEY = "wb:engine-token";
 /**
  * Which backend the Sandbox works against.
  *
- * `cloud` is the deployed engine: the workspace's folders, its archive in
- * Storage, the tokens the workspace saved, and a survey that keeps running when
- * the laptop closes. `local` is the Python on this machine: no account needed,
- * nothing leaves the disk. `auto` prefers the cloud one when there is a
- * deployment to talk to and a network to reach it, and otherwise falls back to
- * the sidecar — which is what a desktop should do by itself.
+ * `cloud` is the deployed engine: the workspace's folders, its saved tokens,
+ * and a survey that keeps running when the laptop closes. `local` is an engine
+ * already listening on this machine: no account needed, nothing leaves the
+ * disk. `auto` prefers the cloud one when there is a deployment to talk to and
+ * a network to reach it, and otherwise takes what answered here — which is what
+ * a desktop should do by itself.
  */
 export type EngineMode = "auto" | "cloud" | "local";
 
@@ -142,9 +137,10 @@ export type EngineTokenSource = () => Promise<string | null>;
 /**
  * The engine URL the deployment ships with, if the build sets one.
  *
- * A browser has no sidecar to discover, so a web deployment points its users
- * at a hosted engine with `VITE_ENGINE_URL`. The token is never baked into a
- * bundle: it is an operator-typed value kept in this browser.
+ * A web deployment points its users at a hosted engine with `VITE_ENGINE_URL`.
+ * A desktop install has no deployment variables to read, so it carries the
+ * deployed engine here instead. The token is never baked into a bundle: it is
+ * an operator-typed value kept in this browser.
  */
 export function defaultHostedEngineUrl(): string | null {
   const raw = (import.meta.env.VITE_ENGINE_URL as string | undefined)?.trim();
@@ -178,9 +174,10 @@ function hostedFromStorage(): EngineConnection | null {
 /**
  * Where a developer's own engine listens when the app runs on this machine.
  *
- * The engine's default port is 8642; 8771 is the port the project's own dev
- * scripts use, and 8000 is plain uvicorn. Probing them means a local sandbox
- * connects by itself instead of asking for a URL that is the same every time.
+ * The engine's default port is 8642; 8771 is what the project's own dev
+ * scripts use, and 8000 is the conventional port someone starts a service on by
+ * hand. Probing them means a local sandbox connects by itself instead of asking
+ * for a URL that is the same every time.
  */
 export const LOOPBACK_ENGINE_URLS = ["http://127.0.0.1:8642", "http://127.0.0.1:8771", "http://127.0.0.1:8000"] as const;
 
@@ -191,7 +188,9 @@ export function isLoopbackHost(hostname: string): boolean {
   return LOOPBACK_HOSTS.has(hostname.toLowerCase());
 }
 
+/** True when a probe of this machine's ports can mean anything. */
 function browsingFromThisMachine(): boolean {
+  if (isTauri()) return true;
   try {
     return isLoopbackHost(window.location.hostname);
   } catch {
@@ -233,12 +232,11 @@ async function loopbackEngine(onLog: (line: string) => void): Promise<EngineConn
 /**
  * Resolve the engine.
  *
- * The order depends on `mode`, because the two backends are not the same
- * product. A signed-in desktop wants the cloud one: its workspace's folders,
- * its archive in Storage, the tokens that workspace saved. A desktop that is
- * offline, or an analyst who chose this machine, wants the sidecar. So a
- * desktop prefers the cloud engine and degrades to the sidecar, while a browser
- * has nothing to degrade to and asks the deployment.
+ * The order depends on `mode`. A signed-in install wants the cloud engine: its
+ * workspace's folders, its archive in Storage, the tokens that workspace saved.
+ * An analyst who chose this machine wants whatever engine is listening here.
+ * Without a choice, the deployment comes first and a loopback engine is the
+ * fallback, which is what lets a developer's engine be picked up by itself.
  */
 export async function connectEngine(
   onLog: (line: string) => void,
@@ -255,18 +253,10 @@ export async function connectEngine(
     }
   }
 
-  if (isTauri()) {
-    const connection = await connectShellEngine(onLog);
-    if (connection) {
-      onLog("engine: this machine — local sidecar");
-      return connection;
-    }
-  }
-
   const local = await loopbackEngine(onLog);
   if (local) return local;
 
-  // Offline, or the sidecar did not start: the deployment is still the only
+  // Offline, or nothing is listening here: the deployment is still the only
   // engine a browser has, and often the one that recovers first on a desktop.
   if (mode !== "local") {
     const hosted = hostedFromStorage();
@@ -276,44 +266,6 @@ export async function connectEngine(
     }
   }
   return null;
-}
-
-async function connectShellEngine(onLog: (line: string) => void): Promise<EngineConnection | null> {
-  const connection = await new Promise<EngineConnection | null>((resolve) => {
-    let settled = false;
-    const finish = (value: EngineConnection | null) => {
-      if (!settled) {
-        settled = true;
-        resolve(value);
-      }
-    };
-    void (async () => {
-      try {
-        const { listen } = await loadEvent();
-        const unbindReady = await listen<{ port: number }>("engine://ready", (event) => {
-          void unbindReady();
-          void unbindExited();
-          finish({ port: event.payload.port });
-        });
-        const unbindExited = await listen<{ stderr: string[] }>("engine://exited", (event) => {
-          void unbindReady();
-          void unbindExited();
-          for (const line of event.payload.stderr.slice(-5)) onLog(`engine: ${line}`);
-          finish(null);
-        });
-        const afterAttach = await invokeShell<ShellEngineStatus>("engine_status");
-        if (afterAttach?.running && afterAttach.port > 0) {
-          void unbindReady();
-          void unbindExited();
-          finish({ port: afterAttach.port });
-        }
-      } catch {
-        finish(null);
-      }
-    })();
-    setTimeout(() => finish(null), 30_000);
-  });
-  return connection;
 }
 
 export interface TileOptions {

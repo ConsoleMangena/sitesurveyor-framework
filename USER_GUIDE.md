@@ -67,56 +67,49 @@ intact but the copies unrebuildable. Verification downloads, decrypts, re-hashes
 the manifest and reassembles before offering the file. Anchors created before encryption existed are
 labelled **unencrypted (legacy)**. Deleting a record removes private copies only; the Memo stays.
 
-**Earth Observation.** A session is tied to a workspace job. Enter the target coordinate and the
+**Earth Observation.** A session is tied to a workspace job: enter the target coordinate and the
 observation extent (AOI) — those two inputs measure the ground the survey covers — pick the survey
 type and launch. Surveying is free: no credits are charged, however many surveys you run.
-The engine classifies the imagery and the map drapes the result over the basemap. Earth
-Observation reads Digital Earth Africa coverages with a sandbox token: set your workspace's
-token in **Workspace Settings → DE Africa token** (owners/admins only) and it applies to this
-workspace's runs and to the local Sandbox on this machine; without one, the server's env key
-(if any) is used. A mineral run
-screens nine deposit styles (gold, iron ore, nickel and PGM, chromium, copper-zinc-lead, lithium
-pegmatite, manganese, bauxite, REE) and lists what this sensor set cannot screen (kimberlite diamonds,
-coal, gemstones) rather than scoring them. A system is only **indicated** when its top decile clears
-the moderate band and the index varies across the area. **Export map sheet** produces an A4 landscape
-vector PDF at the paper's true resolution (up to 320 DPI): graticule in UTM (default) or degrees,
-2–12 divisions per axis rounded to a whole metre or degree step, dashed red AOI, markers and a
-resolution note when imagery had to be upscaled. No commodity result is a grade, tonnage or economic
-assessment.
+
+The engine behind that form is `apps/engine-rs`, a Rust service, and it has the workspace half of
+the work only. It answers the catalogue (sources, presets, constraints, the four weight sets), moves
+the AOI, indexes and measures the workspace's GeoTIFFs, keeps the settings a project saved and
+records field outcomes. Fetching Digital Earth Africa coverages, scoring a survey, draping the result
+over the basemap, tiling, dossiers and map-sheet export all answer **501 Not Implemented** with a
+detail naming what is missing, so no survey can be scored or mapped today. Earth Observation reads
+Digital Earth Africa coverages with a sandbox token the operator supplies to the engine; without one
+the coverages cannot be fetched. When the pipeline returns, a mineral run screens nine deposit styles
+(gold, iron ore, nickel and PGM, chromium, copper-zinc-lead, lithium pegmatite, manganese, bauxite,
+REE) and lists what this sensor set cannot screen (kimberlite diamonds, coal, gemstones) rather than
+scoring them, and a system is only **indicated** when its top decile clears the moderate band and the
+index varies across the area. No commodity result is a grade, tonnage or economic assessment.
 
 **Choosing inputs and exclusions.** The survey form's data choices (elevation model, land-cover
-edition, optical source and composite year/season) are recorded on the run and credited in the
-report — a switch that silently kept the old cached layer is never allowed. You can also tick
+edition, optical source and composite year/season) are recorded on the run. You can also tick
 hard exclusions per category (for example open water or floodway): excluded cells score as
 no-data rather than merely scoring low. Scores are **relative to the survey area**: a 70 in one
 AOI is not comparable with a 70 in another, and every result carries a sensitivity read (how far
 the ranking moves if each weight is perturbed ±50%). Treat low-stability rankings as indicative
 only.
 
-**Sandbox.** **Open Sandbox** on the survey form opens the desktop
-sandbox over the local Python engine: layer tree with band picker, true-colour toggle and
-min/max stretch, click-to-identify, a measure tool, drawn or uploaded polygon AOIs (GeoJSON/KML/
-shapefile), your own GeoJSON/KML vectors on the canvas, your own GeoTIFFs dropped onto the map
-or imported in the layer panel, and a Python console against the real engine (optionally a
-persistent kernel whose variables survive between runs). The sandbox is deliberately
-category-free — it opens on a blank canvas with no preset survey type, so you start afresh:
-set a place, fetch its layers, drive the engines however you like from the console. Guided
-categories (water, minerals, soil, hazard, with their weights and exclusions) belong to the
-Earth Observation flow above. Your session (place, sources, styles, vectors) auto-saves and
-restores on reopen; **New** in the header resets to a blank canvas, and the save/load buttons
-export/import it as a `.sandbox.json` file. Work there is experimental on your machine;
-**Promote to a project run** (Artifacts tab) queues the place you set up as a full guided
-Earth Observation run on a job — with the session snapshot attached — so the project holds
-the reproducible record. In the browser the same Sandbox connects to the hosted engine on its
-own — your signed-in session is the credential, so there is nothing to paste — with console
-execution off there unless the operator enables it.
+**Sandbox.** **Open Sandbox** opens the desktop sandbox over an engine: your own on
+`127.0.0.1:8642` (`cd apps/engine-rs && ENGINE_STATE_DIR=./state cargo run`), or the deployment the
+build points at. The sandbox is deliberately category-free — it opens on a blank canvas with no
+preset survey type, so you start afresh; guided categories (water, minerals, soil, hazard, with
+their weights and exclusions) belong to the Earth Observation flow above. What it does today is the
+workspace side: the engine's folders, the layer index with a band picker and real
+min/max/mean/std and histograms, saved console snippets, and the engine's saved settings. Map
+tiling, click-to-identify, layer fetching, layer upload, drawn polygon AOIs and the console runner
+answer **501** until the raster pipeline is ported, so the canvas has no imagery to draw yet. Your
+session (place, sources, styles, vectors) auto-saves and restores on reopen; **New** in the header
+resets to a blank canvas, and the save/load buttons export/import it as a `.sandbox.json` file.
 
-**Field validation.** After fieldwork, record what you found: in the web run view, ground-truth
-points (`lng,lat,category[,label]`, one per line) produce a confusion matrix against the detected
-targets and, with the ledger box ticked, enter the validation ledger; in the sandbox, the ✓/✗
-buttons on a candidate row record a hit/miss. Aggregated hit-rates with confidence intervals then
-travel with later dossiers. Until enough outcomes exist for a category, its status honestly reads
-not validated against field measurements.
+**Field validation.** After fieldwork, record what you found: in the sandbox, the ✓/✗ buttons on a
+candidate row record a hit/miss, and the engine's `/outcomes` route aggregates them. The web run view
+adds a confusion matrix from ground-truth points (`lng,lat,category[,label]`, one per line) against
+the detected targets, but that needs a completed run, and runs do not complete on this engine yet.
+Until enough outcomes exist for a category, its status honestly reads not validated against field
+measurements.
 
 **5. Invoice and settle.** Confirm delivered work, time, expenses and quote details, then create or
 review the invoice. In Billing & Payments pick the rail: **Solana USDC** (verify cluster, recipient,
@@ -159,19 +152,20 @@ With no geoid grid provisioned it estimates the offset from the AOI itself and l
 `aoi-median`; a difference too large to be a geoid is called a data disagreement instead of being
 quietly absorbed.
 
-Provision the geodetic inputs once, in `apps/engine/data/external/` (or point the variables at your
-own files):
+Provision the geodetic inputs once, under the engine's state directory,
+`ENGINE_STATE_DIR/data/external/`:
 
-* `geoid_undulation.tif` — geoid undulation N in metres (EGM2008/GOCO06s export from ICGEM), or
-  `GEODETIC_GEOID_GRID=/path/to/geoid.tif`.
-* `geodetic_goco06s_freeair.tif` — a free-air gravity grid (GOCO06s/WGM2012), or
-  `GEODETIC_GRAVITY_GRID=/path/to/freeair.tif`.
+* `geoid_undulation.tif` — geoid undulation N in metres (EGM2008/GOCO06s export from ICGEM).
+* `geodetic_goco06s_freeair.tif` — a free-air gravity grid (GOCO06s/WGM2012).
 
-Two of the sources depend on someone else's service, and both say so in the reading rather than
-failing quietly. ICESat-2 comes from SlideRule, which since v5 wants a free API key:
-`SITESURVEYOR_SLIDERULE_API_KEY` (get one at slideruleearth.io), with `SITESURVEYOR_SLIDERULE_URL`
-to point at another deployment. Copernicus DEM tiles come from the AWS open-data mirror; the 30 m
-DEM is land-only, so an AOI over water reports that it has no tile instead of a broken link.
+Two of the sources depend on someone else's service. ICESat-2 comes from SlideRule, which since v5
+wants a free API key (get one at slideruleearth.io); the engine holds such credentials through its
+`/settings/secrets` route, never in the browser. Copernicus DEM tiles come from the AWS open-data
+mirror; the 30 m DEM is land-only, so an AOI over water reports that it has no tile instead of a
+broken link.
+
+These reads are not ported yet: `/geodetic`, `/timeseries` and `/sites` answer **501**, so the datum
+handling above is what the pipeline is meant to do, not something this engine does today.
 
 A satellite gravity layer is written and tagged as a **modelled** field, so the gravity engine maps
 it and reports it but never lets it score a prospectivity result.

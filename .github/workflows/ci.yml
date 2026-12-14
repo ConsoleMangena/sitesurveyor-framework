@@ -127,33 +127,6 @@ jobs:
       - name: Format
         run: cargo fmt --check
 
-  engine:
-    name: Engine tests (Python)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/engine
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            apps/engine/requirements.txt
-            apps/engine/requirements-dev.txt
-
-      - name: Install dependencies
-        # The workbench tests import fastapi, which the deployed worker does not
-        # need and therefore keeps out of requirements.txt.
-        run: pip install -r requirements-dev.txt -r requirements-workbench.txt
-
-      - name: Run tests
-        run: pytest -q
-
   mcp:
     name: MCP server tests
     runs-on: ubuntu-latest
@@ -179,6 +152,44 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  engine:
+    name: Engine (Rust)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/engine-rs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/engine-rs
+
+      # Format, lints and tests before the release build: a broken format rule
+      # is the cheapest failure to read.
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      # The image is what Railway and a self-hosted install run, so it is built
+      # here: a Dockerfile that stopped compiling would otherwise be found at
+      # deploy time.
+      - name: Build the container
+        working-directory: .
+        run: docker build -t sitesurveyor-engine:ci apps/engine-rs
 
   functions:
     name: Edge Function tests (Deno)
