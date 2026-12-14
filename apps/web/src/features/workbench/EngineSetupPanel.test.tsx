@@ -22,10 +22,15 @@ vi.mock("@/lib/desktop/tauri", () => ({
 const setEngineMode = vi.fn(async () => {});
 // Set per test: the panel shows the engine's own words when a connection was
 // refused, and an install with no sources instead of "no Python was found".
-const storeState = { connectionError: null as string | null };
+const storeState = { connectionError: null as string | null, connection: "offline" as string };
 vi.mock("./workbench-store", () => ({
   useWorkbenchStore: (select: (state: unknown) => unknown) =>
-    select({ engineMode: "cloud", setEngineMode, connectionError: storeState.connectionError }),
+    select({
+      engineMode: "cloud",
+      setEngineMode,
+      connectionError: storeState.connectionError,
+      connection: storeState.connection,
+    }),
 }));
 
 const READY: PythonReport = {
@@ -134,11 +139,28 @@ describe("engine setup panel", () => {
 
   it("repeats the engine's refusal when the session was not accepted", async () => {
     storeState.connectionError = "HTTP 403: this account belongs to no workspace yet";
+    storeState.connection = "refused";
     render(<EngineSetupPanel />);
 
     expect(await screen.findByText(/refused this session/)).toBeInTheDocument();
     expect(screen.getByText(/belongs to no workspace yet/)).toBeInTheDocument();
     storeState.connectionError = null;
+    storeState.connection = "offline";
+  });
+
+  it("does not let an install with no sources be pointed at this machine", async () => {
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "engine_sources") return { dir: null, error: "no sources" };
+      if (cmd === "engine_python_report") return [READY];
+      return { ok: true, log: "", python: null };
+    });
+
+    render(<EngineSetupPanel />);
+
+    const local = await screen.findByRole("button", { name: /This machine/ });
+    expect(local).toBeDisabled();
+    // The cloud workspace, which does work here, stays available.
+    expect(screen.getByRole("button", { name: /Cloud workspace/ })).toBeEnabled();
   });
 
   it("keeps the hosted-engine form available as the other road", async () => {

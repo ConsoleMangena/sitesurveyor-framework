@@ -105,7 +105,7 @@ function Row({
  * the Python that is already installed and never sends anything anywhere. The
  * choice is worth a click rather than a guess, so it is a click.
  */
-function BackendChoice() {
+function BackendChoice({ localAvailable = true }: { localAvailable?: boolean }) {
   const mode = useWorkbenchStore((s) => s.engineMode);
   const setEngineMode = useWorkbenchStore((s) => s.setEngineMode);
   const options = [
@@ -132,17 +132,24 @@ function BackendChoice() {
         {options.map((option) => {
           const Icon = option.icon;
           const active = mode === option.value;
+          // An install with no engine sources cannot run this machine's Python,
+          // so offering it is a trap: pressing it stores a choice that fails on
+          // every restart afterwards.
+          const unavailable = option.value === "local" && !localAvailable;
           return (
             <button
               key={option.value}
               type="button"
               aria-pressed={active}
+              disabled={unavailable}
+              title={unavailable ? "This install carries no engine sources, so only the cloud workspace can run here." : undefined}
               onClick={() => void setEngineMode(option.value)}
               className={cn(
                 "rounded border p-2 text-start transition-colors",
                 active
                   ? "border-primary bg-primary/5"
                   : "border-border hover:bg-accent/50",
+                unavailable && "cursor-not-allowed opacity-50 hover:bg-transparent",
               )}
             >
               <span className="flex items-center gap-1.5 text-[12px] font-semibold">
@@ -151,7 +158,7 @@ function BackendChoice() {
                 {active ? <Check className="h-3 w-3 text-primary" aria-hidden="true" /> : null}
               </span>
               <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
-                {option.detail}
+                {unavailable ? "Not in this install: it ships the shell, not the Python pipeline." : option.detail}
               </span>
             </button>
           );
@@ -171,6 +178,7 @@ export default function EngineSetupPanel({ onReady, children }: EngineSetupProps
   // Why the last connection failed, when the store knows: "the engine refused
   // this session" is a credential problem and no amount of Python fixes it.
   const connectionError = useWorkbenchStore((s) => s.connectionError);
+  const connection = useWorkbenchStore((s) => s.connection);
 
   const refresh = useCallback(async () => {
     if (!available) return;
@@ -249,7 +257,7 @@ export default function EngineSetupPanel({ onReady, children }: EngineSetupProps
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-6">
       <div className="w-full max-w-2xl space-y-3">
-        <BackendChoice />
+        <BackendChoice localAvailable={sources === null || sources.dir !== null} />
         <div className="flex items-center gap-2">
           <TerminalSquare className="h-5 w-5 text-primary" aria-hidden="true" />
           <h2 className="text-base font-semibold">Choose the Python that runs the engine</h2>
@@ -263,7 +271,9 @@ export default function EngineSetupPanel({ onReady, children }: EngineSetupProps
         {connectionError ? (
           <p className="flex items-start gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-400">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            The engine answered but refused this session: {connectionError}. Sign in again, then reconnect.
+            {connection === "refused"
+              ? `The engine answered but refused this session: ${connectionError}. Sign in again, then reconnect.`
+              : `The Sandbox could not reach an engine: ${connectionError}.`}
           </p>
         ) : null}
 

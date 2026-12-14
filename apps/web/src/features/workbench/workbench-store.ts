@@ -358,14 +358,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   connect: async () => {
     const appendLog = get().appendLog;
-    const connection = await connectEngine((line) => appendLog(line), {
-      mode: get().engineMode,
-    });
+    const mode = get().engineMode;
+    let connection = await connectEngine((line) => appendLog(line), { mode });
+
+    // "This machine" is a choice that survives a restart, and on an install
+    // carrying no engine sources it can never work. Rather than leave the
+    // Sandbox wedged behind a setting the operator forgot, try the workspace
+    // they can actually reach, and remember that as the choice.
+    if (!connection && mode === "local") {
+      appendLog("engine: this machine has no engine to run; trying the cloud workspace");
+      connection = await connectEngine((line) => appendLog(line), { mode: "cloud" });
+      if (connection) {
+        storeEngineMode("cloud");
+        set({ engineMode: "cloud" });
+      }
+    }
+
     if (!connection) {
       set({
         connection: "offline",
         api: null,
-        connectionError: "no engine answered on this machine, and no hosted engine was reachable",
+        connectionError:
+          mode === "local"
+            ? "This machine has no engine to run: the installer carries no apps/engine sources, and the cloud workspace could not be reached either"
+            : "no engine answered on this machine, and no hosted engine was reachable",
       });
       return;
     }
@@ -399,18 +415,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     } catch {
       // Storage unavailable -- the in-memory connection below still works.
     }
-    set({ connection: "connecting" });
+    // Connecting to a hosted engine by hand settles the backend choice: leaving
+    // the stored mode on "local" makes the next restart fail for a reason the
+    // operator already answered.
+    storeEngineMode("cloud");
+    set({ connection: "connecting", engineMode: "cloud" });
     const api = new EngineApi(undefined, {
       baseUrl: base,
       token: token.trim() || undefined,
       tokenSource: engineAccessToken,
     });
-    set({ connection: "ready", api });
+    set({ connection: "ready", api, connectionError: null });
     await pushStoredSecrets(api);
     try {
       await get().refresh();
     } catch (error) {
-      set({ connection: refused(error) ? "refused" : "offline", api: null });
+      set({
+        connection: refused(error) ? "refused" : "offline",
+        api: null,
+        connectionError: error instanceof Error ? error.message : String(error),
+      });
       get().appendLog(
         `hosted engine unreachable at ${base}: ${error instanceof Error ? error.message : String(error)}`,
       );
