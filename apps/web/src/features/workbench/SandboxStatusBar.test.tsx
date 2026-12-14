@@ -35,7 +35,7 @@ function renderBar(overrides: Partial<React.ComponentProps<typeof SandboxStatusB
       aoiAreaKm2={null}
       job={null}
       runtime="sitesurveyor-engine 0.1.0"
-      connected
+      connection="ready"
       {...overrides}
     />,
   );
@@ -88,7 +88,7 @@ describe("sandbox status bar", () => {
         aoiAreaKm2={5.5}
         job={null}
         runtime="sitesurveyor-engine 0.1.0"
-        connected
+        connection="ready"
       />,
     );
     expect(screen.getByText("area · 12.44 km²")).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe("sandbox status bar", () => {
   });
 
   it("says so when the pointer is off the canvas and the engine is down", () => {
-    renderBar({ cursor: null, connected: false, runtime: null });
+    renderBar({ cursor: null, connection: "offline", runtime: null });
     expect(screen.getByRole("button", { name: /copy coordinates/i })).toBeDisabled();
     expect(screen.getByText(/engine offline/)).toBeInTheDocument();
   });

@@ -270,7 +270,7 @@ export interface GeodeticResponse {
 }
 
 export class EngineApi {
-  private readonly baseUrl: string;
+  readonly baseUrl: string;
   private readonly token?: string;
   private readonly tokenSource?: EngineTokenSource;
   /** The credential last sent, for the URL builders that cannot be async. */

@@ -152,6 +152,8 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
   const [open, setOpen] = useState(false);
   const [stats, setStats] = useState<LayerStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
+  // Two-click arm for deleting a layer file from the engine's disk.
+  const [armedDelete, setArmedDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const style = styleFor(layer.id);
   const bands = layer.bands?.length ? layer.bands : undefined;
@@ -352,7 +354,9 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
                 </div>
               </Field>
               {stats ? <Histogram stats={stats} /> : null}
-              {statsError ? <p className="text-[10px] text-muted-foreground">{statsError}</p> : null}
+              {statsError ? (
+                <p role="alert" className="text-[10px] text-red-600 dark:text-red-400">{statsError}</p>
+              ) : null}
             </>
           ) : null}
 
@@ -391,11 +395,20 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
               aria-label={`Delete layer file ${layer.name}`}
               title="Delete this layer file from the engine"
               disabled={!api || deleting}
-              onClick={() => void removeLayer()}
+              onClick={() => {
+                // Two clicks, like the file manager: deleting removes the
+                // raster from the engine's disk.
+                if (armedDelete === layer.id) {
+                  setArmedDelete(null);
+                  void removeLayer();
+                } else {
+                  setArmedDelete(layer.id);
+                }
+              }}
               className="ms-auto flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40 dark:hover:text-red-400"
             >
               <Trash2 className="h-3 w-3" />
-              Delete
+              {armedDelete === layer.id ? "Sure?" : "Delete"}
             </button>
           </div>
         </div>
@@ -447,7 +460,10 @@ function VectorSection() {
             type="file"
             accept=".geojson,.kml,application/json"
             className="hidden"
-            onChange={(event) => void onFile(event.target.files?.[0] ?? null)}
+onChange={(event) => {
+              void onFile(event.target.files?.[0] ?? null);
+              event.target.value = "";
+            }}
           />
         </label>
       </div>
@@ -578,7 +594,10 @@ function EmptyState() {
           type="file"
           accept=".tif,.tiff,.geotiff,image/tiff"
           className="hidden"
-          onChange={(event) => void onRasterFile(event.target.files?.[0] ?? null)}
+onChange={(event) => {
+            void onRasterFile(event.target.files?.[0] ?? null);
+            event.target.value = "";
+          }}
         />
       </label>
       {error ? (
@@ -673,7 +692,10 @@ export default function LayerTree({ children }: { children?: React.ReactNode }) 
               type="file"
               accept=".tif,.tiff,.geotiff,image/tiff"
               className="hidden"
-              onChange={(event) => void onRasterFile(event.target.files?.[0] ?? null)}
+onChange={(event) => {
+                void onRasterFile(event.target.files?.[0] ?? null);
+                event.target.value = "";
+              }}
             />
           </label>
         </div>

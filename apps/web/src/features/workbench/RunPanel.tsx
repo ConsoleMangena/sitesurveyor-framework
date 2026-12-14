@@ -40,10 +40,8 @@ function AoiForm() {
   const [lat, setLat] = useState(aoi?.lat ?? -19.5);
   const [lon, setLon] = useState(aoi?.lon ?? 29.85);
   const [halfDeg, setHalfDeg] = useState(aoi?.half_deg ?? 0.12);
-  // Attribution (client/address) is captured by the guided EO form; the
-  // sandbox only carries the engine's current values through untouched.
-  const [client] = useState(health?.client ?? "");
-  // The engine's TargetRequest carries no address field; attribution stays client-side.
+  // Attribution (client) is the engine's current value, kept live.
+  const client = health?.client ?? "";
 
   const [applying, setApplying] = useState(false);
   const [aoiError, setAoiError] = useState<string | null>(null);
@@ -54,7 +52,9 @@ function AoiForm() {
   // Drawing or clearing on the map replaces whatever was typed here, the same
   // way the map replaces the engine's AOI.
   const [drawnRing, setDrawnRing] = useState(aoiPolygon);
-  if (aoiPolygon !== drawnRing) {
+  // Compare by value: refresh() hands fresh objects each time, and an
+  // identity compare would wipe the operator's in-progress draft.
+  if (JSON.stringify(aoiPolygon ?? null) !== JSON.stringify(drawnRing ?? null)) {
     setDrawnRing(aoiPolygon);
     setAoiDraft(null);
   }
@@ -71,7 +71,7 @@ function AoiForm() {
   // window, a reset). The draft is adjusted during render instead of from an
   // effect, so the fields never paint one frame of stale values.
   const [syncedAoi, setSyncedAoi] = useState(aoi);
-  if (aoi !== syncedAoi) {
+  if (JSON.stringify(aoi ?? null) !== JSON.stringify(syncedAoi ?? null)) {
     setSyncedAoi(aoi);
     if (aoi) {
       setLat(aoi.lat);
@@ -186,7 +186,7 @@ function AoiForm() {
             step="0.01"
             min="0.02"
             max="0.5"
-            value={halfDeg}
+            value={Number.isFinite(halfDeg) ? halfDeg : ""}
             onChange={(event) => setHalfDeg(fieldNumber(event.target.value))}
             className="w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-xs"
           />
@@ -199,7 +199,10 @@ function AoiForm() {
             type="file"
             accept=".geojson,.kml,.shp,.zip,application/json"
             className="hidden"
-            onChange={(event) => void onAoiFile(event.target.files?.[0] ?? null)}
+            onChange={(event) => {
+              void onAoiFile(event.target.files?.[0] ?? null);
+              event.target.value = "";
+            }}
           />
         </label>
         {aoiPolygon ? (

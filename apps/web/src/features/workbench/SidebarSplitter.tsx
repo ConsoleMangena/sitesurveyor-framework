@@ -18,30 +18,39 @@ export default function SidebarSplitter({
   side,
   width,
   onResize,
+  onCommit,
 }: {
   side: SidebarSide;
   width: number;
   onResize: (width: number) => void;
+  /** Called once when the drag ends, with the final width — for persisting. */
+  onCommit?: (width: number) => void;
 }) {
-  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
+  const drag = useRef<{ startX: number; startWidth: number; last: number } | null>(null);
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
-    drag.current = { startX: event.clientX, startWidth: width };
+    drag.current = { startX: event.clientX, startWidth: width, last: width };
 
     const move = (moveEvent: PointerEvent) => {
       if (!drag.current) return;
-      onResize(dragSidebarWidth(side, drag.current.startWidth, drag.current.startX, moveEvent.clientX));
+      const next = dragSidebarWidth(side, drag.current.startWidth, drag.current.startX, moveEvent.clientX);
+      drag.current.last = next;
+      onResize(next);
     };
     const up = () => {
+      // Persist once, at release — not on every pixel of the drag.
+      if (drag.current) onCommit?.(drag.current.last);
       drag.current = null;
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
   };
 
   return (

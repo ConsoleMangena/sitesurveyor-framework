@@ -7,6 +7,7 @@ import {
   PanelLeft,
   Play,
   Plus,
+  RefreshCw,
   Save,
   Trash2,
   WrapText,
@@ -171,6 +172,9 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
   const [activePath, setActivePath] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "run" | "create" | "delete" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // Set in catch blocks only, so a script merely NAMED "failed.rs" never
+  // paints a success message red.
+  const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const [creating, setCreating] = useState<"single" | "cargo" | null>(null);
   const [createName, setCreateName] = useState("");
@@ -260,11 +264,15 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     });
   }, [activePath, createName, creating, restored, tabs]);
 
-  const activate = useCallback((path: string) => {
-    setActivePath(path);
-    setCursor({ line: 1, col: 1 });
-    setMessage(null);
-  }, []);
+  const activate = useCallback(
+    (path: string) => {
+      if (path !== activePath) setCursor({ line: 1, col: 1 });
+      setActivePath(path);
+      setMessage(null);
+      setFailed(false);
+    },
+    [activePath],
+  );
 
   const open = useCallback(
     async (path: string) => {
@@ -319,7 +327,27 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         );
         return true;
       } catch (error) {
-        setMessage(error instanceof Error ? error.message : String(error));
+        const text = error instanceof Error ? error.message : String(error);
+        // The file may have been deleted in the File Manager while this tab
+        // was open; PUT never creates, so fall back to POST create.
+        if (text.includes("HTTP 404")) {
+          try {
+            await api.createWorkspaceText(tab.path, tab.text);
+            setTabs((current) =>
+              current.map((candidate) =>
+                candidate.path === tab.path ? { ...candidate, savedText: candidate.text } : candidate,
+              ),
+            );
+            setMessage(`recreated and saved ${tab.path}`);
+            return true;
+          } catch (fallbackError) {
+            setFailed(true);
+            setMessage(fallbackError instanceof Error ? fallbackError.message : String(fallbackError));
+            return false;
+          }
+        }
+        setFailed(true);
+        setMessage(text);
         return false;
       }
     },
@@ -332,12 +360,15 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     setMessage(null);
     const ok = await persistTab(activeTab);
     setBusy(null);
-    if (ok) setMessage(`saved ${activeTab.path}`);
+    if (ok) {
+      setFailed(false);
+      setMessage(`saved ${activeTab.path}`);
+    }
     return ok;
   }, [activeTab, persistTab]);
 
   const runActive = useCallback(async () => {
-    if (!activeTab || busy === "run") return;
+    if (!activeTab || busy !== null) return;
     setBusy("run");
     setMessage(null);
     // Run means run what is on screen: save first, and only run a saved file.
@@ -348,9 +379,11 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     onShowLog?.();
     try {
       const summary = await runScript(activeTab.path, appendLog);
+      setFailed(false);
       setMessage(summary);
     } catch (error) {
       appendLog(`!! ${error instanceof Error ? error.message : String(error)}`);
+      setFailed(true);
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(null);
@@ -374,7 +407,16 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
       await listScripts();
       await open(path);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      const text = error instanceof Error ? error.message : String(error);
+      if (text.includes("already exists")) {
+        // The name is taken: open the existing script instead of failing.
+        setCreating(null);
+        await listScripts();
+        await open(path);
+      } else {
+        setFailed(true);
+        setMessage(text);
+      }
     } finally {
       setBusy(null);
     }
@@ -383,7 +425,12 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
   const deleteScript = useCallback(
     async (path: string) => {
       if (!api) return;
-      if (!window.confirm(`Delete ${path} from the workspace?`)) return;
+      if (
+        !window.confirm(
+          `Delete ${path} from the workspace? An open tab's unsaved changes are lost.`,
+        )
+      )
+        return;
       setBusy("delete");
       setMessage(null);
       try {
@@ -392,6 +439,7 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         await listScripts();
         setMessage(`deleted ${path}`);
       } catch (error) {
+        setFailed(true);
         setMessage(error instanceof Error ? error.message : String(error));
       } finally {
         setBusy(null);
@@ -525,7 +573,7 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
               type="button"
               aria-label={`Delete ${scriptBaseName(path)}`}
               title={`Delete ${path}`}
-              className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive"
+              className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
               onClick={() => void deleteScript(path)}
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
@@ -536,14 +584,23 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     </div>
   );
 
-  const messageIsError = message?.startsWith("!!") || message?.includes("failed");
+  const messageIsError = failed && message !== null;
 
   return (
     <div className="flex h-full min-h-0">
       {prefs.explorerOpen ? (
         <div className="flex w-[190px] shrink-0 flex-col overflow-y-auto border-r border-border" aria-label="Script explorer">
-          <div className="border-b border-border px-2 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <div className="flex items-center justify-between border-b border-border px-2 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
             Scripts
+            <button
+              type="button"
+              aria-label="Refresh the script list"
+              title="Refresh the script list"
+              className="rounded p-0.5 hover:bg-accent hover:text-foreground"
+              onClick={() => void listScripts()}
+            >
+              <RefreshCw className="size-3" aria-hidden="true" />
+            </button>
           </div>
           <div className="px-1 pb-2">
             {renderGroup("scripts/", "single", grouped.single)}
@@ -687,7 +744,7 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
               aria-label="Rust source"
               theme={dark ? [darkChrome, oneDark] : lightTheme}
               extensions={extensions}
-              editable={busy === null}
+              editable={busy !== "save" && busy !== "run"}
               onChange={(value) => {
                 setTabs((current) =>
                   current.map((tab) => (tab.path === activeTab.path ? { ...tab, text: value } : tab)),

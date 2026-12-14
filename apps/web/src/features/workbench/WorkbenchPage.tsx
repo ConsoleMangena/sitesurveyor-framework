@@ -29,6 +29,7 @@ import FilesPanel from "./FilesPanel";
 import WorkbenchMap from "./WorkbenchMap";
 import { ringAreaKm2, type LatLon } from "./measure";
 import {
+  SIDEBAR_LIMITS,
   clampSidebarWidth,
   readSidebarWidth,
   saveSidebarWidth,
@@ -152,6 +153,7 @@ function Offline({ refused = false }: { refused?: boolean }) {
 export default function WorkbenchPage() {
   const navigate = useNavigate();
   const connection = useWorkbenchStore((s) => s.connection);
+  const api = useWorkbenchStore((s) => s.api);
   const connect = useWorkbenchStore((s) => s.connect);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const health = useWorkbenchStore((s) => s.health);
@@ -248,10 +250,17 @@ export default function WorkbenchPage() {
   const [leftWidth, setLeftWidth] = useState(() => readSidebarWidth("left"));
   const [rightWidth, setRightWidth] = useState(() => readSidebarWidth("right"));
   const resizeSidebar = (side: SidebarSide, width: number) => {
-    const next = clampSidebarWidth(side, width);
+    let next = clampSidebarWidth(side, width);
+    // Keep the map usable: both panels plus splitters may not eat the window.
+    const budget = window.innerWidth - 320 - 12;
+    const other = side === "left" ? (rightOpen ? rightWidth : 0) : (leftOpen ? leftWidth : 0);
+    next = Math.min(next, Math.max(SIDEBAR_LIMITS[side].min, budget - other));
     if (side === "left") setLeftWidth(next);
     else setRightWidth(next);
-    saveSidebarWidth(side, next);
+  };
+  // Persisted only when the drag ends, not on every pointermove pixel.
+  const commitSidebarWidth = (side: SidebarSide, width: number) => {
+    saveSidebarWidth(side, clampSidebarWidth(side, width));
   };
   const [zoom, setZoom] = useState(12);
   const [tab, setTab] = useState<BottomTab>("log");
@@ -281,11 +290,12 @@ export default function WorkbenchPage() {
   // real editor. Height is the operator's, remembered across sessions.
   const [bottomHeight, setBottomHeight] = useState<number>(() => {
     const saved = Number(localStorage.getItem("wb:bottom-height"));
-    return Number.isFinite(saved) && saved >= 160 ? saved : 288;
+    return Number.isFinite(saved) && saved >= 40 ? saved : 288;
   });
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  // 40 is the collapsed height, so dragging out of it does not jump.
   const clampHeight = (height: number) =>
-    Math.min(Math.max(height, 160), Math.max(240, window.innerHeight * 0.72));
+    Math.min(Math.max(height, 40), Math.max(240, window.innerHeight * 0.72));
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     dragRef.current = { startY: event.clientY, startHeight: bottomHeight };
@@ -568,7 +578,11 @@ export default function WorkbenchPage() {
                 type="file"
                 accept=".json,application/json"
                 className="hidden"
-                onChange={(event) => void loadSessionFile(event.target.files?.[0] ?? null)}
+                onChange={(event) => {
+                  void loadSessionFile(event.target.files?.[0] ?? null);
+                  // Reset so picking the same file twice still fires.
+                  event.target.value = "";
+                }}
               />
             </label>
             <button
@@ -665,7 +679,12 @@ export default function WorkbenchPage() {
                   <FilesSection />
                 </LayerTree>
               </aside>
-              <SidebarSplitter side="left" width={leftWidth} onResize={(width) => resizeSidebar("left", width)} />
+              <SidebarSplitter
+                side="left"
+                width={leftWidth}
+                onResize={(width) => resizeSidebar("left", width)}
+                onCommit={(width) => commitSidebarWidth("left", width)}
+              />
             </>
           ) : null}
           <main className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
@@ -736,7 +755,12 @@ export default function WorkbenchPage() {
           </main>
           {rightOpen ? (
             <>
-              <SidebarSplitter side="right" width={rightWidth} onResize={(width) => resizeSidebar("right", width)} />
+              <SidebarSplitter
+                side="right"
+                width={rightWidth}
+                onResize={(width) => resizeSidebar("right", width)}
+                onCommit={(width) => commitSidebarWidth("right", width)}
+              />
               <aside
                 style={{ width: rightWidth }}
                 className="shrink-0 overflow-hidden border-s border-border bg-background max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-[2850] max-md:shadow-2xl"
@@ -757,7 +781,8 @@ export default function WorkbenchPage() {
         aoiAreaKm2={aoiAreaKm2}
         job={job}
         runtime={health?.runtime ?? null}
-        connected={connection === "ready"}
+        connection={connection}
+        engineUrl={api?.baseUrl ?? null}
       />
     </div>
   );

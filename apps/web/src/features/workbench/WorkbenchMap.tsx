@@ -42,6 +42,16 @@ interface Site {
   fields: Record<string, string>;
 }
 
+/** Popup content is built as HTML: property values must not be markup. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function parseSites(tables: SiteTable[]): Site[] {
   const sites: Site[] = [];
   for (const table of tables) {
@@ -430,6 +440,8 @@ export default function WorkbenchMap({
   const layerOrder = useWorkbenchStore((s) => s.layerOrder);
   const styles = useWorkbenchStore((s) => s.styles);
   const api = useWorkbenchStore((s) => s.api);
+  const runSources = useWorkbenchStore((s) => s.runSources);
+  const runComposite = useWorkbenchStore((s) => s.runComposite);
   const siteTables = useWorkbenchStore((s) => s.sites);
   const vectors = useWorkbenchStore((s) => s.vectors);
   const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
@@ -500,7 +512,9 @@ export default function WorkbenchMap({
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    ctx.fillStyle = "#f8f9fa";
+    // Match the app theme's ground instead of a hardcoded light grey.
+    const ground = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
+    ctx.fillStyle = ground || "#f8f9fa";
     ctx.fillRect(0, 0, width, height);
     const scale = width / (container.clientWidth || width);
     const containerRect = container.getBoundingClientRect();
@@ -671,9 +685,10 @@ export default function WorkbenchMap({
                 string,
                 unknown
               >;
+              // Property values are data, not markup: escape before popup HTML.
               const rows = Object.entries(props)
                 .slice(0, 8)
-                .map(([k, v]) => `<div><b>${k}</b>: ${String(v)}</div>`)
+                .map(([k, v]) => `<div><b>${escapeHtml(k)}</b>: ${escapeHtml(String(v))}</div>`)
                 .join("");
               if (rows)
                 layer.bindPopup(
@@ -787,7 +802,8 @@ export default function WorkbenchMap({
               onClick={() => {
                 if (!aoiDefined) return;
                 void startJob(
-                  (client) => client.fetch("missing"),
+                  (client) =>
+                    client.fetch("missing", false, { sources: runSources, composite: runComposite }),
                   "Fetch missing layers",
                   {
                     needsAoi: true,

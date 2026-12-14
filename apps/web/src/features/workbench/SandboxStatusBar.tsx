@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { EngineAoi, JobInfo } from "./types";
+import type { Connection } from "./workbench-store";
 import {
   formatArea,
   formatDistance,
@@ -42,9 +43,9 @@ interface SandboxStatusBarProps {
   aoiAreaKm2: number | null;
   job: JobInfo | null;
   runtime: string | null;
-  connected: boolean;
-  /** `cloud` when the workspace's deployed engine answered, `local` otherwise. */
-  backend?: "cloud" | "local" | null;
+  connection: Connection;
+  /** The engine's base URL while connected, e.g. http://127.0.0.1:58204. */
+  engineUrl?: string | null;
 }
 
 /** One readout cell: a hairline separates the answers without boxing them in. */
@@ -66,8 +67,8 @@ export default function SandboxStatusBar({
   aoiAreaKm2,
   job,
   runtime,
-  connected,
-  backend = null,
+  connection,
+  engineUrl = null,
 }: SandboxStatusBarProps) {
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | null>(null);
@@ -148,17 +149,22 @@ export default function SandboxStatusBar({
         {visibleLayers}/{totalLayers} layers
       </Cell>
 
-      <Cell
-        title={
-          backend === "cloud"
-            ? "The deployed engine: workspace folders, the Storage archive, surveys that outlive this machine"
-            : "An engine on this machine: nothing leaves the disk"
-        }
-      >
-        <span className={cn("me-1 inline-block size-1.5 rounded-full align-middle", connected ? "bg-emerald-500" : "bg-red-500")} />
-        {connected
-          ? `engine${backend ? ` · ${backend}` : ""}${runtime ? ` · ${runtime}` : ""}`
-          : "engine offline"}
+      <Cell title="The engine this Sandbox talks to; an engine on this machine keeps everything on the disk">
+        <span
+          className={cn(
+            "me-1 inline-block size-1.5 rounded-full align-middle",
+            connection === "ready" && "bg-emerald-500",
+            connection === "connecting" && "bg-amber-500",
+            (connection === "offline" || connection === "refused") && "bg-red-500",
+          )}
+        />
+        {connection === "ready"
+          ? `engine ${engineUrl ?? ""}${runtime ? ` · ${runtime}` : ""}`
+          : connection === "connecting"
+            ? "engine connecting…"
+            : connection === "refused"
+              ? "engine refused the session — sign in again"
+              : "engine offline"}
         {job ? ` · ${job.kind} ${job.status}` : ""}
       </Cell>
     </footer>
