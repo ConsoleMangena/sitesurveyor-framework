@@ -70,16 +70,18 @@ export function clampFontSize(value: number): number {
   return Math.min(EDITOR_FONT_MAX, Math.max(EDITOR_FONT_MIN, Math.round(value)));
 }
 
+/**
+ * What the editor remembers about itself. There is no `explorerOpen`: the
+ * script list is a sidebar view now, and the sidebar keeps its own state.
+ */
 export interface EditorPrefs {
   fontSize: number;
   wrap: boolean;
-  explorerOpen: boolean;
 }
 
 export const DEFAULT_EDITOR_PREFS: EditorPrefs = {
   fontSize: EDITOR_FONT_DEFAULT,
   wrap: true,
-  explorerOpen: true,
 };
 
 const PREFS_KEY = "sb:script-editor-prefs";
@@ -92,7 +94,6 @@ export function loadEditorPrefs(storage: Pick<Storage, "getItem"> = localStorage
     return {
       fontSize: clampFontSize(parsed.fontSize ?? EDITOR_FONT_DEFAULT),
       wrap: parsed.wrap !== false,
-      explorerOpen: parsed.explorerOpen !== false,
     };
   } catch {
     return DEFAULT_EDITOR_PREFS;

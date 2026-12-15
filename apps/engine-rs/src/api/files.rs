@@ -173,6 +173,71 @@ pub struct RenamePayload {
     name: String,
 }
 
+/// A rename may only land on one plain file name, so the answer is the name
+/// itself or the reason it is not one.
+///
+/// The path rules are the obvious ones; the rest are Windows', because the
+/// installers ship there: `:` opens an NTFS alternate data stream, so
+/// `note.txt:stream` writes bytes beside the file that the manager can never
+/// list, open or delete, and a reserved device name is not a file at all —
+/// renaming onto `CON` reaches a console, not the folder.
+fn plain_name(name: &str) -> Result<&str, ApiError> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+        return Err(ApiError::bad_request("a name is one file name, not a path"));
+    }
+    // NUL and its neighbours end the name at the syscall boundary, so `a\0b`
+    // would be stored as `a` and then never resolve by the name it was given.
+    if name.contains(':') || name.chars().any(char::is_control) {
+        return Err(ApiError::bad_request(
+            "a name cannot carry ':' or a control character",
+        ));
+    }
+    if is_reserved_device(name) {
+        return Err(ApiError::bad_request(format!(
+            "'{name}' is a Windows device name, not a file name"
+        )));
+    }
+    Ok(name)
+}
+
+/// Windows reserves `CON`, `PRN`, `AUX`, `NUL` and `COM1`-`COM9`, `LPT1`-
+/// `LPT9` whatever the extension and the case (`NUL.csv` is the null device
+/// too), so the check runs on the stem. `COM0` and `COM10` are ordinary files
+/// and stay allowed.
+fn is_reserved_device(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 /// `POST /ws/rename` — rename in place.
 pub async fn ws_rename(
     State(state): State<Arc<AppState>>,
@@ -180,10 +245,7 @@ pub async fn ws_rename(
     Json(payload): Json<RenamePayload>,
 ) -> Result<Json<Value>, ApiError> {
     let ws = ws_for(&state, &ws_id)?;
-    let name = payload.name.trim();
-    if name.is_empty() || name.contains('/') || name.contains('\\') || name == ".." || name == "." {
-        return Err(ApiError::bad_request("a name is one file name, not a path"));
-    }
+    let name = plain_name(payload.name.trim())?;
     let from = workspace::resolve(&ws.root, &payload.path)?;
     let to = from
         .parent()
@@ -471,4 +533,213 @@ pub async fn ws_download(
             .unwrap_or_else(|_| HeaderValue::from_static("inline")),
     );
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// axum refuses any body over 2 MB unless a route lifts the cap. Both
+    /// upload routes lift it (see `api::upload_routes`) to this very number,
+    /// so a ceiling that fell to or under the default would type-check, pass
+    /// review, and then refuse every real GeoTIFF inside axum. It is written
+    /// as a constant assertion because the comparison is between two
+    /// constants — inside a `#[test]` clippy reads that as a dead check and
+    /// fails the build, which is the same gate one step earlier.
+    const _: () = assert!(
+        MAX_UPLOAD_BYTES > 2_097_152,
+        "MAX_UPLOAD_BYTES must stay above axum's 2 MB default"
+    );
+
+    fn declaring(bytes: u64) -> axum::http::HeaderMap {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            header::CONTENT_LENGTH,
+            HeaderValue::from_str(&bytes.to_string()).expect("a length"),
+        );
+        headers
+    }
+
+    /// Three megabytes is a small GeoTIFF and past axum's 2 MB default: the
+    /// engine's own ceiling must not be the thing that refuses it.
+    #[test]
+    fn the_engine_takes_a_body_past_axums_default() {
+        let three_megabytes = 3 * 1024 * 1024;
+        assert!(reject_oversized(&declaring(three_megabytes)).is_ok());
+    }
+
+    /// The engine's own ceiling, and its own wording. The wider axum limit on
+    /// the upload routes is sized to reach this check first, so a request that
+    /// declares too much is refused with a sentence explaining what the engine
+    /// accepts — not with axum's bare "Failed to buffer the request body".
+    #[tokio::test]
+    async fn an_upload_that_declares_too_much_is_the_engines_413() {
+        assert!(reject_oversized(&declaring(MAX_UPLOAD_BYTES)).is_ok());
+        assert!(reject_oversized(&axum::http::HeaderMap::new()).is_ok());
+
+        let refusal = reject_oversized(&declaring(MAX_UPLOAD_BYTES + 1))
+            .expect_err("one byte past the ceiling")
+            .into_response();
+        assert_eq!(refusal.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let body = axum::body::to_bytes(refusal.into_body(), 4096)
+            .await
+            .expect("the refusal body");
+        let detail = String::from_utf8_lossy(&body);
+        assert!(
+            detail.contains("the engine accepts up to"),
+            "the message must be the engine's own: {detail}"
+        );
+    }
+
+    /// The bug this pins: `/ws/upload` was capped at axum's 2 MB default while
+    /// `reject_oversized` advertised 512 MB, so a real upload died inside axum
+    /// before a handler saw it. 3 MB is small enough to build here and over the
+    /// default, so the day the limit goes missing this test answers 413.
+    /// `/layers/upload` shares the one sub-router, so it is covered by
+    /// construction; this drives the file route, which needs no GeoTIFF.
+    #[tokio::test]
+    async fn an_upload_past_axums_default_reaches_the_handler() {
+        let root = std::env::temp_dir().join(format!(
+            "engine-upload-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let config = crate::state::Config {
+            port: 0,
+            root: root.clone(),
+            token: Some("test-token".to_string()),
+            cors_origin: "*".to_string(),
+            cell_m: 30.0,
+            supabase_url: "https://example.supabase.co".to_string(),
+            jwt_audience: "authenticated".to_string(),
+        };
+        let state = Arc::new(AppState::new(config).expect("state"));
+        let app = crate::api::router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve");
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        let client = reqwest::Client::new();
+
+        // Merging the upload router into `guarded` must not have put the wide
+        // limit in front of the guard.
+        let anonymous = client
+            .post(format!("{base}/ws/upload?path=outputs"))
+            .body("whatever the body is")
+            .send()
+            .await
+            .expect("anonymous upload");
+        assert_eq!(
+            anonymous.status().as_u16(),
+            401,
+            "the upload routes stay behind require_token"
+        );
+
+        let boundary = "upload-boundary";
+        let payload = "a".repeat(3 * 1024 * 1024);
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.txt\"\r\nContent-Type: text/plain\r\n\r\n{payload}\r\n--{boundary}--\r\n"
+        );
+        let uploaded: Value = client
+            .post(format!("{base}/ws/upload?path=outputs"))
+            .bearer_auth("test-token")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .send()
+            .await
+            .expect("upload")
+            .json()
+            .await
+            .expect("upload json");
+        assert_eq!(uploaded["name"], json!("big.txt"));
+        assert_eq!(uploaded["bytes"], json!(payload.len()));
+
+        // And the wider limit stayed on those two routes: a JSON route still
+        // refuses three megabytes. It refuses either with a 413 or, while the
+        // client is still writing, by hanging up on the rest of the body —
+        // both mean the route stopped reading at axum's 2 MB cap. A 200 here
+        // would mean the wider limit had leaked onto every route.
+        let refused = client
+            .post(format!("{base}/ws/text"))
+            .bearer_auth("test-token")
+            .json(&json!({ "path": "outputs/wide.txt", "text": "b".repeat(3 * 1024 * 1024) }))
+            .send()
+            .await;
+        match refused {
+            Ok(response) => assert_eq!(
+                response.status().as_u16(),
+                413,
+                "a JSON route keeps axum's 2 MB cap"
+            ),
+            Err(error) => assert!(
+                error.is_request(),
+                "the route stopped reading the body early instead of buffering it: {error}"
+            ),
+        }
+
+        server.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_plain_name_is_one_file_name() {
+        assert_eq!(plain_name("site.tif").expect("a name"), "site.tif");
+        assert_eq!(plain_name("no extension").expect("a name"), "no extension");
+        assert_eq!(plain_name("CONSOLE.log").expect("a name"), "CONSOLE.log");
+        assert_eq!(plain_name("COM10.csv").expect("a name"), "COM10.csv");
+        assert_eq!(plain_name("COM0").expect("a name"), "COM0");
+    }
+
+    #[test]
+    fn a_path_is_never_a_name() {
+        for name in [
+            "",
+            ".",
+            "..",
+            "outputs/site.tif",
+            r"..\secrets.env",
+            "a/../b",
+        ] {
+            assert!(plain_name(name).is_err(), "{name:?} is a path");
+        }
+    }
+
+    /// `note.txt:stream` is not a file with a colon in it: on Windows it opens
+    /// an alternate data stream beside the file, which the manager cannot list
+    /// and therefore cannot show, download or delete.
+    #[test]
+    fn a_colon_cannot_open_an_alternate_data_stream() {
+        assert!(plain_name("note.txt:stream").is_err());
+        assert!(plain_name("C:file.txt").is_err());
+        assert!(plain_name(":stream").is_err());
+    }
+
+    #[test]
+    fn a_control_character_has_no_place_in_a_name() {
+        assert!(plain_name("a\0b.txt").is_err(), "NUL");
+        assert!(plain_name("a\nb.txt").is_err(), "newline");
+        assert!(plain_name("a\tb.txt").is_err(), "tab");
+        assert!(plain_name("a\u{7f}b.txt").is_err(), "DEL");
+    }
+
+    #[test]
+    fn a_windows_device_name_is_not_a_file() {
+        for name in [
+            "CON", "con.txt", "PRN", "AUX.csv", "NUL", "nul", "COM1", "LPT9.tif",
+        ] {
+            assert!(is_reserved_device(name), "{name:?} is a device");
+            assert!(plain_name(name).is_err(), "{name:?} is a device");
+        }
+        for name in ["console.log", "auxiliary.txt", "nulled.csv", "LPT", "COM"] {
+            assert!(plain_name(name).is_ok(), "{name:?} is a file name");
+        }
+    }
 }

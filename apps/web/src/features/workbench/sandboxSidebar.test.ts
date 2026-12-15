@@ -65,4 +65,5 @@ describe("sidebar widths", () => {
     expect(dragSidebarWidth("right", 320, 500, 420)).toBe(400);
     expect(dragSidebarWidth("right", 320, 500, 900)).toBe(SIDEBAR_LIMITS.right.min);
   });
+
 });

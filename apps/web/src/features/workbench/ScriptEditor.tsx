@@ -2,18 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import {
   BookOpen,
   FileCode2,
-  FilePlus2,
   Loader2,
   MapPin,
   Minus,
-  PanelLeft,
   Play,
   Plus,
-  RefreshCw,
   Save,
-  Trash2,
   WrapText,
-  X,
 } from "lucide-react";
 import CodeMirror from "@uiw/react-codemirror";
 import { rust } from "@codemirror/lang-rust";
@@ -27,46 +22,51 @@ import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
-import { runScript } from "./engineApi";
+import { useScriptStore, lastScriptError } from "./scriptStore";
+import { useWorkspaceLayout } from "./workspaceLayout";
 
 import { AOI_FILE, AOI_SNIPPET_RUST } from "./aoiVariable";
 import { SNIPPETS, canUseSnippet, snippetByName } from "./snippets";
 import {
-  activeAfterClose,
   clampFontSize,
-  collectDirtyBuffers,
-  groupScriptPaths,
   isTabDirty,
-  isValidScriptName,
   loadEditorPrefs,
-  loadScriptSession,
   saveEditorPrefs,
-  saveScriptSession,
-  scriptBaseName,
   scriptKind,
   scriptPathFor,
   type EditorPrefs,
-  type ScriptTab,
 } from "./scriptEditorModel";
 
-const STARTER = `// A custom algorithm for the Sandbox.
-// The shell compiles this with rustc and runs it with the workspace
-// as its working directory, so read/write files under out/, raw/, scripts/.
-// For crates (tiff, serde_json), put the script in scripts/src/bin/ instead:
-// the seeded Cargo project there compiles it with those dependencies.
-fn main() {
-    println!("hello from the Sandbox");
+/**
+ * The Rust gear mark as an inline SVG — lucide has no Rust icon, and the
+ * editor's status bar brands the language with it.
+ */
+function RustLogo({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      role="img"
+      aria-label="Rust"
+      fill="currentColor"
+    >
+      <circle cx="12" cy="12" r="7.2" />
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
+        <rect
+          key={angle}
+          x="11"
+          y="0.8"
+          width="2"
+          height="3.8"
+          rx="0.7"
+          transform={`rotate(${angle} 12 12)`}
+        />
+      ))}
+      <circle cx="12" cy="12" r="4.7" fill="var(--background)" />
+      <path d="M9.5 8.5h2.7a1.95 1.95 0 0 1 .95 3.65l1.95 2.35h-2l-1.75-2.15h-.75v2.15h-1.1V8.5zm1.1 1v1.8h1.5a.9.9 0 0 0 0-1.8h-1.5z" />
+    </svg>
+  );
 }
-`;
-
-const CARGO_STARTER = `// A Cargo-bin script: compiled with the dependencies in
-// scripts/Cargo.toml (tiff, serde, serde_json) and run with the
-// workspace as its working directory.
-fn main() {
-    let payload = serde_json::json!({ "ok": true });
-    println!("{payload}");
-}
-`;
 
 /** Light chrome that follows the app theme's tokens instead of CM white. */
 const lightTheme = EditorView.theme(
@@ -141,24 +141,34 @@ const darkChrome = EditorView.theme(
 );
 
 /**
- * The Rust editor in the Sandbox's bottom panel — an editor, not a select
- * box: a script explorer (single-file `rustc` scripts and Cargo bins),
- * open-file tabs whose buffers survive switching, dirty markers, a status
- * bar with cursor position, and the usual keys (Ctrl/Cmd-S save,
- * Ctrl/Cmd-Enter run-and-save, Ctrl/Cmd-F find from the basic setup).
+ * The code surface of the Sandbox's script editor: the active script in
+ * CodeMirror, the toolbar that acts on it, and the status bar that reports on
+ * it.
  *
- * Scripts live in the workspace's scripts/ folder (served by the engine's
- * /ws endpoints, so they survive and sync with the project). Running one is
- * a desktop-shell command: the shell compiles it — bare `rustc` for a
- * single file, Cargo for a bin — and runs it with the workspace as cwd,
- * so the engine container stays toolchain-free. Output streams to the log.
+ * The documents themselves — open tabs, buffers, the active path, the created
+ * script's draft name — live in `scriptStore`, because the editor group's tab
+ * strip sits above this component and draws the same documents. What is left
+ * here is per-view: the cursor readout, the font size, what the last action
+ * said. Running one is a desktop-shell command: the shell compiles it — bare
+ * `rustc` for a single file, Cargo for a bin — and runs it with the workspace
+ * as cwd, so the engine container stays toolchain-free. Output streams to the
+ * log, which is the panel's, so this surface only asks for it to be shown.
  */
 export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) {
   const api = useWorkbenchStore((s) => s.api);
   const connection = useWorkbenchStore((s) => s.connection);
-  const appendLog = useWorkbenchStore((s) => s.appendLog);
   const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
   const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
+
+  const tabs = useScriptStore((s) => s.tabs);
+  const activePath = useScriptStore((s) => s.activePath);
+  const editScript = useScriptStore((s) => s.editScript);
+  const saveActive = useScriptStore((s) => s.saveActive);
+  const runScript = useScriptStore((s) => s.runScript);
+  const openScript = useScriptStore((s) => s.openScript);
+  const refreshScripts = useScriptStore((s) => s.refreshScripts);
+  const setDraft = useScriptStore((s) => s.setDraft);
+
   // Follow the theme actually painted on <html>, not a stored preference: the
   // Sandbox runs in its own desktop window, and a storage/THEME_EVENT that
   // arrives without applyTheme would leave this window's CSS variables
@@ -176,20 +186,13 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     return () => observer.disconnect();
   }, []);
 
-  const [scripts, setScripts] = useState<string[]>([]);
-  const [tabs, setTabs] = useState<ScriptTab[]>([]);
-  const [activePath, setActivePath] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"save" | "run" | "create" | "delete" | null>(null);
+  const [busy, setBusy] = useState<"save" | "run" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // Set in catch blocks only, so a script merely NAMED "failed.rs" never
   // paints a success message red.
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
-  const [creating, setCreating] = useState<"single" | "cargo" | null>(null);
-  const [createName, setCreateName] = useState("");
   const [prefs, setPrefs] = useState<EditorPrefs>(() => loadEditorPrefs());
-  const [restored, setRestored] = useState(false);
-  const restoredRef = useRef(false);
   // The live CodeMirror view, so the Insert AOI button can paste at the caret.
   const editorViewRef = useRef<EditorView | null>(null);
 
@@ -199,7 +202,6 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
 
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null;
   const activeDirty = activeTab !== null && isTabDirty(activeTab);
-  const grouped = useMemo(() => groupScriptPaths(scripts), [scripts]);
   const lineCount = useMemo(
     () => (activeTab ? activeTab.text.split("\n").length : 0),
     [activeTab],
@@ -209,201 +211,38 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     ? `${aoiPolygon && aoiPolygon.length >= 3 ? `${aoiPolygon.length}-point ring` : "box AOI"} · ${AOI_FILE}`
     : null;
 
-  const listScripts = useCallback(async (): Promise<string[]> => {
-    if (!api) return [];
-    const collect = (listing: Awaited<ReturnType<typeof api.listWorkspaceDir>>) =>
-      (listing.entries ?? [])
-        .filter((entry) => entry.type !== "dir" && entry.name.endsWith(".rs"))
-        .map((entry) => entry.path);
-    try {
-      const [single, bins] = await Promise.all([
-        api.listWorkspaceDir("scripts").catch(() => null),
-        api.listWorkspaceDir("scripts/src/bin").catch(() => null),
-      ]);
-      const paths = [...new Set([...(single ? collect(single) : []), ...(bins ? collect(bins) : [])])];
-      setScripts(paths);
-      return paths;
-    } catch {
-      /* the folders appear on first save */
-      return [];
-    }
-  }, [api]);
-
-  // Hot exit: on mount, reopen the tabs a refresh (or a trip to the Log
-  // tab, which unmounts this editor) interrupted — fresh disk text as the
-  // saved baseline, the persisted buffer on top where it diverges — and
-  // bring back a half-typed new-script name. Files deleted meanwhile are
-  // skipped by the listing check.
-  useEffect(() => {
-    if (!api || restoredRef.current) return;
-    restoredRef.current = true;
-    void (async () => {
-      const session = loadScriptSession();
-      if (session.draft) {
-        setCreating(session.draft.kind);
-        setCreateName(session.draft.name);
-        setPrefs((p) => ({ ...p, explorerOpen: true }));
-      }
-      const available = await listScripts();
-      const restoredTabs: ScriptTab[] = [];
-      for (const path of session.openPaths.filter((candidate) => available.includes(candidate))) {
-        try {
-          const file = await api.readWorkspaceText(path);
-          const disk = file.text ?? "";
-          restoredTabs.push({ path, text: session.dirtyBuffers[path] ?? disk, savedText: disk });
-        } catch {
-          /* deleted since the session was stored */
-        }
-      }
-      if (restoredTabs.length > 0) {
-        setTabs(restoredTabs);
-        setActivePath(
-          restoredTabs.some((tab) => tab.path === session.activePath)
-            ? session.activePath
-            : restoredTabs[0].path,
-        );
-      }
-      setRestored(true);
-    })();
-  }, [api, listScripts]);
-
-  // Persist after every change, but only once restore has run — the
-  // initial empty state must not overwrite the stored session first.
-  useEffect(() => {
-    if (!restored) return;
-    saveScriptSession({
-      openPaths: tabs.map((tab) => tab.path),
-      activePath,
-      dirtyBuffers: collectDirtyBuffers(tabs),
-      draft: creating ? { kind: creating, name: createName } : null,
-    });
-  }, [activePath, createName, creating, restored, tabs]);
-
-  const activate = useCallback(
-    (path: string) => {
-      if (path !== activePath) setCursor({ line: 1, col: 1 });
-      setActivePath(path);
-      setMessage(null);
-      setFailed(false);
-    },
-    [activePath],
-  );
-
-  const open = useCallback(
-    async (path: string) => {
-      if (!api) return;
-      if (tabs.some((tab) => tab.path === path)) {
-        activate(path);
-        return;
-      }
-      setMessage(null);
-      try {
-        const file = await api.readWorkspaceText(path);
-        const text = file.text ?? "";
-        setTabs((current) =>
-          current.some((tab) => tab.path === path)
-            ? current
-            : [...current, { path, text, savedText: text }],
-        );
-        activate(path);
-      } catch (error) {
-        setMessage(error instanceof Error ? error.message : String(error));
-      }
-    },
-    [activate, api, tabs],
-  );
-
-  const closeTab = useCallback(
-    (path: string, force = false) => {
-      const tab = tabs.find((candidate) => candidate.path === path);
-      if (!tab) return;
-      if (!force && isTabDirty(tab) && !window.confirm(`Discard unsaved changes to ${scriptBaseName(path)}?`)) {
-        return;
-      }
-      const remaining = tabs.filter((candidate) => candidate.path !== path);
-      setTabs(remaining);
-      if (activePath === path) {
-        setActivePath(activeAfterClose(tabs.map((t) => t.path), path, activePath));
-        setCursor({ line: 1, col: 1 });
-      }
-    },
-    [activePath, tabs],
-  );
-
-  const persistTab = useCallback(
-    async (tab: ScriptTab): Promise<boolean> => {
-      if (!api) return false;
-      try {
-        await api.saveWorkspaceText(tab.path, tab.text);
-        setTabs((current) =>
-          current.map((candidate) =>
-            candidate.path === tab.path ? { ...candidate, savedText: candidate.text } : candidate,
-          ),
-        );
-        return true;
-      } catch (error) {
-        const text = error instanceof Error ? error.message : String(error);
-        // The file may have been deleted in the File Manager while this tab
-        // was open; PUT never creates, so fall back to POST create.
-        if (text.includes("HTTP 404")) {
-          try {
-            await api.createWorkspaceText(tab.path, tab.text);
-            setTabs((current) =>
-              current.map((candidate) =>
-                candidate.path === tab.path ? { ...candidate, savedText: candidate.text } : candidate,
-              ),
-            );
-            setMessage(`recreated and saved ${tab.path}`);
-            return true;
-          } catch (fallbackError) {
-            setFailed(true);
-            setMessage(fallbackError instanceof Error ? fallbackError.message : String(fallbackError));
-            return false;
-          }
-        }
-        setFailed(true);
-        setMessage(text);
-        return false;
-      }
-    },
-    [api],
-  );
-
-  const saveActive = useCallback(async (): Promise<boolean> => {
-    if (!activeTab || !isTabDirty(activeTab)) return activeTab !== null;
+  // The status line reports what the store did; the store owns the doing.
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!activeTab) return false;
+    const path = activeTab.path;
+    const wasDirty = isTabDirty(activeTab);
     setBusy("save");
     setMessage(null);
-    const ok = await persistTab(activeTab);
+    const ok = await saveActive();
     setBusy(null);
-    if (ok) {
-      setFailed(false);
-      setMessage(`saved ${activeTab.path}`);
+    if (!ok) {
+      setFailed(true);
+      setMessage(lastScriptError() ?? `could not save ${path}`);
+      return false;
     }
-    return ok;
-  }, [activeTab, persistTab]);
+    setFailed(false);
+    if (wasDirty) setMessage(`saved ${path}`);
+    return true;
+  }, [activeTab, saveActive]);
 
-  const runActive = useCallback(async () => {
+  // Run means run what is on screen, so the store saves a dirty buffer before
+  // it compiles. The panel is the page's, so reveal it before asking for the
+  // run rather than after: a failing compile prints the reason it failed.
+  const run = useCallback(async () => {
     if (!activeTab || busy !== null) return;
     setBusy("run");
     setMessage(null);
-    // Run means run what is on screen: save first, and only run a saved file.
-    if (isTabDirty(activeTab) && !(await persistTab(activeTab))) {
-      setBusy(null);
-      return;
-    }
     onShowLog?.();
-    try {
-      const summary = await runScript(activeTab.path, appendLog);
-      setFailed(false);
-      setMessage(summary);
-    } catch (error) {
-      appendLog(`!! ${error instanceof Error ? error.message : String(error)}`);
-      setFailed(true);
-      setMessage(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(null);
-    }
-  }, [activeTab, appendLog, busy, onShowLog, persistTab]);
+    const result = await runScript();
+    setBusy(null);
+    setFailed(!result.ok);
+    setMessage(result.message === "" ? null : result.message);
+  }, [activeTab, busy, onShowLog, runScript]);
 
   // Paste text where the caret is; with no live view (no tab open) append it
   // to the end of the open document instead. The Insert AOI button and the
@@ -418,18 +257,12 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         return;
       }
       if (!activeTab) return;
-      setTabs((current) =>
-        current.map((tab) =>
-          tab.path === activeTab.path
-            ? {
-                ...tab,
-                text: tab.text.endsWith("\n") ? tab.text + text : `${tab.text}\n${text}`,
-              }
-            : tab,
-        ),
+      editScript(
+        activeTab.path,
+        activeTab.text.endsWith("\n") ? activeTab.text + text : `${activeTab.text}\n${text}`,
       );
     },
-    [activeTab],
+    [activeTab, editScript],
   );
 
   // Paste the AOI snippet where the caret is.
@@ -468,74 +301,28 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
           }
           // The bin already exists: just open it.
         }
-        await listScripts();
-        await open(path);
-        // After open: activating the new tab clears the status message.
+        await refreshScripts();
+        await openScript(path);
+        // After the open, so the line names the file the operator is now in.
         if (created) {
           setFailed(false);
           setMessage(`created ${path} — a Cargo bin, compiled with the seeded crates`);
         }
       })();
     },
-    [activeTab, api, insertAtCaret, listScripts, open],
+    [activeTab, api, insertAtCaret, openScript, refreshScripts],
   );
 
-  const submitCreate = useCallback(async () => {
-    if (!api || !creating) return;
-    const name = createName.trim();
-    if (!isValidScriptName(name)) {
-      setMessage("A script name is one word: letters, digits, - and _");
-      return;
-    }
-    setBusy("create");
-    setMessage(null);
-    const path = scriptPathFor(creating, name);
-    try {
-      await api.createWorkspaceText(path, creating === "cargo" ? CARGO_STARTER : STARTER);
-      setCreating(null);
-      setCreateName("");
-      await listScripts();
-      await open(path);
-    } catch (error) {
-      const text = error instanceof Error ? error.message : String(error);
-      if (text.includes("already exists")) {
-        // The name is taken: open the existing script instead of failing.
-        setCreating(null);
-        await listScripts();
-        await open(path);
-      } else {
-        setFailed(true);
-        setMessage(text);
-      }
-    } finally {
-      setBusy(null);
-    }
-  }, [api, createName, creating, listScripts, open]);
-
-  const deleteScript = useCallback(
-    async (path: string) => {
-      if (!api) return;
-      if (
-        !window.confirm(
-          `Delete ${path} from the workspace? An open tab's unsaved changes are lost.`,
-        )
-      )
-        return;
-      setBusy("delete");
-      setMessage(null);
-      try {
-        await api.deleteWorkspaceEntry(path);
-        closeTab(path, true);
-        await listScripts();
-        setMessage(`deleted ${path}`);
-      } catch (error) {
-        setFailed(true);
-        setMessage(error instanceof Error ? error.message : String(error));
-      } finally {
-        setBusy(null);
-      }
+  // A new script is named and created in the explorer, which is a sidebar view
+  // now: starting a draft means going there. showView folds a view it is
+  // already showing, so the open call comes second and has the last word.
+  const newScript = useCallback(
+    (kind: "single" | "cargo") => {
+      setDraft({ kind, name: "" });
+      useWorkspaceLayout.getState().showView("explorer");
+      useWorkspaceLayout.getState().setSidebarOpen(true);
     },
-    [api, closeTab, listScripts],
+    [setDraft],
   );
 
   // Extensions are built inline (fresh closures over the latest save/run)
@@ -563,14 +350,14 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
         {
           key: "Mod-s",
           run: () => {
-            void saveActive();
+            void save();
             return true;
           },
         },
         {
           key: "Mod-Enter",
           run: () => {
-            void runActive();
+            void run();
             return true;
           },
         },
@@ -591,382 +378,209 @@ export default function ScriptEditor({ onShowLog }: { onShowLog?: () => void }) 
     );
   }
 
-  const tabByPath = new Map(tabs.map((tab) => [tab.path, tab]));
-
-  const renderGroup = (title: string, kind: "single" | "cargo", items: string[]) => (
-    <div className="mb-1">
-      <div className="flex items-center gap-1 px-2 pt-2 pb-1">
-        <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-          {title}
-        </span>
-        <button
-          type="button"
-          aria-label={kind === "cargo" ? "New Cargo bin script" : "New script"}
-          title={kind === "cargo" ? "New Cargo bin (scripts/src/bin/)" : "New script (scripts/)"}
-          className="ms-auto rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-          onClick={() => {
-            setCreating(kind);
-            setCreateName("");
-          }}
-        >
-          <Plus className="size-3.5" aria-hidden="true" />
-        </button>
-      </div>
-      {creating === kind ? (
-        <form
-          className="flex items-center gap-1 px-2 pb-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submitCreate();
-          }}
-        >
-          <FilePlus2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <input
-            autoFocus
-            aria-label="New script name"
-            placeholder="name"
-            value={createName}
-            onChange={(event) => setCreateName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setCreating(null);
-            }}
-            className="h-5 min-w-0 flex-1 rounded border border-border bg-background px-1 text-[11px]"
-          />
-          <span className="text-[10px] text-muted-foreground">.rs</span>
-        </form>
-      ) : null}
-      {items.length === 0 && creating !== kind ? (
-        <p className="px-2 pb-1 text-[10px] text-muted-foreground">none yet</p>
-      ) : null}
-      {items.map((path) => {
-        const tab = tabByPath.get(path);
-        const dirty = tab ? isTabDirty(tab) : false;
-        const isActive = path === activePath;
-        return (
-          <div
-            key={path}
-            className={cn(
-              "group flex items-center gap-1 rounded px-2 py-1 text-[11px]",
-              isActive ? "bg-accent font-medium" : "hover:bg-accent/60",
-            )}
-          >
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-              title={path}
-              aria-current={isActive ? "true" : undefined}
-              onClick={() => void open(path)}
-            >
-              <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="truncate">{scriptBaseName(path)}</span>
-              {dirty ? (
-                <span className="size-1.5 shrink-0 rounded-full bg-amber-500" title="Unsaved changes" />
-              ) : null}
-            </button>
-            <button
-              type="button"
-              aria-label={`Delete ${scriptBaseName(path)}`}
-              title={`Delete ${path}`}
-              className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => void deleteScript(path)}
-            >
-              <Trash2 className="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-
   const messageIsError = failed && message !== null;
 
   return (
-    <div className="flex h-full min-h-0">
-      {prefs.explorerOpen ? (
-        <div className="flex w-[190px] shrink-0 flex-col overflow-y-auto border-r border-border" aria-label="Script explorer">
-          <div className="flex items-center justify-between border-b border-border px-2 py-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-            Scripts
-            <button
-              type="button"
-              aria-label="Refresh the script list"
-              title="Refresh the script list"
-              className="rounded p-0.5 hover:bg-accent hover:text-foreground"
-              onClick={() => void listScripts()}
-            >
-              <RefreshCw className="size-3" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="px-1 pb-2">
-            {renderGroup("scripts/", "single", grouped.single)}
-            {renderGroup("src/bin — Cargo", "cargo", grouped.bins)}
-          </div>
-          <p className="mt-auto border-t border-border px-2 py-1.5 text-[10px] leading-snug text-muted-foreground">
-            Single files run on bare rustc (std only); Cargo bins use the seeded project&apos;s
-            crates.
-          </p>
-        </div>
-      ) : null}
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-stretch gap-0 border-b border-border">
-          <button
-            type="button"
-            aria-label="Toggle script explorer"
-            aria-pressed={prefs.explorerOpen}
-            title="Toggle script explorer"
-            className={cn(
-              "flex items-center px-2 text-muted-foreground hover:bg-accent hover:text-foreground",
-              prefs.explorerOpen && "bg-accent/60 text-foreground",
-            )}
-            onClick={() => setPrefs((p) => ({ ...p, explorerOpen: !p.explorerOpen }))}
-          >
-            <PanelLeft className="size-3.5" aria-hidden="true" />
-          </button>
-
-          <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto" role="tablist" aria-label="Open scripts">
-            {tabs.map((tab) => {
-              const dirty = isTabDirty(tab);
-              const isActive = tab.path === activePath;
-              return (
-                <div
-                  key={tab.path}
-                  className={cn(
-                    "group/tab flex shrink-0 items-center border-r border-border",
-                    isActive ? "bg-accent" : "hover:bg-accent/50",
-                  )}
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    title={tab.path}
-                    className="flex items-center gap-1.5 py-1.5 pr-1 pl-2.5 text-[11px]"
-                    onClick={() => activate(tab.path)}
-                  >
-                    <FileCode2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                    <span className={isActive ? "font-medium" : undefined}>{scriptBaseName(tab.path)}</span>
-                  </button>
-                  <span className="relative grid size-5 place-items-center">
-                    {dirty ? (
-                      <span className="absolute size-1.5 rounded-full bg-amber-500 group-hover/tab:opacity-0" />
-                    ) : null}
-                    <button
-                      type="button"
-                      aria-label={`Close ${scriptBaseName(tab.path)}`}
-                      title={`Close ${scriptBaseName(tab.path)}`}
-                      className={cn(
-                        "absolute rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
-                        dirty ? "opacity-0 group-hover/tab:opacity-100" : "opacity-60 hover:opacity-100",
-                      )}
-                      onClick={() => closeTab(tab.path)}
-                    >
-                      <X className="size-3" aria-hidden="true" />
-                    </button>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1 px-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6 gap-1 px-2 text-[11px]"
-              onClick={insertAoiSnippet}
-              disabled={!activeTab}
-              title={`Insert a snippet that reads ${AOI_FILE} at the cursor`}
-            >
-              <MapPin className="size-3" aria-hidden="true" />
-              Insert AOI
-            </Button>
-            <label
-              className={cn(
-                "flex h-6 items-center gap-1 rounded-md border border-border bg-background px-1.5 text-[11px] text-muted-foreground",
-                !activeTab && "opacity-40",
-              )}
-              title="Insert a ready-made script template at the cursor"
-            >
-              <BookOpen className="size-3 shrink-0" aria-hidden="true" />
-              <select
-                aria-label="Snippets"
-                className="max-w-32 cursor-pointer bg-transparent text-[11px] text-foreground outline-none disabled:cursor-default"
-                disabled={!activeTab}
-                value=""
-                onChange={(event) => {
-                  insertSnippet(event.target.value);
-                  event.target.value = "";
-                }}
-              >
-                <option value="" disabled>
-                  Snippets
-                </option>
-                {SNIPPETS.map((snippet) => (
-                  <option key={snippet.name} value={snippet.name} title={snippet.description}>
-                    {snippet.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {aoiSummary ? (
-              <span
-                className="max-w-44 truncate text-[10px] text-muted-foreground"
-                title={`The current AOI is published as ${AOI_FILE} in the workspace`}
-              >
-                {aoiSummary}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              aria-label="Toggle word wrap"
-              aria-pressed={prefs.wrap}
-              title="Toggle word wrap"
-              className={cn(
-                "rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground",
-                prefs.wrap && "bg-accent text-foreground",
-              )}
-              onClick={() => setPrefs((p) => ({ ...p, wrap: !p.wrap }))}
-            >
-              <WrapText className="size-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Decrease font size"
-              title="Decrease font size"
-              disabled={prefs.fontSize <= 10}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-              onClick={() => setPrefs((p) => ({ ...p, fontSize: clampFontSize(p.fontSize - 1) }))}
-            >
-              <Minus className="size-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Increase font size"
-              title="Increase font size"
-              disabled={prefs.fontSize >= 18}
-              className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-              onClick={() => setPrefs((p) => ({ ...p, fontSize: clampFontSize(p.fontSize + 1) }))}
-            >
-              <Plus className="size-3.5" aria-hidden="true" />
-            </button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6 gap-1 px-2 text-[11px]"
-              onClick={() => void saveActive()}
-              disabled={busy !== null || !activeTab || !activeDirty}
-              title="Save (Ctrl/⌘+S)"
-            >
-              {busy === "save" ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
-              Save{activeDirty ? " •" : ""}
-            </Button>
-            <Button
-              size="sm"
-              className="h-6 gap-1 px-2 text-[11px]"
-              onClick={() => void runActive()}
-              disabled={busy !== null || !activeTab}
-              title="Run (Ctrl/⌘+Enter) — saves first"
-            >
-              {busy === "run" ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
-              Run
-            </Button>
-          </div>
-        </div>
-
-        {activeTab ? (
-          <div
-            className="sb-script-editor min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-scroller]:overflow-auto"
-            style={{ "--sb-editor-font-size": `${prefs.fontSize}px` } as CSSProperties}
-          >
-            <CodeMirror
-              key={activeTab.path}
-              value={activeTab.text}
-              height="100%"
-              aria-label="Rust source"
-              theme={dark ? [darkChrome, oneDark] : lightTheme}
-              extensions={extensions}
-              onCreateEditor={(view) => {
-                editorViewRef.current = view;
-              }}
-              editable={busy !== "save" && busy !== "run"}
-              onChange={(value) => {
-                setTabs((current) =>
-                  current.map((tab) => (tab.path === activeTab.path ? { ...tab, text: value } : tab)),
-                );
-              }}
-            />
-          </div>
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
-            <FileCode2 className="size-8 text-muted-foreground" aria-hidden="true" />
-            <p className="text-xs font-medium">No script open</p>
-            <p className="max-w-sm text-[11px] leading-snug text-muted-foreground">
-              Pick a script in the explorer, or create one. Single files compile with bare rustc
-              (std only); bins under <span className="font-mono">src/bin/</span> use the seeded
-              Cargo project with tiff and serde_json.
-            </p>
-            <div className="flex gap-1.5">
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 gap-1 px-2 text-[11px]"
-                onClick={() => {
-                  setPrefs((p) => ({ ...p, explorerOpen: true }));
-                  setCreating("single");
-                }}
-              >
-                <Plus className="size-3" aria-hidden="true" /> New script
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6 gap-1 px-2 text-[11px]"
-                onClick={() => {
-                  setPrefs((p) => ({ ...p, explorerOpen: true }));
-                  setCreating("cargo");
-                }}
-              >
-                <Plus className="size-3" aria-hidden="true" /> New Cargo bin
-              </Button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex h-6 shrink-0 items-center gap-3 overflow-hidden border-t border-border px-2 text-[10px] text-muted-foreground">
-          <span className="flex min-w-0 items-center gap-1">
-            <FileCode2 className="size-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">{activeTab ? activeTab.path : "no file open"}</span>
-            {activeTab ? (
-              activeDirty ? (
-                <span className="shrink-0 text-amber-600 dark:text-amber-400">Unsaved</span>
-              ) : (
-                <span className="shrink-0">Saved</span>
-              )
-            ) : null}
-          </span>
-          {message ? (
-            <span
-              className={cn("min-w-0 flex-1 truncate", messageIsError && "text-destructive")}
-              title={message}
-            >
-              {message}
-            </span>
-          ) : (
-            <span className="flex-1" />
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-1.5 py-1">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 gap-1 px-2 text-[11px]"
+          onClick={insertAoiSnippet}
+          disabled={!activeTab}
+          title={`Insert a snippet that reads ${AOI_FILE} at the cursor`}
+        >
+          <MapPin className="size-3" aria-hidden="true" />
+          Insert AOI
+        </Button>
+        <label
+          className={cn(
+            "flex h-6 items-center gap-1 rounded-md border border-border bg-background px-1.5 text-[11px] text-muted-foreground",
+            !activeTab && "opacity-40",
           )}
-          {activeTab ? (
-            <span className="shrink-0" title="Run the active script (saves first)">
-              Ctrl+Enter to run
-            </span>
-          ) : null}
-          <span className="shrink-0">Ln {cursor.line}, Col {cursor.col}</span>
-          <span className="shrink-0">{lineCount} lines</span>
-          <span className="shrink-0">Rust</span>
-          <span className="shrink-0">
-            {activeTab ? (scriptKind(activeTab.path) === "cargo" ? "Cargo bin" : "rustc") : "—"}
+          title="Insert a ready-made script template at the cursor"
+        >
+          <BookOpen className="size-3 shrink-0" aria-hidden="true" />
+          <select
+            aria-label="Snippets"
+            className="max-w-32 cursor-pointer bg-transparent text-[11px] text-foreground outline-none disabled:cursor-default"
+            disabled={!activeTab}
+            value=""
+            onChange={(event) => {
+              insertSnippet(event.target.value);
+              event.target.value = "";
+            }}
+          >
+            <option value="" disabled>
+              Snippets
+            </option>
+            {SNIPPETS.map((snippet) => (
+              <option key={snippet.name} value={snippet.name} title={snippet.description}>
+                {snippet.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {aoiSummary ? (
+          <span
+            className="max-w-44 truncate text-[10px] text-muted-foreground"
+            title={`The current AOI is published as ${AOI_FILE} in the workspace`}
+          >
+            {aoiSummary}
           </span>
-          <span className="shrink-0">UTF-8</span>
+        ) : null}
+        <button
+          type="button"
+          aria-label="Toggle word wrap"
+          aria-pressed={prefs.wrap}
+          title="Toggle word wrap"
+          className={cn(
+            "rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground",
+            prefs.wrap && "bg-accent text-foreground",
+          )}
+          onClick={() => setPrefs((p) => ({ ...p, wrap: !p.wrap }))}
+        >
+          <WrapText className="size-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Decrease font size"
+          title="Decrease font size"
+          disabled={prefs.fontSize <= 10}
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          onClick={() => setPrefs((p) => ({ ...p, fontSize: clampFontSize(p.fontSize - 1) }))}
+        >
+          <Minus className="size-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Increase font size"
+          title="Increase font size"
+          disabled={prefs.fontSize >= 18}
+          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          onClick={() => setPrefs((p) => ({ ...p, fontSize: clampFontSize(p.fontSize + 1) }))}
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+        </button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 gap-1 px-2 text-[11px]"
+          onClick={() => void save()}
+          disabled={busy !== null || !activeTab || !activeDirty}
+          title="Save (Ctrl/⌘+S)"
+        >
+          {busy === "save" ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
+          Save{activeDirty ? " •" : ""}
+        </Button>
+        <Button
+          size="sm"
+          className="h-6 gap-1 px-2 text-[11px]"
+          onClick={() => void run()}
+          disabled={busy !== null || !activeTab}
+          title="Run (Ctrl/⌘+Enter) — saves first"
+        >
+          {busy === "run" ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
+          Run
+        </Button>
+      </div>
+
+      {activeTab ? (
+        <div
+          className="sb-script-editor min-h-0 flex-1 [&_.cm-editor]:h-full [&_.cm-scroller]:overflow-auto"
+          style={{ "--sb-editor-font-size": `${prefs.fontSize}px` } as CSSProperties}
+        >
+          <CodeMirror
+            key={activeTab.path}
+            value={activeTab.text}
+            height="100%"
+            aria-label="Rust source"
+            theme={dark ? [darkChrome, oneDark] : lightTheme}
+            extensions={extensions}
+            onCreateEditor={(view) => {
+              editorViewRef.current = view;
+              // A new key is a new document: its caret starts at the top, and
+              // the status line follows it there.
+              setCursor({ line: 1, col: 1 });
+            }}
+            editable={busy === null}
+            onChange={(value) => {
+              editScript(activeTab.path, value);
+            }}
+          />
         </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
+          <FileCode2 className="size-8 text-muted-foreground" aria-hidden="true" />
+          <p className="text-xs font-medium">No script open</p>
+          <p className="max-w-sm text-[11px] leading-snug text-muted-foreground">
+            Pick a script in the explorer, or create one. Single files compile with bare rustc
+            (std only); bins under <span className="font-mono">src/bin/</span> use the seeded
+            Cargo project with tiff and serde_json.
+          </p>
+          <div className="flex gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 gap-1 px-2 text-[11px]"
+              onClick={() => newScript("single")}
+            >
+              <Plus className="size-3" aria-hidden="true" />
+              New script
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 gap-1 px-2 text-[11px]"
+              onClick={() => newScript("cargo")}
+            >
+              <Plus className="size-3" aria-hidden="true" />
+              New Cargo bin
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex h-6 shrink-0 items-center gap-3 overflow-hidden border-t border-border px-2 text-[10px] text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1">
+          <FileCode2 className="size-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">{activeTab ? activeTab.path : "no file open"}</span>
+          {activeTab ? (
+            activeDirty ? (
+              <span className="shrink-0 text-amber-600 dark:text-amber-400">Unsaved</span>
+            ) : (
+              <span className="shrink-0">Saved</span>
+            )
+          ) : null}
+        </span>
+        {message ? (
+          <span
+            className={cn("min-w-0 flex-1 truncate", messageIsError && "text-destructive")}
+            title={message}
+          >
+            {message}
+          </span>
+        ) : (
+          <span className="flex-1" />
+        )}
+        {activeTab ? (
+          <span className="shrink-0" title="Run the active script (saves first)">
+            Ctrl+Enter to run
+          </span>
+        ) : null}
+        <span className="shrink-0">
+          Ln {cursor.line}, Col {cursor.col}
+        </span>
+        <span className="shrink-0">{lineCount} lines</span>
+        <span className="flex shrink-0 items-center gap-1" title="Rust">
+          <RustLogo className="size-3" />
+          Rust
+        </span>
+        <span className="shrink-0">
+          {activeTab ? (scriptKind(activeTab.path) === "cargo" ? "Cargo bin" : "rustc") : "—"}
+        </span>
+        <span className="shrink-0">UTF-8</span>
       </div>
     </div>
   );

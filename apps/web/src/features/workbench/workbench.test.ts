@@ -94,6 +94,7 @@ describe("workbench store", () => {
       sites: [],
       files: [],
       log: [],
+      logSources: [],
       job: null,
       jobs: [],
       compareWith: null,
@@ -232,6 +233,31 @@ describe("workbench store", () => {
     useWorkbenchStore.getState().appendLog("second");
     useWorkbenchStore.getState().appendLog("second");
     expect(useWorkbenchStore.getState().log).toEqual(["first", "second ×3"]);
+  });
+
+  it("keeps a source for every log line, in step through a duplicate collapse", () => {
+    const store = useWorkbenchStore.getState();
+    store.appendLog("connecting", "engine");
+    store.appendLog("print(1)", "script");
+    store.appendLog("sheet moved", "ui");
+    expect(useWorkbenchStore.getState().logSources).toEqual(["engine", "script", "ui"]);
+
+    // The collapse rewrites the last line, so it has to rewrite its source too.
+    store.appendLog("print(2)", "script");
+    store.appendLog("print(2)", "script");
+    const state = useWorkbenchStore.getState();
+    expect(state.log).toEqual(["connecting", "print(1)", "sheet moved", "print(2) ×2"]);
+    expect(state.logSources).toEqual(["engine", "script", "ui", "script"]);
+  });
+
+  it("reads a log seeded without sources as the workspace's own lines", () => {
+    // A state set by hand — an older session, a test — carries no sources. The
+    // next append must re-align rather than leave the arrays offset.
+    useWorkbenchStore.setState({ log: ["seeded one", "seeded two"], logSources: [] });
+    useWorkbenchStore.getState().appendLog("printed", "script");
+    const state = useWorkbenchStore.getState();
+    expect(state.log).toEqual(["seeded one", "seeded two", "printed"]);
+    expect(state.logSources).toEqual(["ui", "ui", "script"]);
   });
 
   it("flies to a requested site and clears the request", () => {
@@ -377,7 +403,7 @@ describe("workbench store", () => {
     expect(useWorkbenchStore.getState().jobs).toEqual([existing]);
   });
 
-  it("moveLayer reorders the layers array the tree renders", () => {
+  it("reorderLayer moves a layer in layerOrder, the one order the tree and map share", () => {
     const layerA: LayerInfo = {
       id: "raw__a.tif", name: "a.tif", group: "raw", path: "X:/raw/a.tif",
       crs: "EPSG:32735", bounds_wgs84: [29.7, -19.6, 30.0, -19.4], width: 10, height: 10,
@@ -385,21 +411,69 @@ describe("workbench store", () => {
     };
     const layerB: LayerInfo = { ...layerA, id: "raw__b.tif", name: "b.tif" };
     const layerC: LayerInfo = { ...layerA, id: "raw__c.tif", name: "c.tif" };
-    useWorkbenchStore.setState({ layers: [layerA, layerB, layerC] });
-    const ids = () => useWorkbenchStore.getState().layers.map((l) => l.id);
-    useWorkbenchStore.getState().moveLayer("raw__b.tif", "up");
-    expect(ids()).toEqual(["raw__b.tif", "raw__a.tif", "raw__c.tif"]);
+    useWorkbenchStore.setState({ layers: [layerA, layerB, layerC], layerOrder: [] });
+    const order = () => useWorkbenchStore.getState().layerOrder;
+    // The engine's inventory is not a stacking order: a move must leave it as
+    // the engine answered, or the tree is back to listing something the canvas
+    // does not draw by.
+    const inventory = () => useWorkbenchStore.getState().layers.map((l) => l.id);
+
+    // Nothing stacked yet: the move starts from the inventory order, which is
+    // the order the tree falls back to before anything is moved.
+    useWorkbenchStore.getState().reorderLayer("raw__b.tif", "up");
+    expect(order()).toEqual(["raw__b.tif", "raw__a.tif", "raw__c.tif"]);
+    expect(inventory()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
     // Already first: a no-op, not a wrap-around.
-    useWorkbenchStore.getState().moveLayer("raw__b.tif", "up");
-    expect(ids()).toEqual(["raw__b.tif", "raw__a.tif", "raw__c.tif"]);
-    useWorkbenchStore.getState().moveLayer("raw__b.tif", "down");
-    expect(ids()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+    useWorkbenchStore.getState().reorderLayer("raw__b.tif", "up");
+    expect(order()).toEqual(["raw__b.tif", "raw__a.tif", "raw__c.tif"]);
+    useWorkbenchStore.getState().reorderLayer("raw__b.tif", "down");
+    expect(order()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
     // Already last: a no-op too.
-    useWorkbenchStore.getState().moveLayer("raw__c.tif", "down");
-    expect(ids()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+    useWorkbenchStore.getState().reorderLayer("raw__c.tif", "down");
+    expect(order()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
     // Unknown id: untouched.
-    useWorkbenchStore.getState().moveLayer("missing.tif", "up");
-    expect(ids()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+    useWorkbenchStore.getState().reorderLayer("missing.tif", "up");
+    expect(order()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+    expect(inventory()).toEqual(["raw__a.tif", "raw__b.tif", "raw__c.tif"]);
+  });
+
+  it("keeps the operator's stacking order across a refresh", async () => {
+    const layerA: LayerInfo = {
+      id: "raw__a.tif", name: "a.tif", group: "raw", path: "X:/raw/a.tif",
+      crs: "EPSG:32735", bounds_wgs84: [29.7, -19.6, 30.0, -19.4], width: 10, height: 10,
+      count: 1, dtype: "float32", nodata: null, suggested_cmap: "terrain", size_bytes: 10, mtime: 1,
+    };
+    const layerB: LayerInfo = { ...layerA, id: "raw__b.tif", name: "b.tif" };
+    const layerC: LayerInfo = { ...layerA, id: "raw__c.tif", name: "c.tif" };
+    useWorkbenchStore.setState({
+      layers: [layerA, layerB, layerC],
+      layerOrder: [layerA.id, layerB.id, layerC.id],
+      api: {
+        health: async () => ({ dirs: { raw: "", external: "", out: "" } }),
+        // The engine answers /layers in its own order every time: this test
+        // exists because that answer used to be the tree's order too.
+        layers: async () => [layerC, layerB, layerA],
+        status: async () => ({ categories: [], has_api_key: true, outputs: [] }),
+        weights: async () => ({}),
+        sites: async () => [],
+        files: async () => [],
+        sources: async () => { throw new Error("no registry"); },
+      } as unknown as EngineApi,
+    });
+    // Two presses of the tree's up button put C on top of the stack.
+    useWorkbenchStore.getState().reorderLayer(layerC.id, "up");
+    useWorkbenchStore.getState().reorderLayer(layerC.id, "up");
+    expect(useWorkbenchStore.getState().layerOrder).toEqual([layerC.id, layerA.id, layerB.id]);
+
+    await useWorkbenchStore.getState().refresh();
+
+    // The inventory is rebuilt from the engine's answer, as it must be; the
+    // stack the operator set survives it. This is the reason the order lives
+    // outside `layers` instead of beside it.
+    expect(useWorkbenchStore.getState().layers.map((l) => l.id)).toEqual([
+      layerC.id, layerB.id, layerA.id,
+    ]);
+    expect(useWorkbenchStore.getState().layerOrder).toEqual([layerC.id, layerA.id, layerB.id]);
   });
 
   it("setCompareWith records and clears the comparison layer", () => {

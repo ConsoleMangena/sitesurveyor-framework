@@ -89,6 +89,13 @@ function openDemGroup() {
   fireEvent.click(screen.getByRole("button", { name: /^Regional context/ }));
 }
 
+/** The rows on screen, top to bottom: only an expanded group renders any. */
+function rowNames(): string[] {
+  return screen
+    .getAllByRole("button", { name: /^Style / })
+    .map((row) => row.getAttribute("aria-label") ?? "");
+}
+
 describe("LayerTree", () => {
   beforeEach(() => {
     useWorkbenchStore.setState({
@@ -262,15 +269,66 @@ describe("LayerTree", () => {
     expect(setCompareWith).toHaveBeenCalledWith(null);
   });
 
+  it("lists the rasters in stacking order, not the engine's inventory order", () => {
+    const alpha: LayerInfo = { ...DEM, id: "alpha", name: "alpha.tif", group: "raw" };
+    const beta: LayerInfo = { ...DEM, id: "beta", name: "beta.tif", group: "raw" };
+    // The engine listed them alphabetically; the operator stacked beta on top.
+    useWorkbenchStore.setState({
+      layers: [alpha, beta, SATELLITE],
+      layerOrder: ["beta", "sat", "alpha"],
+    });
+    render(<LayerTree />);
+    fireEvent.click(screen.getByRole("button", { name: /^Satellite layers/ }));
+
+    expect(rowNames()).toEqual([
+      "Style beta.tif",
+      "Style s2_composite.tif",
+      "Style alpha.tif",
+    ]);
+  });
+
+  it("reorders the list it renders, and gates the buttons on that same list", () => {
+    const alpha: LayerInfo = { ...DEM, id: "alpha", name: "alpha.tif", group: "raw" };
+    const beta: LayerInfo = { ...DEM, id: "beta", name: "beta.tif", group: "raw" };
+    useWorkbenchStore.setState({ layers: [alpha, beta], layerOrder: ["alpha", "beta"] });
+    render(<LayerTree />);
+    fireEvent.click(screen.getByRole("button", { name: /^Satellite layers/ }));
+    expect(rowNames()).toEqual(["Style alpha.tif", "Style beta.tif"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Move beta.tif up" }));
+
+    // The move landed in the stacking order — and the rows followed it, which
+    // is what the column used to do only on screen.
+    expect(useWorkbenchStore.getState().layerOrder).toEqual(["beta", "alpha"]);
+    expect(rowNames()).toEqual(["Style beta.tif", "Style alpha.tif"]);
+    // Top of the stack: nowhere to go up.
+    expect(
+      screen.getByRole("button", { name: "Move beta.tif up" }).hasAttribute("disabled"),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Move beta.tif down" }));
+
+    expect(rowNames()).toEqual(["Style alpha.tif", "Style beta.tif"]);
+    // Bottom of the stack: nowhere to go down, and it was never gated by an
+    // order the rows were not drawn in.
+    expect(
+      screen.getByRole("button", { name: "Move beta.tif down" }).hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
+  // Last, because it stubs a store action: the two tests above drive the real
+  // `reorderLayer`, and a stub left in place would hide whatever it does.
   it("moves the layer up and down from its actions row", () => {
-    const moveLayer = vi.fn();
-    useWorkbenchStore.setState({ moveLayer });
+    // The buttons own the stacking order the canvas draws by; they used to
+    // write a second array the map never read.
+    const reorderLayer = vi.fn();
+    useWorkbenchStore.setState({ reorderLayer });
     render(<LayerTree />);
     openDemGroup();
 
     fireEvent.click(screen.getByRole("button", { name: "Move copernicus_dem.tif up" }));
-    expect(moveLayer).toHaveBeenCalledWith("dem", "up");
+    expect(reorderLayer).toHaveBeenCalledWith("dem", "up");
     fireEvent.click(screen.getByRole("button", { name: "Move copernicus_dem.tif down" }));
-    expect(moveLayer).toHaveBeenCalledWith("dem", "down");
+    expect(reorderLayer).toHaveBeenCalledWith("dem", "down");
   });
 });

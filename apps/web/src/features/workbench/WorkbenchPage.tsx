@@ -1,40 +1,41 @@
 /**
- * The Sandbox page: a QGIS-style window over an Earth Observation engine.
+ * The Sandbox page: an editor's window over an Earth Observation engine.
  *
  * Desktop only. The shell loads this route in its own window and runs the
  * engine (`apps/engine-rs`) in a local Docker container, so the page talks to
  * 127.0.0.1 and nothing leaves the machine. A browser never renders it: the
  * route redirects, and no button in the web app opens it.
  *
- * The page lays out the layer tree, map canvas, run panel and the
- * log/sites/artifacts tabs.
+ * The page is laid out the way an editor's window is: an activity bar, one
+ * sidebar, an editor group whose tabs hold the map and every open script, a
+ * panel under it for the log and the job list, and a status bar across the
+ * foot. There is no second rail — the tools arrive one view at a time.
  */
-import { ArrowLeft, Crosshair, FilePlus2, FolderOpen, Loader2, PanelLeft, PanelRight, PenTool, RefreshCw, Ruler, Satellite, Save, SquareDashed, X } from "lucide-react";
+import { ArrowLeft, Crosshair, FilePlus2, FolderOpen, Loader2, PenTool, RefreshCw, Ruler, Satellite, Save, Search, SquareDashed, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { isTauri, loadWindow } from "@/lib/desktop/tauri";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
+import ActivityBar from "./ActivityBar";
+import CommandPalette from "./CommandPalette";
+import EditorGroup from "./EditorGroup";
 import FileManager from "./FileManager";
-import FilesSection from "./FilesSection";
-import JobHistory from "./JobHistory";
-import LayerTree from "./LayerTree";
-import LogConsole from "./LogConsole";
-import ScriptEditor from "./ScriptEditor";
-import RunPanel from "./RunPanel";
+import { buildScriptCommands, buildViewCommands } from "./paletteCommands";
 import SandboxStatusBar from "./SandboxStatusBar";
+import { useScriptStore } from "./scriptStore";
+import SidebarPanel from "./SidebarPanel";
 import SidebarSplitter from "./SidebarSplitter";
-import SitesTable from "./SitesTable";
-import FilesPanel from "./FilesPanel";
+import { useWorkbenchShortcuts } from "./useWorkbenchShortcuts";
 import WorkbenchMap from "./WorkbenchMap";
+import { useWorkspaceLayout } from "./workspaceLayout";
 import { ringAreaKm2, type LatLon } from "./measure";
 import {
   SIDEBAR_LIMITS,
   clampSidebarWidth,
   readSidebarWidth,
   saveSidebarWidth,
-  type SidebarSide,
 } from "./sandboxSidebar";
 import { HANDOFF_PROJECT_KEY } from "./openSandbox";
 import { getProject } from "@/lib/repositories/projects";
@@ -44,7 +45,6 @@ import { clampHalfDeg } from "./vectors";
 import { finiteCoordinate } from "./aoiTarget";
 
 import { AOI_FILE, aoiLogLine, aoiVariableText } from "./aoiVariable";
-type BottomTab = "log" | "code" | "sites" | "files" | "jobs";
 /** A hairline between tool clusters — grouping without drawing boxes. */
 function Divider() {
   return <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />;
@@ -225,23 +225,28 @@ export default function WorkbenchPage() {
       ? ringAreaKm2(sessionPolygon.map(([lon, lat]) => [lat, lon] as LatLon))
       : null;
   const [identifyMode, setIdentifyMode] = useState(true);
-  // Collapsible side panels (drawers on small screens), remembered.
-  const [leftOpen, setLeftOpen] = useState(() => {
-    try {
-      return localStorage.getItem("wb:left-open") !== "0";
-    } catch {
-      return true;
-    }
-  });
-  const [rightOpen, setRightOpen] = useState(() => {
-    try {
-      return localStorage.getItem("wb:right-open") !== "0";
-    } catch {
-      return true;
-    }
-  });
+  // Where things sit is the layout store's business; the page only draws it.
+  const sidebarOpen = useWorkspaceLayout((s) => s.sidebarOpen);
+  const paletteOpen = useWorkspaceLayout((s) => s.paletteOpen);
+  const setPaletteOpen = useWorkspaceLayout((s) => s.setPaletteOpen);
+  const toggleSidebar = useWorkspaceLayout((s) => s.toggleSidebar);
+  const togglePanel = useWorkspaceLayout((s) => s.togglePanel);
+  const showView = useWorkspaceLayout((s) => s.showView);
+  const setScreen = useWorkspaceLayout((s) => s.setScreen);
+  const scripts = useScriptStore((s) => s.scripts);
+  const activePath = useScriptStore((s) => s.activePath);
+  const openScript = useScriptStore((s) => s.openScript);
+  const refreshScripts = useScriptStore((s) => s.refreshScripts);
+  const runScript = useScriptStore((s) => s.runScript);
+  const saveActive = useScriptStore((s) => s.saveActive);
   const [armReset, setArmReset] = useState(false);
   const armTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (armTimer.current) window.clearTimeout(armTimer.current);
+    },
+    [],
+  );
   const [drawMode, setDrawMode] = useState(false);
   /** Which measure tool is armed; the readout itself lives in the status bar. */
   const [measureMode, setMeasureMode] = useState<"distance" | "area" | null>(null);
@@ -250,29 +255,30 @@ export default function WorkbenchPage() {
     areaKm2: null,
   });
   const [cursor, setCursor] = useState<LatLon | null>(null);
-  // Panel widths are the operator's: dragged to fit the map, remembered here.
-  const [leftWidth, setLeftWidth] = useState(() => readSidebarWidth("left"));
-  const [rightWidth, setRightWidth] = useState(() => readSidebarWidth("right"));
-  // Keep the map usable: both panels plus splitters may not eat the window.
-  const clampWithBudget = (side: SidebarSide, width: number) => {
-    const budget = window.innerWidth - 320 - 12;
-    const other = side === "left" ? (rightOpen ? rightWidth : 0) : (leftOpen ? leftWidth : 0);
-    return Math.min(
-      clampSidebarWidth(side, width),
-      Math.max(SIDEBAR_LIMITS[side].min, budget - other),
+  // The sidebar's width is the operator's, remembered like an editor's.
+  const [sidebarWidth, setSidebarWidth] = useState(() => readSidebarWidth("left"));
+  // Whatever the sidebar takes, the editor group keeps enough to read a line of
+  // Rust in: the floor here is the group's, not the sidebar's.
+  const clampWithBudget = (width: number) =>
+    Math.min(
+      clampSidebarWidth("left", width),
+      Math.max(SIDEBAR_LIMITS.left.min, window.innerWidth - 360),
     );
-  };
-  const resizeSidebar = (side: SidebarSide, width: number) => {
-    const next = clampWithBudget(side, width);
-    if (side === "left") setLeftWidth(next);
-    else setRightWidth(next);
-  };
+  const resizeSidebar = (width: number) => setSidebarWidth(clampWithBudget(width));
+  // A width that fit a wider window stops fitting when the window shrinks, and
+  // a `shrink-0` sidebar would then leave the editor group nothing.
+  useEffect(() => {
+    const onResize = () => {
+      setSidebarWidth((width) => clampWithBudget(width));
+      const layout = useWorkspaceLayout.getState();
+      layout.setPanelHeight(layout.panelHeight);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   // Persisted only when the drag ends, not on every pointermove pixel.
-  const commitSidebarWidth = (side: SidebarSide, width: number) => {
-    saveSidebarWidth(side, clampWithBudget(side, width));
-  };
+  const commitSidebarWidth = (width: number) => saveSidebarWidth("left", clampWithBudget(width));
   const [zoom, setZoom] = useState(12);
-  const [tab, setTab] = useState<BottomTab>("log");
   // Callbacks handed to the map must be stable: the map re-subscribes on
   // identity change, and a fresh function every render would thrash that.
   const handleMeasure = useCallback(
@@ -281,72 +287,34 @@ export default function WorkbenchPage() {
   );
   const handleCursor = useCallback((next: LatLon | null) => setCursor(next), []);
   const handleZoom = useCallback((next: number) => setZoom(next), []);
-  /** Below md the panels are drawers over the canvas; this puts them away. */
-  const closeDrawers = useCallback(() => {
-    setLeftOpen(false);
-    setRightOpen(false);
-    try {
-      localStorage.setItem("wb:left-open", "0");
-      localStorage.setItem("wb:right-open", "0");
-    } catch { /* convenience only */ }
-  }, []);
   const armMeasure = (mode: "distance" | "area") => {
     setDrawMode(false);
     setMeasure({ distanceKm: null, areaKm2: null });
     setMeasureMode((current) => (current === mode ? null : mode));
   };
-  // The bottom panel is the console's home; it must be able to grow into a
-  // real editor. Height is the operator's, remembered across sessions.
-  const [bottomHeight, setBottomHeight] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("wb:bottom-height"));
-    return Number.isFinite(saved) && saved >= 40 ? saved : 288;
-  });
-  const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
-  // 40 is the collapsed height, so dragging out of it does not jump.
-  const clampHeight = (height: number) =>
-    Math.min(Math.max(height, 40), Math.max(240, window.innerHeight * 0.72));
-  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    dragRef.current = { startY: event.clientY, startHeight: bottomHeight };
-    const target = event.currentTarget;
-    target.setPointerCapture(event.pointerId);
-    const move = (moveEvent: PointerEvent) => {
-      if (!dragRef.current) return;
-      const delta = dragRef.current.startY - moveEvent.clientY;
-      setBottomHeight(clampHeight(dragRef.current.startHeight + delta));
-    };
-    const up = () => {
-      dragRef.current = null;
-      target.removeEventListener("pointermove", move);
-      target.removeEventListener("pointerup", up);
-      setBottomHeight((height) => {
-        localStorage.setItem("wb:bottom-height", String(height));
-        return height;
-      });
-    };
-    target.addEventListener("pointermove", move);
-    target.addEventListener("pointerup", up);
-  };
-  const toggleBottomPanel = () =>
-    setBottomHeight((height) => {
-      const next = height > 48 ? 40 : 288;
-      localStorage.setItem("wb:bottom-height", String(next));
-      return next;
-    });
   useEffect(() => {
     void connect();
   }, [connect]);
+  // The open scripts and their unsaved buffers belong to the page now: the
+  // editor only mounts on its own screen, so a sandbox that opened on the
+  // canvas would otherwise list no scripts and offer the palette nothing.
+  // Restored once: a reconnect must not replace the tabs opened since.
+  const sessionRestored = useRef(false);
+  useEffect(() => {
+    if (connection !== "ready" || sessionRestored.current) return;
+    sessionRestored.current = true;
+    void useScriptStore.getState().restoreSession();
+  }, [connection]);
   // Escape returns the canvas to panning: the GIS reflex for leaving a tool.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setDrawMode(false);
       setMeasureMode(null);
-      if (window.matchMedia("(max-width: 767px)").matches) closeDrawers();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeDrawers]);
+  }, []);
   // The project this Sandbox is a view of. A project-scoped URL (and the
   // desktop window's one-shot key) say which one; the store keeps it so the
   // run the operator promotes from here lands in that project, and so the
@@ -457,20 +425,6 @@ export default function WorkbenchPage() {
       }
     })();
   }, [api, aoiDefined, sessionPolygon, health?.aoi, appendLog]);
-  const toggleLeft = () =>
-    setLeftOpen((value) => {
-      try {
-        localStorage.setItem("wb:left-open", value ? "0" : "1");
-      } catch { /* convenience only */ }
-      return !value;
-    });
-  const toggleRight = () =>
-    setRightOpen((value) => {
-      try {
-        localStorage.setItem("wb:right-open", value ? "0" : "1");
-      } catch { /* convenience only */ }
-      return !value;
-    });
   const saveSessionFile = async () => {
     const blob = new Blob([JSON.stringify(exportSession(), null, 2)], { type: "application/json" });
     try {
@@ -514,9 +468,71 @@ export default function WorkbenchPage() {
     const { getCurrentWindow } = await loadWindow();
     await getCurrentWindow().close();
   };
+  // A run or a save started from here has no status line of its own: when it
+  // fails, the panel opens on the console, which is where the reason is.
+  const revealOutput = useCallback(() => {
+    const layout = useWorkspaceLayout.getState();
+    layout.setPanelTab("output");
+    layout.setPanelOpen(true);
+  }, []);
+  const runActive = useCallback(() => {
+    void runScript().then((result) => {
+      if (!result.ok) revealOutput();
+    });
+  }, [revealOutput, runScript]);
+  const saveAndReport = useCallback(() => {
+    void saveActive().then((ok) => {
+      if (!ok) revealOutput();
+    });
+  }, [revealOutput, saveActive]);
+
+  // Rebuilt when what the commands act on changes, not on every keystroke: a
+  // command closes over the screen and the script that were current when the
+  // palette was opened.
+  const paletteCommands = useMemo(
+    () => [
+      ...buildViewCommands({ toggleSidebar, togglePanel, showView, setScreen }),
+      ...buildScriptCommands({
+        hasActiveScript: activePath !== null,
+        scripts,
+        runActive,
+        saveActive: saveAndReport,
+        refreshScripts: () => void refreshScripts(),
+        openScript: (path) => {
+          void openScript(path);
+          setScreen("editor");
+        },
+      }),
+    ],
+    [
+      activePath,
+      openScript,
+      refreshScripts,
+      runActive,
+      saveAndReport,
+      scripts,
+      setScreen,
+      showView,
+      toggleSidebar,
+      togglePanel,
+    ],
+  );
+  useWorkbenchShortcuts({
+    onPalette: () => setPaletteOpen(true),
+    onToggleSidebar: toggleSidebar,
+    onTogglePanel: togglePanel,
+    onRun: runActive,
+    onSave: saveAndReport,
+  });
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {fileManagerOpen ? <FileManager /> : null}
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        commands={paletteCommands}
+      />
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
         <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         <h1 className="text-sm font-semibold">Sandbox</h1>
@@ -637,35 +653,17 @@ export default function WorkbenchPage() {
             </button>
           </div>
           <Divider />
-          {/* Views: which panes are on screen. */}
-          <div role="group" aria-label="Panels" className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={toggleLeft}
-              aria-pressed={leftOpen}
-              aria-label={leftOpen ? "Hide layer panel" : "Show layer panel"}
-              title={leftOpen ? "Hide layer panel" : "Show layer panel"}
-              className={cn(
-                "rounded border border-border p-1.5 hover:bg-accent",
-                !leftOpen && "text-muted-foreground",
-              )}
-            >
-              <PanelLeft className="h-3.5 w-3.5" />
-            </button>
-                        <button
-              type="button"
-              onClick={toggleRight}
-              aria-pressed={rightOpen}
-              aria-label={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
-              title={rightOpen ? "Hide sandbox panel" : "Show sandbox panel"}
-              className={cn(
-                "rounded border border-border p-1.5 hover:bg-accent",
-                !rightOpen && "text-muted-foreground",
-              )}
-            >
-              <PanelRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Command palette"
+            title="Command palette (Ctrl+K) — every action, by name"
+            className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
+          >
+            <Search className="h-3 w-3" aria-hidden="true" />
+            <span className="hidden xl:inline">Commands</span>
+          </button>
+          <Divider />
           {isTauri() ? (
             <button
               type="button"
@@ -703,33 +701,25 @@ export default function WorkbenchPage() {
       )}
       {connection === "ready" && (
         <div className="relative flex min-h-0 w-full min-w-0 flex-1 overflow-hidden">
-          {(leftOpen || rightOpen) ? (
-            <div
-              aria-hidden="true"
-              onClick={closeDrawers}
-              className="fixed inset-0 z-[2800] bg-black/40 md:hidden"
-            />
-          ) : null}
-          {leftOpen ? (
+          <ActivityBar />
+          {sidebarOpen ? (
             <>
-              <aside
-                style={{ width: leftWidth }}
-                className="flex shrink-0 flex-col overflow-hidden border-e border-border bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-[2850] max-md:shadow-2xl"
+              <div
+                style={{ width: sidebarWidth }}
+                className="flex min-h-0 shrink-0 flex-col overflow-hidden border-e border-border"
               >
-                <LayerTree>
-                  <FilesSection />
-                </LayerTree>
-              </aside>
+                <SidebarPanel />
+              </div>
               <SidebarSplitter
                 side="left"
-                width={leftWidth}
-                onResize={(width) => resizeSidebar("left", width)}
-                onCommit={(width) => commitSidebarWidth("left", width)}
+                width={sidebarWidth}
+                onResize={resizeSidebar}
+                onCommit={commitSidebarWidth}
               />
             </>
           ) : null}
-          <main className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
-            <div className="min-h-0 min-w-0 flex-1">
+          <EditorGroup
+            canvas={
               <WorkbenchMap
                 identifyMode={identifyMode}
                 drawMode={drawMode}
@@ -738,80 +728,10 @@ export default function WorkbenchPage() {
                 onMeasure={handleMeasure}
                 onCursor={handleCursor}
                 onZoom={handleZoom}
-                onOpenRunPanel={() => setRightOpen(true)}
+                onOpenRunPanel={() => showView("run")}
               />
-            </div>
-            <div
-              className="relative flex min-w-0 shrink-0 flex-col border-t border-border"
-              style={{ height: bottomHeight }}
-            >
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize the bottom panel"
-                onPointerDown={startResize}
-                className="group absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize"
-              >
-                <div className="mx-auto h-1 w-16 rounded-full bg-transparent transition-colors group-hover:bg-border" />
-              </div>
-              <div className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2">
-                {(
-                  [
-                    ["log", "Log"],
-                    ["code", "Code"],
-                    ["sites", "Sites"],
-                    ["files", "Artifacts"],
-                    ["jobs", "Jobs"],
-                  ] as [BottomTab, string][]
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setTab(value)}
-                    className={cn(
-                      "flex items-center gap-1 rounded px-2.5 py-1 text-[11px]",
-                      tab === value
-                        ? "bg-accent font-semibold"
-                        : "text-muted-foreground hover:bg-accent/50",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={toggleBottomPanel}
-                  className="ms-auto rounded px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent"
-                  title={bottomHeight > 48 ? "Collapse the panel" : "Expand the panel"}
-                >
-                  {bottomHeight > 48 ? "Collapse" : "Expand"}
-                </button>
-              </div>
-              <div className="min-h-0 flex-1">
-                {tab === "log" && <LogConsole />}
-                {tab === "code" && <ScriptEditor onShowLog={() => setTab("log")} />}
-                {tab === "sites" && <SitesTable />}
-                {tab === "files" && <FilesPanel />}
-                {tab === "jobs" && <JobHistory />}
-              </div>
-            </div>
-          </main>
-          {rightOpen ? (
-            <>
-              <SidebarSplitter
-                side="right"
-                width={rightWidth}
-                onResize={(width) => resizeSidebar("right", width)}
-                onCommit={(width) => commitSidebarWidth("right", width)}
-              />
-              <aside
-                style={{ width: rightWidth }}
-                className="shrink-0 overflow-hidden border-s border-border bg-background max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-[2850] max-md:shadow-2xl"
-              >
-                <RunPanel />
-              </aside>
-            </>
-          ) : null}
+            }
+          />
         </div>
       )}
       <SandboxStatusBar

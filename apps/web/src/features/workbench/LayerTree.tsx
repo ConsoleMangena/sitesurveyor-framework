@@ -98,6 +98,29 @@ function LegendBox({ layer }: { layer: LayerInfo }) {
 
 const GROUP_ORDER: LayerInfo["group"][] = ["output", "external", "raw"];
 
+/**
+ * The layers in the order the canvas stacks them.
+ *
+ * `layerOrder` is the one true order — the map z-orders by it — so the tree
+ * lists by it as well, and each row's up/down moves an entry in the same list
+ * that decides whether those buttons are enabled. Listing the engine's
+ * inventory (`layers`) here is what let "Move up" rewrite this panel while the
+ * map stayed put. An empty order means nothing has been stacked yet, so the
+ * inventory's own order stands, and a layer the order does not name yet (it
+ * arrived between a refresh and the render that follows) keeps its inventory
+ * seat at the end rather than jumping to the top.
+ */
+function inStackOrder(layers: LayerInfo[], layerOrder: string[]): LayerInfo[] {
+  if (layerOrder.length === 0) return layers;
+  const rank = (id: string) => {
+    const index = layerOrder.indexOf(id);
+    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  // The sort is stable, so unnamed layers keep the relative order the engine
+  // gave them rather than shuffling on every render.
+  return [...layers].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -146,7 +169,7 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
   const styleFor = useWorkbenchStore((s) => s.styleFor);
   const setStyle = useWorkbenchStore((s) => s.setStyle);
   const toggleLayer = useWorkbenchStore((s) => s.toggleLayer);
-  const moveLayer = useWorkbenchStore((s) => s.moveLayer);
+  const reorderLayer = useWorkbenchStore((s) => s.reorderLayer);
   const compareWith = useWorkbenchStore((s) => s.compareWith);
   const setCompareWith = useWorkbenchStore((s) => s.setCompareWith);
   const job = useWorkbenchStore((s) => s.job);
@@ -174,8 +197,11 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
   const bands = layer.bands?.length ? layer.bands : undefined;
   const activeBand = style.band ?? bands?.[0] ?? "1";
   const canRgb = ["red", "green", "blue"].every((b) => bands?.includes(b));
-  const order = layerOrder.length ? layerOrder : allLayers.map((l) => l.id);
-  const index = order.indexOf(layer.id);
+  // Where this row sits in the stack it is listed in, so the buttons gate on
+  // the very list the canvas z-orders by: up greyed at the top, down greyed at
+  // the bottom, and nothing else.
+  const stack = inStackOrder(allLayers, layerOrder);
+  const index = stack.findIndex((l) => l.id === layer.id);
 
   useEffect(() => {
     if (!open || !api) return;
@@ -352,7 +378,7 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
             type="button"
             aria-label={`Move ${layer.name} up`}
             disabled={index <= 0}
-            onClick={() => moveLayer(layer.id, "up")}
+            onClick={() => reorderLayer(layer.id, "up")}
             className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
           >
             <ChevronUp className="h-3 w-3" />
@@ -360,8 +386,8 @@ function LayerRow({ layer, revealed }: { layer: LayerInfo; revealed?: boolean })
           <button
             type="button"
             aria-label={`Move ${layer.name} down`}
-            disabled={index < 0 || index >= order.length - 1}
-            onClick={() => moveLayer(layer.id, "down")}
+            disabled={index < 0 || index >= stack.length - 1}
+            onClick={() => reorderLayer(layer.id, "down")}
             className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
           >
             <ChevronDown className="h-3 w-3" />
@@ -730,6 +756,7 @@ onChange={(event) => {
 
 export default function LayerTree({ children }: { children?: React.ReactNode }) {
   const layers = useWorkbenchStore((s) => s.layers);
+  const layerOrder = useWorkbenchStore((s) => s.layerOrder);
   const revealLayerId = useWorkbenchStore((s) => s.revealLayerId);
   const refresh = useWorkbenchStore((s) => s.refresh);
   const api = useWorkbenchStore((s) => s.api);
@@ -741,8 +768,12 @@ export default function LayerTree({ children }: { children?: React.ReactNode }) 
     (s) => s.layers.filter((layer) => s.styles[layer.id]?.visible).length,
   );
   const totalBytes = layers.reduce((sum, layer) => sum + Math.max(0, layer.size_bytes), 0);
+  // Stack order first, then the filter and the grouping: both preserve the
+  // relative order they are handed, so each group reads top-down exactly as the
+  // canvas draws it.
+  const stacked = inStackOrder(layers, layerOrder);
   const needle = filter.trim().toLowerCase();
-  const matched = needle ? layers.filter((layer) => layer.name.toLowerCase().includes(needle)) : layers;
+  const matched = needle ? stacked.filter((layer) => layer.name.toLowerCase().includes(needle)) : stacked;
   const groups = GROUP_ORDER.map((group) => ({
     group,
     layers: matched.filter((layer) => layer.group === group),

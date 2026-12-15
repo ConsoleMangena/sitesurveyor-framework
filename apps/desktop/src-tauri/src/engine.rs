@@ -60,6 +60,7 @@ use bollard::{Docker, API_DEFAULT_VERSION};
 use futures_util::StreamExt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// Container name. Fixed, because the name is how a start finds — and an exit
 /// removes — the container an earlier run left behind.
@@ -1540,12 +1541,52 @@ fn is_cargo_bin(path: &str, cargo_toml: &Path) -> bool {
     path.starts_with("scripts/src/bin/") && cargo_toml.is_file()
 }
 
+/// The question the confirmation dialog asks. Its own function so the wording —
+/// which names the exact path, not a bare file name — can be checked without a
+/// webview or a person clicking.
+fn script_confirmation(path: &str) -> String {
+    format!(
+        "Run '{path}'?\n\nThe script is compiled and run on this machine with your user's \
+         permissions: it can read, write and delete anything you can. Only continue if you \
+         have read what it does."
+    )
+}
+
 #[tauri::command]
 pub async fn sandbox_run_script(
     app: AppHandle,
     path: String,
     workspace: Option<String>,
 ) -> Result<String, String> {
+    // Ask a person before anything is compiled or run. A file under `scripts/`
+    // is not code the user typed into something they trust: the engine writes
+    // `scripts/*.rs` — and `scripts/Cargo.toml`, whose `build.rs` and proc
+    // macros `cargo run` also executes — through its own HTTP API, and the page
+    // holds the engine token that API answers to. Running it would turn a
+    // webview that got itself compromised into code execution with the user's
+    // permissions, so the shell asks through a native dialog the page cannot
+    // answer for, and shells out to nothing unless OK is clicked.
+    //
+    // `blocking_show` waits for that click, so it must not sit on the main
+    // thread: it gets its own blocking task, and `app` is cloned for it because
+    // the run below still needs the original.
+    let ask = app.clone();
+    let ask_path = path.clone();
+    let confirmed = tauri::async_runtime::spawn_blocking(move || {
+        ask.dialog()
+            .message(script_confirmation(&ask_path))
+            .title("Run this script?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+    })
+    .await
+    // Fail closed: a dialog that could not open is not a yes.
+    .unwrap_or(false);
+    if !confirmed {
+        return Err("the script was not run: no confirmation".to_string());
+    }
+
     tauri::async_runtime::spawn_blocking(move || run_script(&app, &path, workspace.as_deref()))
         .await
         .map_err(|error| format!("could not run the script: {error}"))?
@@ -1799,6 +1840,16 @@ mod script_tests {
         assert!(is_cargo_bin("scripts/src/bin/analyse.rs", &toml));
         assert!(!is_cargo_bin("scripts/analyse.rs", &toml));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_confirmation_names_the_script_and_what_running_it_means() {
+        let text = script_confirmation("scripts/src/bin/analyse.rs");
+        // The whole path, not just the file name: the dialog is the last chance
+        // to notice that the file about to run is not the one on screen.
+        assert!(text.contains("scripts/src/bin/analyse.rs"));
+        assert!(text.contains("your user's permissions"));
+        assert!(text.contains("read, write and delete"));
     }
 
     #[test]

@@ -2,10 +2,10 @@
  * Sidebar geometry for the sandbox workspace.
  *
  * A GIS workspace is measured in panels: the operator drags the splitter until
- * the canvas is the size their map needs, and the layout is remembered. The
- * sandbox opens at 1000x620 logical, where fixed 240 + 320 px panels would leave
- * a 440 px canvas, so the widths have to be the operator's -- within limits that
- * keep both the panel and the map usable.
+ * the canvas is the size their map needs, and the width is remembered. The
+ * sandbox opens at 1000x620 logical, where a 300 px sidebar and a 44 px
+ * activity bar leave the editor group around 650, so the width has to be the
+ * operator's -- within limits that keep both the sidebar and the map usable.
  */
 
 export type SidebarSide = "left" | "right";
@@ -17,9 +17,17 @@ export interface SidebarLimits {
 }
 
 export const SIDEBAR_LIMITS: Record<SidebarSide, SidebarLimits> = {
-  /** The layer tree: layer names, opacity, colormap, reorder controls. */
-  left: { min: 200, max: 420, initial: 240 },
-  /** The sandbox panel: target site, data and coverage. */
+  /**
+   * The one sidebar: the script list, the layer tree, the run form, the engine.
+   * Narrow enough to leave the map most of the window, wide enough for a script
+   * name and a delete button on one row.
+   */
+  left: { min: 200, max: 560, initial: 300 },
+  /**
+   * No longer used by the sandbox, which carries a single sidebar. Kept because
+   * the splitter is a two-sided control and its own tests drive both sides; a
+   * panel docked right would size from here.
+   */
   right: { min: 280, max: 520, initial: 320 },
 };
 

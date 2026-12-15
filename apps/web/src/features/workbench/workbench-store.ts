@@ -96,6 +96,14 @@ interface WorkbenchState {
   sites: SiteTable[];
   files: FileArtifact[];
   log: string[];
+  /**
+   * Where each `log` line came from, index for index.
+   *
+   * The console needs to answer "what did the script I just ran print?", and the
+   * engine's own job chatter is interleaved with it in the one stream. A
+   * parallel array keeps `log` a plain `string[]` for every other reader.
+   */
+  logSources: LogSource[];
   job: JobInfo | null;
   /** Job history from the engine, newest first. */
   jobs: JobInfo[];
@@ -130,7 +138,7 @@ interface WorkbenchState {
 
   connect: () => Promise<void>;
   refresh: () => Promise<void>;
-  appendLog: (line: string) => void;
+  appendLog: (line: string, source?: LogSource) => void;
   styleFor: (id: string) => LayerStyle;
   setStyle: (id: string, patch: Partial<LayerStyle>) => void;
   toggleLayer: (id: string) => void;
@@ -145,9 +153,8 @@ interface WorkbenchState {
   setAoiPolygon: (polygon: Array<[number, number]> | null) => void;
   addVector: (vector: UploadedVector) => void;
   removeVector: (id: string) => void;
+  /** Move a layer one step in `layerOrder` — the one stacking order there is. */
   reorderLayer: (id: string, direction: "up" | "down") => void;
-  /** Move a layer one step in the `layers` array the LayerTree renders. */
-  moveLayer: (id: string, direction: "up" | "down") => void;
   setCompareWith: (id: string | null) => void;
   /** Re-read the engine's job history (GET /jobs). Best-effort. */
   loadJobs: () => Promise<void>;
@@ -171,6 +178,13 @@ interface WorkbenchState {
 }
 
 const LOG_LIMIT = 600;
+
+/**
+ * Who put a line in the console: the engine (a connect banner, a job's SSE
+ * output), a script the operator ran, or the workspace itself (a file moved, a
+ * layer hidden). Only "engine" and "script" ever arrive in bulk.
+ */
+export type LogSource = "engine" | "script" | "ui";
 
 /**
  * Push what Settings → Secrets saved to this sidecar.
@@ -215,6 +229,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   sites: [],
   files: [],
   log: [],
+  logSources: [],
   job: null,
   jobs: [],
   compareWith: null,
@@ -230,8 +245,15 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   startingJob: false,
   vectors: [],
 
-  appendLog: (line) =>
+  appendLog: (line, source = "ui") =>
     set((state) => {
+      // `logSources` rides index for index with `log`, but a state seeded with
+      // only `log` (a test, a hand-set slice, an older session) leaves it short
+      // or stale. Align it to `log` here rather than trusting every caller, so
+      // the two can never drift.
+      const sources: LogSource[] = state.log.map(
+        (_, index) => (state.logSources ?? [])[index] ?? "ui",
+      );
       // A refresh can repeat the same note (an endpoint the engine build does
       // not carry yet, say); collapse consecutive duplicates into one line
       // with a repeat count instead of flooding the console.
@@ -240,9 +262,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         const count = Number(last.match(/ ×(\d+)$/)?.[1] ?? 1) + 1;
         return {
           log: [...state.log.slice(0, -1).slice(-(LOG_LIMIT - 1)), `${line} ×${count}`],
+          logSources: [...sources.slice(0, -1).slice(-(LOG_LIMIT - 1)), source],
         };
       }
-      return { log: [...state.log.slice(-(LOG_LIMIT - 1)), line] };
+      return {
+        log: [...state.log.slice(-(LOG_LIMIT - 1)), line],
+        logSources: [...sources.slice(-(LOG_LIMIT - 1)), source],
+      };
     }),
 
   styleFor: (id) =>
@@ -325,6 +351,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   removeVector: (id) =>
     set((state) => ({ vectors: state.vectors.filter((v) => v.id !== id) })),
 
+  /**
+   * Reorder `layerOrder`, and only `layerOrder`.
+   *
+   * This array is the stacking order: the map z-orders by it (WorkbenchMap
+   * ranks visible layers with it) and the LayerTree lists by it, so the two
+   * views cannot drift apart. `layers` is the engine's inventory, in whatever
+   * order it last answered in — moving entries there changed the tree and left
+   * the canvas untouched, and `refresh` replaces that array wholesale with the
+   * engine's listing, so an order kept there would not have survived anyway.
+   */
   reorderLayer: (id, direction) =>
     set((state) => {
       const order = state.layerOrder.length
@@ -336,18 +372,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (swap < 0 || swap >= order.length) return state;
       [order[index], order[swap]] = [order[swap], order[index]];
       return { layerOrder: order };
-    }),
-
-  /** Reorder the `layers` array itself — what the LayerTree lists. */
-  moveLayer: (id, direction) =>
-    set((state) => {
-      const layers = [...state.layers];
-      const index = layers.findIndex((layer) => layer.id === id);
-      if (index < 0) return state;
-      const swap = direction === "up" ? index - 1 : index + 1;
-      if (swap < 0 || swap >= layers.length) return state;
-      [layers[index], layers[swap]] = [layers[swap], layers[index]];
-      return { layers };
     }),
 
   setCompareWith: (id) => set({ compareWith: id }),
@@ -479,6 +503,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       runSources: {},
       runComposite: { year: 2023, window: "annual" },
       log: [],
+      logSources: [],
     });
     if (api) {
       try {
@@ -517,7 +542,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     // desktop-only and this branch is a guard, not a path a visitor walks.
     let connection: Awaited<ReturnType<typeof connectEngine>> = null;
     try {
-      connection = await connectEngine((line) => appendLog(line));
+      connection = await connectEngine((line) => appendLog(line, "engine"));
     } catch (error) {
       set({
         connection: "offline",
@@ -686,7 +711,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       activeJobCancel?.();
       activeJobCancel = api.subscribeJob(job.id, {
         onEvent: (event) => {
-          if (event.type === "log") get().appendLog(event.line);
+          if (event.type === "log") get().appendLog(event.line, "engine");
           if (event.type === "status")
             set({ job: { ...job, status: event.status } });
         },

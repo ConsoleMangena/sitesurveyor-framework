@@ -2,8 +2,10 @@ import type { Citation } from "../ai/citations.ts";
 import { supabase } from "../supabase/client.ts";
 
 /** A Datum/SiteSurveyor AI conversation owned by the signed-in account.
- *  `sessionKey` is the openclaw Gateway session that backs the transcript. */
-export type AiConversationContext = "dashboard";
+ *  `sessionKey` is the openclaw Gateway session that backs the transcript.
+ *  `"dashboard"` is the workspace Assistant page; `"sandbox"` is the Sandbox
+ *  page's assistant panel, which keeps its own separate conversation. */
+export type AiConversationContext = "dashboard" | "sandbox";
 
 export interface AiConversation {
   id: string;

@@ -37,6 +37,9 @@ export interface ParsedAssistantText {
 const ASK_RE = /\[ASK\]([\s\S]*?)\[\/ASK\]/gi;
 const WORKBENCH_RE = /\[WORKBENCH\b([^\]]*)\]/gi;
 
+/** key=value attribute pairs inside a single-tag block (the workbench link). */
+const ATTR_RE = /([A-Za-z_]+)\s*=\s*([^\s\]]+)/g;
+
 /** Replies written before the [WORKBENCH] protocol carried the run context only
  *  as a markdown workbench link the model interpolated from its prompt. Parse
  *  a run id out of such a link so older replies still open the right run. */
@@ -67,7 +70,7 @@ function parseAsk(body: string): AssistantAsk | null {
 
 function parseWorkbench(body: string): AssistantWorkbench | null {
   const attrs = new Map<string, string>();
-  for (const pair of body.matchAll(/([A-Za-z_]+)\s*=\s*([^\s\]]+)/g)) {
+  for (const pair of body.matchAll(ATTR_RE)) {
     attrs.set(pair[1].toLowerCase(), pair[2]);
   }
   const pick = (...keys: string[]): string | null => {
@@ -85,6 +88,7 @@ function parseWorkbench(body: string): AssistantWorkbench | null {
   return handoff.runId || handoff.jobId || handoff.projectId ? handoff : null;
 }
 
+/** Parse every structured block out of one reply. */
 export function parseAssistantBlocks(text: string): ParsedAssistantText {
   let ask: AssistantAsk | null = null;
   let workbench: AssistantWorkbench | null = null;
@@ -100,5 +104,10 @@ export function parseAssistantBlocks(text: string): ParsedAssistantText {
     if (parsed && !workbench) workbench = parsed;
   }
   const legacy = LEGACY_WORKBENCH_RE.exec(text);
-  return { clean: stripBlocks(text), ask, workbench, legacyRunId: legacy?.[1] ?? null };
+  return {
+    clean: stripBlocks(text),
+    ask,
+    workbench,
+    legacyRunId: legacy?.[1] ?? null,
+  };
 }

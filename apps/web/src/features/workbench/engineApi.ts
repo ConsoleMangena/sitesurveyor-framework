@@ -269,6 +269,172 @@ export interface GeodeticResponse {
   readings: Record<string, unknown>[];
 }
 
+/** The four domains a ready-made method can belong to. */
+export type MethodDomain = "minerals" | "water" | "soil" | "hazard";
+
+/**
+ * What a method needs before it can run.
+ *
+ * `dem`, `landcover` and `composite` name the catalogue product the method
+ * wants — not merely "a DEM" — while `optical` lists products any one of which
+ * will do. `requires` is everything that is not a layer at all (an AOI, a cell
+ * size), because those are the checks no filename can answer.
+ */
+export interface MethodNeeds {
+  dem?: string;
+  landcover?: string;
+  optical?: string[];
+  composite?: string;
+  requires?: { label: string; key: string }[];
+}
+
+/** One row of `GET /methods`: enough to list a method, not to run it. */
+export interface MethodSummary {
+  id: string;
+  title: string;
+  summary: string;
+  needs: MethodNeeds;
+  limitations: string;
+  /** How many criteria carry a weight — the row's one number. */
+  criterionCount: number;
+}
+
+export interface MethodDomainGroup {
+  domain: MethodDomain;
+  label: string;
+  methods: MethodSummary[];
+}
+
+/** `GET /methods` — the engine's roster, grouped by domain. */
+export interface MethodCatalogue {
+  version: string;
+  domains: MethodDomainGroup[];
+}
+
+/**
+ * One criterion: how one layer becomes the 0-1 surface its weight multiplies.
+ *
+ * `keep` holds the class values a `class` criterion keeps, and is empty for the
+ * functions that do not threshold by class; `params` are that function's own
+ * scalars, already number-checked by the engine at load.
+ */
+export interface MethodCriterion {
+  key: string;
+  source: string;
+  fn: string;
+  direction: "benefit" | "cost";
+  params: Record<string, number>;
+  /** The class values a `class` criterion keeps. */
+  keep: number[];
+  /** The class values it cuts — how a constraint is written. */
+  exclude?: number[];
+  /** `"key"` means only a layer naming this criterion will do. */
+  match?: "key" | "source";
+}
+
+/** A condition the method imposes on the run. The operator cannot choose it. */
+export interface MethodConstraint {
+  name: string;
+  source: string;
+  /** The mask's own function and parameters, when the engine spells them out. */
+  fn?: string;
+  params?: Record<string, number>;
+  keep?: number[];
+  /** The class values this mask cuts — the list the card shows. */
+  exclude?: number[];
+}
+
+/** `GET /methods/{id}` — the method's whole card, arithmetic included. */
+export interface MethodDetail {
+  id: string;
+  version: string;
+  domain: MethodDomain;
+  title: string;
+  summary: string;
+  criteria: MethodCriterion[];
+  constraints: MethodConstraint[];
+  weights: Record<string, number>;
+  needs: MethodNeeds;
+  limitations: string;
+  /** The reviewer's note: who checked this calibration, and when. */
+  review: string;
+}
+
+/** One input row of the plan: is there a layer for it in this workspace? */
+export interface MethodPlanInput {
+  key: string;
+  source: string;
+  present: boolean;
+  layer: string | null;
+}
+
+export interface MethodPlanConstraint {
+  name: string;
+  source: string;
+  present: boolean;
+  layer: string | null;
+}
+
+/** A requirement that is not a layer: an AOI, a cell size, a setting. */
+export interface MethodPlanRequirement {
+  label: string;
+  key: string;
+  present: boolean;
+}
+
+/**
+ * `GET /methods/{id}/plan` — what this workspace already holds for the method.
+ *
+ * The match is made on filenames, so a plan can say "there is a DEM here"; it
+ * cannot say the DEM is in the right projection. That is why a plan being ready
+ * is a necessary condition for a run, not a guarantee of one.
+ */
+export interface MethodPlan {
+  ready: boolean;
+  /** Input keys with no layer behind them, in the method's own order. */
+  missing: string[];
+  inputs: MethodPlanInput[];
+  constraints: MethodPlanConstraint[];
+  requires: MethodPlanRequirement[];
+}
+
+/** The surface's own score distribution: what was scored, and what was not. */
+export interface MethodScoreSummary {
+  min: number;
+  max: number;
+  mean: number;
+  scored: number;
+  /** Pixels a constraint cut out of the surface. */
+  excluded: number;
+  /** Pixels with a hole in at least one criterion, so they carry no score.
+   * Scored, excluded and absent always add up to the grid. */
+  absent: number;
+}
+
+export interface MethodCriterionScore {
+  key: string;
+  /** How the criterion turned its layer into a surface, e.g. `sigmoid`. */
+  function?: string;
+  params?: Record<string, number>;
+  weight: number;
+  min: number;
+  mean: number;
+  max: number;
+}
+
+/** `POST /methods/{id}/run` — the surface, and everything needed to read it. */
+export interface MethodRunResult {
+  output: string;
+  methodId: string;
+  methodVersion: string;
+  /** The JSON written beside the raster: this run's weights, inputs, versions. */
+  sidecar: string;
+  scores: MethodScoreSummary;
+  criteria: MethodCriterionScore[];
+  constraints: string[];
+  limitations: string;
+}
+
 export class EngineApi {
   readonly baseUrl: string;
   private readonly token?: string;
@@ -538,6 +704,46 @@ export class EngineApi {
       ? `?overlays=${encodeURIComponent(overlays.join(","))}`
       : "";
     return this.get<GeodeticResponse>(`/geodetic${query}`);
+  }
+
+  /**
+   * The ready-made analyses this engine provides, grouped by domain.
+   *
+   * A method is data the engine ships, not a code path: its criteria, weights
+   * and constraints are all in the reply, which is why the catalogue is read
+   * once and the detail once per selection rather than guessed at here.
+   */
+  methods(): Promise<MethodCatalogue> {
+    return this.get<MethodCatalogue>("/methods");
+  }
+
+  /** One method's whole card: criteria, weights, constraints, limitations. */
+  method(id: string): Promise<MethodDetail> {
+    return this.get<MethodDetail>(`/methods/${encodeURIComponent(id)}`);
+  }
+
+  /** What this workspace already holds for the method, and what it is short of. */
+  planMethod(id: string): Promise<MethodPlan> {
+    return this.get<MethodPlan>(`/methods/${encodeURIComponent(id)}/plan`);
+  }
+
+  /**
+   * Run the method over the current AOI.
+   *
+   * `weights` re-calibrates the run from the operator's edits; omitted, the
+   * engine uses the method's own calibration and exactly the inputs the plan
+   * found. The engine refuses a set that does not add up to 1 — a method whose
+   * weights do not is a different method — so the panel checks the total before
+   * sending rather than reading the refusal back as an error.
+   */
+  runMethod(
+    id: string,
+    weights?: Record<string, number>,
+  ): Promise<MethodRunResult> {
+    return this.post<MethodRunResult>(
+      `/methods/${encodeURIComponent(id)}/run`,
+      weights ? { weights } : {},
+    );
   }
 
   /** Install the user-set DE Africa token on this engine (never echoed back). */

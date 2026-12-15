@@ -1,0 +1,354 @@
+{
+  "version": "1.0.0",
+  "methods": [
+    {
+      "id": "minerals.orogenic-gold",
+      "version": "1.0.0",
+      "domain": "minerals",
+      "title": "Orogenic gold — greenstone screening",
+      "summary": "Ranks ground by the alteration evidence orogenic-gold plays are associated with: iron-oxide and hydroxyl/clay alteration over a mafic host, on moderately prepared relief. It orders a first field pass; it does not locate gold.",
+      "criteria": [
+        {
+          "key": "iron_oxide",
+          "source": "optical",
+          "fn": "sigmoid",
+          "direction": "benefit",
+          "params": {
+            "midpoint": 0.35,
+            "steepness": 8.0
+          },
+          "match": "key"
+        },
+        {
+          "key": "hydroxyl_clay",
+          "source": "optical",
+          "fn": "sigmoid",
+          "direction": "benefit",
+          "params": {
+            "midpoint": 0.4,
+            "steepness": 6.0
+          },
+          "match": "key"
+        },
+        {
+          "key": "ferrous_mafic",
+          "source": "optical",
+          "fn": "linear",
+          "direction": "benefit",
+          "params": {
+            "min": 0.15,
+            "max": 0.65
+          },
+          "match": "key"
+        },
+        {
+          "key": "relative_relief",
+          "source": "dem",
+          "fn": "relief",
+          "direction": "benefit",
+          "params": {
+            "radius_m": 900
+          }
+        }
+      ],
+      "constraints": [
+        {
+          "key": "open_water",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            80
+          ]
+        },
+        {
+          "key": "builtup",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            50
+          ]
+        }
+      ],
+      "weights": {
+        "iron_oxide": 0.34,
+        "hydroxyl_clay": 0.28,
+        "ferrous_mafic": 0.2,
+        "relative_relief": 0.18
+      },
+      "needs": {
+        "dem": "30 m",
+        "landcover": "10 m",
+        "optical": [
+          "S2"
+        ],
+        "composite": "dry_season",
+        "requires": [
+          {
+            "key": "lineament_density",
+            "label": "A prepared lineament-density raster in data/external: lineaments are tectonic structure, and this engine derives them from no sensor it holds."
+          },
+          {
+            "key": "lineament_intersections",
+            "label": "A prepared lineament-intersection raster in data/external, for the same reason — the catalogue weights these two at 41% of a minerals model."
+          },
+          {
+            "label": "Iron-oxide, hydroxyl-clay and ferrous-mafic index rasters in data/external - the engine computes none of these",
+            "key": "alteration_indices"
+          }
+        ]
+      },
+      "limitations": "Scores alteration and relief only: it cannot tell you whether gold is present, only where the surface evidence the play is associated with is strongest. The structural criteria the play needs — lineament density and intersections — are not derived by this engine and are not scored, so a run without a prepared pair in data/external is a partial screen, and a dry-season composite can miss alteration under vegetation. The alteration criteria read an externally prepared index raster; without one this screen runs on terrain alone. Weights are this method's own calibration over the criteria it scores, not the catalogue's AHP set.",
+      "review": "field_verification_required"
+    },
+    {
+      "id": "water.recharge-infiltration",
+      "version": "1.0.0",
+      "domain": "water",
+      "title": "Groundwater — recharge and infiltration screening",
+      "summary": "Ranks ground by how readily rain becomes recharge: gentle slopes, cover that infiltrates, and the vegetation density that goes with soil moisture. A terrain-and-cover screen, not a groundwater map.",
+      "criteria": [
+        {
+          "key": "slope",
+          "source": "dem",
+          "fn": "slope",
+          "direction": "cost",
+          "params": {
+            "max_degrees": 20
+          }
+        },
+        {
+          "key": "landcover_infiltration",
+          "source": "landcover",
+          "fn": "class",
+          "direction": "benefit",
+          "keep": [
+            10,
+            20,
+            30,
+            95
+          ]
+        },
+        {
+          "key": "ndvi",
+          "source": "optical",
+          "fn": "percentile",
+          "direction": "benefit",
+          "params": {
+            "low": 2,
+            "high": 98
+          },
+          "match": "key"
+        }
+      ],
+      "constraints": [
+        {
+          "key": "open_water",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            80
+          ]
+        },
+        {
+          "key": "builtup",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            50
+          ]
+        }
+      ],
+      "weights": {
+        "slope": 0.4,
+        "landcover_infiltration": 0.36,
+        "ndvi": 0.24
+      },
+      "needs": {
+        "dem": "30 m",
+        "landcover": "10 m",
+        "optical": [
+          "S2"
+        ],
+        "composite": "dry_season",
+        "requires": [
+          {
+            "key": "lineament_density",
+            "label": "A prepared lineament-density raster in data/external: groundwater follows fracture zones, and this engine derives lineaments from no sensor it holds."
+          },
+          {
+            "key": "rainfall",
+            "label": "A CHIRPS 24-month mean rainfall raster in data/external (the catalogue's fixed 'rainfall' source), because recharge without rainfall is only half the evidence."
+          },
+          {
+            "label": "An NDVI raster in data/external - the engine's own NDVI lands in outputs, which a method never reads",
+            "key": "ndvi"
+          }
+        ]
+      },
+      "limitations": "Ranks terrain and land cover for recharge only: it says nothing about depth to water, yield or quality, and the structure and rainfall evidence the catalogue's water model weights at 34% is not scored unless you prepare it in data/external. A flat clay plain and a flat sand plain score the same here. Slope is undefined on the outermost pixel of the AOI, so the surface loses its edge ring. Weights are this method's own calibration over the criteria it scores, not the catalogue's AHP set. Its vegetation criterion reads an externally prepared NDVI raster.",
+      "review": "field_verification_required"
+    },
+    {
+      "id": "soil.erosion-safe",
+      "version": "1.0.0",
+      "domain": "soil",
+      "title": "Erosion-safe ground — cover against steepness",
+      "summary": "Looks for ground where the erosion drivers the catalogue names are mild: vegetation cover, land cover that holds soil, and gentle slopes. Useful for ruling cultivated blocks in or out before a soil survey.",
+      "criteria": [
+        {
+          "key": "vegetation",
+          "source": "optical",
+          "fn": "percentile",
+          "direction": "benefit",
+          "params": {
+            "low": 2,
+            "high": 98
+          },
+          "match": "key"
+        },
+        {
+          "key": "landcover",
+          "source": "landcover",
+          "fn": "class",
+          "direction": "benefit",
+          "keep": [
+            10,
+            20,
+            30,
+            95
+          ]
+        },
+        {
+          "key": "erosion_risk",
+          "source": "dem",
+          "fn": "slope",
+          "direction": "cost",
+          "params": {
+            "max_degrees": 25
+          }
+        }
+      ],
+      "constraints": [
+        {
+          "key": "open_water",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            80
+          ]
+        },
+        {
+          "key": "wetland",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            90
+          ]
+        },
+        {
+          "key": "builtup",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            50
+          ]
+        }
+      ],
+      "weights": {
+        "vegetation": 0.4,
+        "landcover": 0.34,
+        "erosion_risk": 0.26
+      },
+      "needs": {
+        "dem": "30 m",
+        "landcover": "10 m",
+        "optical": [
+          "S2",
+          "L8"
+        ],
+        "composite": "dry_season",
+        "requires": [
+          {
+            "key": "rainfall",
+            "label": "A CHIRPS rainfall-erosivity raster in data/external (the catalogue's fixed 'rainfall' source): steep ground under gentle rain erodes far less than the same ground under a storm."
+          },
+          {
+            "key": "soil_moisture",
+            "label": "A prepared soil-moisture or wetness raster in data/external, so the screen can weigh how saturated the ground already is."
+          },
+          {
+            "label": "A vegetation-index raster in data/external - the engine's own NDVI lands in outputs, which a method never reads",
+            "key": "vegetation"
+          }
+        ]
+      },
+      "limitations": "Reads erosion risk as slope steepness alone — a cover-and-slope proxy in the spirit of a RUSLE LS factor, not a soil-loss estimate. It cannot tell you what the soil is, how erodible it is, or whether the ground is already terraced, and the rainfall and soil-moisture evidence the catalogue's soil model weights at 30% is not scored. Slope is undefined on the outermost pixel of the AOI, so the surface loses its edge ring. Weights are this method's own calibration over the criteria it scores, not the catalogue's AHP set. Its vegetation criterion reads an externally prepared index raster.",
+      "review": "field_verification_required"
+    },
+    {
+      "id": "hazard.flood-slope",
+      "version": "1.0.0",
+      "domain": "hazard",
+      "title": "Flood and slope-failure screening from terrain",
+      "summary": "Ranks ground by the two hazards a bare DEM can speak to: low-lying ground that water reaches first, and steep, dissected ground that fails. One elevation model in, one hazard surface out.",
+      "criteria": [
+        {
+          "key": "flood_inundation",
+          "source": "dem",
+          "fn": "minmax",
+          "direction": "cost",
+          "params": {}
+        },
+        {
+          "key": "slope_failure",
+          "source": "dem",
+          "fn": "slope",
+          "direction": "benefit",
+          "params": {
+            "max_degrees": 30
+          }
+        },
+        {
+          "key": "erosion_washout",
+          "source": "dem",
+          "fn": "relief",
+          "direction": "benefit",
+          "params": {
+            "radius_m": 600
+          }
+        }
+      ],
+      "constraints": [
+        {
+          "key": "open_water",
+          "source": "landcover",
+          "fn": "class",
+          "exclude": [
+            80
+          ]
+        }
+      ],
+      "weights": {
+        "flood_inundation": 0.4,
+        "slope_failure": 0.35,
+        "erosion_washout": 0.25
+      },
+      "needs": {
+        "dem": "30 m",
+        "landcover": "10 m",
+        "requires": [
+          {
+            "key": "floodway",
+            "label": "A regulatory floodway or mapped floodplain extent in data/external: the catalogue offers 'floodway' as a hazard exclusion, and this engine cannot derive one from a DEM."
+          },
+          {
+            "key": "rainfall",
+            "label": "A CHIRPS rainfall-extremes raster in data/external, so the terrain screen can be read against the storms the area actually gets."
+          }
+        ]
+      },
+      "limitations": "Terrain only: flood_inundation here is elevation, not hydrology — no depth, return period, drainage path or infrastructure is modelled, so a flat plain beside a levee can score as safely high ground and a raised road as safe when it is not. Slope failure is read as steepness alone, without geology, bedding or antecedent moisture. Open water is masked as 'not ground'; on a flood screen that removes the most flood-prone pixels, so read this surface for ground at risk, not for inundation extent. Weights are this method's own calibration over the criteria it scores, not the catalogue's AHP set.",
+      "review": "field_verification_required"
+    }
+  ]
+}

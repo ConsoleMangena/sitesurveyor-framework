@@ -84,8 +84,12 @@ describe("editor prefs", () => {
 
   it("round-trips and sanitises what it loads", () => {
     const storage = memoryStorage();
-    saveEditorPrefs({ fontSize: 15, wrap: false, explorerOpen: false }, storage);
-    expect(loadEditorPrefs(storage)).toEqual({ fontSize: 15, wrap: false, explorerOpen: false });
+    saveEditorPrefs({ fontSize: 15, wrap: false }, storage);
+    expect(loadEditorPrefs(storage)).toEqual({ fontSize: 15, wrap: false });
+    // A blob written by the build that still stored an explorer flag loads
+    // without it, rather than failing the whole read.
+    storage.setItem("sb:script-editor-prefs", JSON.stringify({ fontSize: 14, explorerOpen: false }));
+    expect(loadEditorPrefs(storage)).toEqual({ fontSize: 14, wrap: true });
     storage.setItem("sb:script-editor-prefs", JSON.stringify({ fontSize: 400 }));
     expect(loadEditorPrefs(storage).fontSize).toBe(18);
     storage.setItem("sb:script-editor-prefs", "not json");

@@ -8,14 +8,27 @@
 //! verify CRS, geotransform or NoData beyond what the first input carries —
 //! the output copies that georeferencing, and identical dimensions are the
 //! only alignment check a screening overlay can honestly claim.
+//!
+//! [`run_overlay`] scores surfaces an operator prepared by hand. [`run_method`]
+//! is the same arithmetic one step earlier: a ready-made method's criteria are
+//! *derived* from the layers the workspace holds (slope from a DEM, NDVI from an
+//! optical index), weighted by the method's own calibration, and then cut by its
+//! constraints, writing the surface and a sidecar that says exactly how it was
+//! made. Both write one float32 GeoTIFF under `outputs/` and neither verifies a
+//! CRS.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
+use serde_json::json;
 
+use crate::api::layers::{self, LayerInfo};
 use crate::catalogue;
+use crate::criteria::{self, CriterionSpec};
+use crate::methods::{self, Method};
 use crate::raster::{self, Raster};
+use crate::state;
 use crate::workspace;
 
 #[derive(Debug, Serialize)]
@@ -227,9 +240,389 @@ pub fn run_water(
     run_overlay("water", root, inputs, weights)
 }
 
+/// What one criterion had to say about the ground that survived the
+/// constraints: the weight it carried, and the surface it contributed.
+#[derive(Debug, Serialize)]
+pub struct CriterionSummary {
+    pub key: String,
+    pub function: String,
+    pub params: BTreeMap<String, f64>,
+    pub weight: f64,
+    pub min: f64,
+    pub mean: f64,
+    pub max: f64,
+}
+
+/// The score surface, in numbers: `scored` pixels survived, `excluded` were cut
+/// by a constraint, and `absent` had a hole in at least one criterion, so they
+/// carry no score at all. The three always add up to the grid, which is what
+/// makes an unpainted patch of the map visible instead of merely missing.
+#[derive(Debug, Serialize)]
+pub struct ScoreSummary {
+    pub min: f64,
+    pub max: f64,
+    pub mean: f64,
+    pub scored: usize,
+    pub excluded: usize,
+    pub absent: usize,
+}
+
+/// One method run: the files it wrote and what it computed, so a caller can log
+/// the provenance without opening the sidecar.
+#[derive(Debug, Serialize)]
+pub struct MethodResult {
+    pub output: String,
+    pub method_id: String,
+    pub method_version: String,
+    pub sidecar: String,
+    pub scores: ScoreSummary,
+    pub criteria: Vec<CriterionSummary>,
+    pub constraints: Vec<String>,
+    pub limitations: String,
+}
+
+/// Run one ready-made method over the workspace's layers.
+///
+/// Each criterion is derived from the layer for it (`inputs[key]`, or — when the
+/// caller named none — the same filename-level lookup `methods::plan` promised),
+/// the derived surfaces are weighted, and a pixel survives only if every
+/// constraint keeps it. NoData is contagion, not zero: a pixel missing from any
+/// criterion scores nothing at all, because a partly-evidenced score is a claim.
+///
+/// Writes `outputs/<domain>-<slug>-<stamp>.tif` plus the sibling `.json` sidecar
+/// naming the method, its version, the cell size, the weights, the per-criterion
+/// summaries, the constraints applied, the limitations and the score summary.
+pub fn run_method(
+    method: &Method,
+    root: &Path,
+    inputs: &BTreeMap<String, String>,
+    cell_m: f64,
+) -> Result<MethodResult, String> {
+    let mut cache: BTreeMap<String, Raster> = BTreeMap::new();
+    let mut index: Option<Vec<LayerInfo>> = None;
+
+    // 1. Derive every criterion. Decoding is cached by path, so a method that
+    //    reads one DEM three ways (hazard does) reads the file once.
+    let mut derived: Vec<(&CriterionSpec, Raster)> = Vec::with_capacity(method.criteria.len());
+    // The provenance the sidecar can actually stand behind: which file each
+    // criterion and each mask was read from, as the request named it.
+    let mut read: BTreeMap<String, String> = BTreeMap::new();
+    for spec in &method.criteria {
+        let relative = input_for(method, spec, "criterion", inputs, root, &mut index)?;
+        let source = cached(&mut cache, root, &spec.key, &relative)?;
+        derived.push((spec, criteria::derive(spec, source, cell_m)?));
+        read.insert(spec.key.clone(), relative);
+    }
+    let Some(first) = derived.first() else {
+        return Err(format!("{} has no criteria to run", method.id));
+    };
+    let (width, height) = (first.1.width, first.1.height);
+    let first_key = first.0.key.clone();
+    for (spec, raster) in &derived {
+        // Two criteria on different grids cannot be added, and this engine has
+        // no resampler: the error names both layers rather than inventing one.
+        if raster.width != width || raster.height != height {
+            return Err(format!(
+                "criterion '{first_key}' is {width}×{height} but criterion '{}' is {}×{}: every criterion must be derived on the same grid",
+                spec.key, raster.width, raster.height
+            ));
+        }
+    }
+
+    // 2. Weighted sum, strict on missing evidence.
+    let total: f64 = method.weights.values().sum();
+    if !total.is_finite() || total <= 0.0 {
+        return Err(format!(
+            "{}: weights must have a positive finite total",
+            method.id
+        ));
+    }
+    let mut weights: Vec<f64> = Vec::with_capacity(derived.len());
+    for (spec, _) in &derived {
+        let weight = method.weights.get(&spec.key).copied().ok_or_else(|| {
+            format!(
+                "{}: criterion '{}' carries no weight; the method is not calibrated for it",
+                method.id, spec.key
+            )
+        })?;
+        weights.push(weight);
+    }
+    let pixels = width as usize * height as usize;
+    let mut scores: Vec<f64> = Vec::with_capacity(pixels);
+    for pixel in 0..pixels {
+        let mut score = 0.0;
+        let mut evidenced = true;
+        for ((_, raster), weight) in derived.iter().zip(&weights) {
+            let value = raster.bands[0][pixel];
+            if !value.is_finite() {
+                evidenced = false;
+                break;
+            }
+            score += value * weight;
+        }
+        scores.push(if evidenced { score / total } else { f64::NAN });
+    }
+
+    // 3. Constraints: a pixel survives only if all of them keep it.
+    let mut keep = vec![true; pixels];
+    let mut applied: Vec<String> = Vec::with_capacity(method.constraints.len());
+    for spec in &method.constraints {
+        let relative = input_for(method, spec, "constraint", inputs, root, &mut index)?;
+        let mask_raster = cached(&mut cache, root, &spec.key, &relative)?;
+        read.insert(spec.key.clone(), relative);
+        if mask_raster.width != width || mask_raster.height != height {
+            return Err(format!(
+                "constraint '{}' is {}×{} but the criteria are {width}×{height}: a mask must be on the same grid as the score",
+                spec.key, mask_raster.width, mask_raster.height
+            ));
+        }
+        let mask = criteria::keep_mask(spec, mask_raster)?;
+        for (kept, keep_pixel) in keep.iter_mut().zip(&mask) {
+            *kept = *kept && *keep_pixel;
+        }
+        applied.push(spec.key.clone());
+    }
+
+    let mut values = vec![f32::NAN; pixels];
+    let mut scored = 0usize;
+    let mut excluded = 0usize;
+    for (pixel, score) in scores.iter().enumerate() {
+        if !score.is_finite() {
+            continue;
+        }
+        if !keep[pixel] {
+            excluded += 1;
+            continue;
+        }
+        values[pixel] = *score as f32;
+        scored += 1;
+    }
+    if scored == 0 {
+        return Err(format!(
+            "{} scores no pixels: every pixel is either absent from a criterion or excluded by {}",
+            method.id,
+            if applied.is_empty() {
+                "no evidence".to_string()
+            } else {
+                applied.join(", ")
+            }
+        ));
+    }
+    let (min, mean, max) = summary(
+        values
+            .iter()
+            .map(|value| f64::from(*value))
+            .filter(|value| value.is_finite()),
+    );
+    let scores_summary = ScoreSummary {
+        min,
+        max,
+        mean,
+        scored,
+        excluded,
+        absent: pixels - scored - excluded,
+    };
+
+    // What each criterion said about the ground that survived, not about the
+    // whole AOI: the latter would credit a criterion for places it never scored.
+    let mut criteria_summaries: Vec<CriterionSummary> = Vec::with_capacity(derived.len());
+    for ((spec, raster), weight) in derived.iter().zip(&weights) {
+        let statistics = summary(raster.bands[0].iter().enumerate().filter_map(
+            |(pixel, value)| {
+                if values[pixel].is_finite() && value.is_finite() {
+                    Some(*value)
+                } else {
+                    None
+                }
+            },
+        ));
+        criteria_summaries.push(CriterionSummary {
+            key: spec.key.clone(),
+            function: spec.function.clone(),
+            params: spec.params.clone(),
+            weight: *weight,
+            min: statistics.0,
+            mean: statistics.1,
+            max: statistics.2,
+        });
+    }
+
+    // 4. The surface, and the note that says how it was made.
+    let output_dir = root.join("outputs");
+    std::fs::create_dir_all(&output_dir)
+        .map_err(|error| format!("cannot create output directory: {error}"))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0);
+    let stem = format!("{}-{stamp}", file_stem(method));
+    let filename = format!("{stem}.tif");
+    let output = format!("outputs/{filename}");
+    // The first criterion's georeferencing is the result's: every criterion was
+    // required onto that grid, and that is the only alignment claim made here.
+    let georef = derived
+        .first()
+        .and_then(|(_, raster)| raster.georef.clone());
+    raster::write_geotiff_f32(
+        &output_dir.join(&filename),
+        width,
+        height,
+        &values,
+        georef.as_ref(),
+    )
+    .map_err(|error| format!("cannot write output raster: {error}"))?;
+
+    let sidecar = format!("outputs/{stem}.json");
+    // What a run cannot promise, said where the surface is read rather than
+    // only in the method file: nothing here checked the inputs against each
+    // other beyond their dimensions.
+    let limitations = format!(
+        "{} Inputs are matched on dimensions only: CRS, geotransform and cell size are not verified, and the cell size used is the engine's configuration ({cell_m} m).",
+        method.limitations.trim_end()
+    );
+    let note = json!({
+        "method": {
+            "id": method.id,
+            "version": method.version,
+            "domain": method.domain,
+            "title": method.title,
+        },
+        "created": chrono::Utc::now().to_rfc3339(),
+        "output": output,
+        "grid": { "width": width, "height": height, "cell_m": cell_m },
+        // Re-deriving the surface needs the inputs, not just the method: a
+        // sidecar that cannot name them documents a number nobody can reproduce.
+        "inputs": read,
+        "weights": method.weights,
+        "criteria": criteria_summaries
+            .iter()
+            .map(|criterion| json!({
+                "key": criterion.key,
+                "fn": criterion.function,
+                "params": criterion.params,
+                "weight": criterion.weight,
+                "min": criterion.min,
+                "mean": criterion.mean,
+                "max": criterion.max,
+            }))
+            .collect::<Vec<_>>(),
+        "constraints": applied,
+        "scores": {
+            "min": scores_summary.min,
+            "max": scores_summary.max,
+            "mean": scores_summary.mean,
+            "scored": scores_summary.scored,
+            "excluded": scores_summary.excluded,
+            "absent": scores_summary.absent,
+        },
+        "needs": method.needs,
+        "limitations": limitations,
+        "review": method.review,
+    });
+    state::write_json(&root.join(&sidecar), &note)
+        .map_err(|error| format!("cannot write the sidecar: {error}"))?;
+
+    Ok(MethodResult {
+        output,
+        method_id: method.id.clone(),
+        method_version: method.version.clone(),
+        sidecar,
+        scores: scores_summary,
+        criteria: criteria_summaries,
+        constraints: applied,
+        limitations,
+    })
+}
+
+/// The output stem: `<domain>-<slug>`, the slug being the method id with its dots
+/// turned into dashes. A shipped id already begins with its domain, so the
+/// prefix is only added when it does not — the file is never
+/// `minerals-minerals-…`.
+fn file_stem(method: &Method) -> String {
+    let slug = method.id.replace('.', "-");
+    if slug.starts_with(&format!("{}-", method.domain)) {
+        slug
+    } else {
+        format!("{}-{slug}", method.domain)
+    }
+}
+
+/// min/mean/max of the values a caller offers, or NaN for an empty surface.
+fn summary(values: impl Iterator<Item = f64>) -> (f64, f64, f64) {
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for value in values {
+        min = min.min(value);
+        max = max.max(value);
+        sum += value;
+        count += 1;
+    }
+    if count == 0 {
+        return (f64::NAN, f64::NAN, f64::NAN);
+    }
+    (min, sum / count as f64, max)
+}
+
+/// The workspace path of one criterion's or constraint's layer.
+///
+/// A caller that named the input wins. One that did not gets the same
+/// filename-level lookup `methods::plan` promised — the two must not disagree
+/// about which file is the DEM — and an input nobody can find is a refusal that
+/// names it, never a run on a substituted layer.
+fn input_for(
+    method: &Method,
+    spec: &CriterionSpec,
+    kind: &str,
+    inputs: &BTreeMap<String, String>,
+    root: &Path,
+    index: &mut Option<Vec<LayerInfo>>,
+) -> Result<String, String> {
+    if let Some(relative) = inputs.get(&spec.key) {
+        return Ok(relative.clone());
+    }
+    let scanned = index.get_or_insert_with(|| {
+        // Filenames only: the AOI bounds and CRS the index reports are not read
+        // here, and nothing in this module claims they describe the layers.
+        layers::scan(root, [0.0, 0.0, 0.0, 0.0], 4326)
+    });
+    methods::find_layer(scanned, spec).ok_or_else(|| {
+        format!(
+            "{}: no {kind} input '{}' ({}); name one in the request or put a layer for it in data/raw or data/external",
+            method.id, spec.key, spec.source
+        )
+    })
+}
+
+/// Decode a workspace raster once, under the same containment rule as
+/// `run_overlay`: inputs live in `data/raw` or `data/external`, and nowhere else.
+fn cached<'a>(
+    cache: &'a mut BTreeMap<String, Raster>,
+    root: &Path,
+    key: &str,
+    relative: &str,
+) -> Result<&'a Raster, String> {
+    if !cache.contains_key(relative) {
+        let path = workspace::resolve(root, relative)?;
+        let safe = workspace::relative(root, &path);
+        if !(safe.starts_with("data/raw/") || safe.starts_with("data/external/")) {
+            return Err(format!(
+                "input '{key}' must be stored under data/raw or data/external"
+            ));
+        }
+        let decoded = raster::decode(&path).map_err(|error| format!("input '{key}': {error}"))?;
+        cache.insert(relative.to_string(), decoded);
+    }
+    Ok(&cache[relative])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+
+    use crate::criteria::Direction;
     use crate::raster::{decode, write_geotiff_f32, GeoRef};
 
     fn raster(width: u32, height: u32, values: Vec<f64>) -> Raster {
@@ -354,6 +747,385 @@ mod tests {
             result.output
         );
         assert!(result.limitations.contains("soil"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "engine-method-{name}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&root).expect("workspace");
+        root
+    }
+
+    fn params(pairs: &[(&str, f64)]) -> BTreeMap<String, f64> {
+        pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), *value))
+            .collect()
+    }
+
+    fn criterion(
+        key: &str,
+        source: &str,
+        function: &str,
+        params: BTreeMap<String, f64>,
+        classes: Vec<i64>,
+    ) -> CriterionSpec {
+        CriterionSpec {
+            key: key.to_string(),
+            source: source.to_string(),
+            function: function.to_string(),
+            direction: Direction::Benefit,
+            params,
+            classes,
+            excludes: Vec::new(),
+            match_key: false,
+        }
+    }
+
+    /// Two optical criteria on one grid and one land-cover mask: the smallest
+    /// method that still exercises weighting, NoData and exclusion.
+    fn test_method() -> Method {
+        Method {
+            id: "minerals.orogenic-gold".to_string(),
+            version: "1.0.0".to_string(),
+            domain: "minerals".to_string(),
+            title: "Test method".to_string(),
+            summary: "Two criteria, one mask.".to_string(),
+            criteria: vec![
+                criterion(
+                    "iron_oxide",
+                    "optical",
+                    "linear",
+                    params(&[("min", 0.0), ("max", 1.0)]),
+                    Vec::new(),
+                ),
+                criterion(
+                    "ferrous_mafic",
+                    "optical",
+                    "linear",
+                    params(&[("min", 0.0), ("max", 1.0)]),
+                    Vec::new(),
+                ),
+            ],
+            // `keep_mask` keeps what it names, so an exclusion lists the
+            // classes that survive it: 10 (tree cover) yes, 80 (water) no.
+            constraints: vec![criterion(
+                "open_water",
+                "landcover",
+                "class",
+                BTreeMap::new(),
+                vec![10],
+            )],
+            weights: BTreeMap::from([
+                ("iron_oxide".to_string(), 0.75),
+                ("ferrous_mafic".to_string(), 0.25),
+            ]),
+            needs: json!({}),
+            limitations: "Scores the test grid and nothing else.".to_string(),
+            review: "field_verification_required".to_string(),
+        }
+    }
+
+    /// A 3×3 AOI where one criterion is missing a pixel and one corner is open
+    /// water, written the way a workspace holds its layers.
+    fn write_method_inputs(root: &Path) {
+        std::fs::create_dir_all(root.join("data/raw")).expect("input directory");
+        let alpha = [1.0, 1.0, 0.5, 0.5, 0.25, 0.75, 0.0, 1.0, 0.5];
+        let beta = [1.0, 0.5, f64::NAN, 0.5, 0.75, 0.25, 1.0, 0.0, 0.5];
+        let cover = [80.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0];
+        for (name, values) in [
+            ("s2_iron_oxide", alpha),
+            ("s2_ferrous_mafic", beta),
+            ("landcover", cover),
+        ] {
+            let values: Vec<f32> = values.iter().map(|value| *value as f32).collect();
+            write_geotiff_f32(
+                &root.join(format!("data/raw/{name}.tif")),
+                3,
+                3,
+                &values,
+                None,
+            )
+            .expect("write input");
+        }
+    }
+
+    fn named_inputs() -> BTreeMap<String, String> {
+        BTreeMap::from([
+            (
+                "iron_oxide".to_string(),
+                "data/raw/s2_iron_oxide.tif".to_string(),
+            ),
+            (
+                "ferrous_mafic".to_string(),
+                "data/raw/s2_ferrous_mafic.tif".to_string(),
+            ),
+            (
+                "open_water".to_string(),
+                "data/raw/landcover.tif".to_string(),
+            ),
+        ])
+    }
+
+    #[test]
+    fn a_method_run_is_the_weighted_sum_of_its_criteria() {
+        let root = scratch("run");
+        write_method_inputs(&root);
+        let method = test_method();
+        let result = run_method(&method, &root, &named_inputs(), 30.0).expect("method run");
+
+        let output = decode(&root.join(&result.output)).expect("read output");
+        let scored = &output.bands[0];
+        assert_eq!(scored.len(), 9);
+        // 0.75 · iron_oxide + 0.25 · ferrous_mafic, pixel for pixel.
+        assert!((scored[1] - 0.875).abs() < 1e-6, "{}", scored[1]);
+        assert!((scored[4] - 0.375).abs() < 1e-6, "{}", scored[4]);
+        assert!((scored[7] - 0.75).abs() < 1e-6, "{}", scored[7]);
+        assert!((scored[8] - 0.5).abs() < 1e-6, "{}", scored[8]);
+
+        assert_eq!(result.scores.scored, 7);
+        assert_eq!(result.scores.excluded, 1);
+        assert!((result.scores.min - 0.25).abs() < 1e-6);
+        assert!((result.scores.max - 0.875).abs() < 1e-6);
+        assert!((result.scores.mean - 3.875 / 7.0).abs() < 1e-6);
+        assert_eq!(result.constraints, vec!["open_water".to_string()]);
+        assert_eq!(result.criteria.len(), 2);
+        assert_eq!(result.criteria[0].key, "iron_oxide");
+        assert!((result.criteria[0].weight - 0.75).abs() < 1e-9);
+        // What that criterion said about the ground that survived.
+        assert!((result.criteria[0].min - 0.0).abs() < 1e-9);
+        assert!((result.criteria[0].max - 1.0).abs() < 1e-9);
+        assert!((result.criteria[0].mean - 4.0 / 7.0).abs() < 1e-6);
+
+        // The same inputs score the same numbers every time.
+        let again = run_method(&method, &root, &named_inputs(), 30.0).expect("second run");
+        assert_eq!(again.scores.scored, result.scores.scored);
+        assert_eq!(again.scores.excluded, result.scores.excluded);
+        assert!((again.scores.mean - result.scores.mean).abs() < 1e-12);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_pixel_missing_from_one_criterion_is_absent_not_zero() {
+        let root = scratch("nodata");
+        write_method_inputs(&root);
+        let result = run_method(&test_method(), &root, &named_inputs(), 30.0).expect("method run");
+        let output = decode(&root.join(&result.output)).expect("read output");
+        // The mask keeps this pixel; the criterion has no evidence for it, so
+        // the score says nothing rather than calling it a poor site.
+        assert!(output.bands[0][2].is_nan());
+        assert_eq!(result.scores.scored, 7);
+        assert_eq!(result.scores.excluded, 1);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_constraint_excludes_ground_even_where_it_scores_best() {
+        let root = scratch("constraint");
+        write_method_inputs(&root);
+        let mut unmasked = test_method();
+        unmasked.constraints.clear();
+        let open = run_method(&unmasked, &root, &named_inputs(), 30.0).expect("unmasked run");
+        let surface = decode(&root.join(&open.output)).expect("read unmasked output");
+        // The corner is the best ground in the AOI — until the mask cuts it.
+        assert!((surface.bands[0][0] - 1.0).abs() < 1e-6);
+        assert_eq!(open.scores.excluded, 0);
+        assert_eq!(open.scores.scored, 8);
+
+        let masked = run_method(&test_method(), &root, &named_inputs(), 30.0).expect("masked run");
+        let surface = decode(&root.join(&masked.output)).expect("read masked output");
+        assert!(surface.bands[0][0].is_nan());
+        assert_eq!(masked.scores.excluded, 1);
+        assert_eq!(masked.scores.scored, 7);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_method_run_writes_a_sidecar_naming_the_method_and_its_weights() {
+        let root = scratch("sidecar");
+        write_method_inputs(&root);
+        // No inputs named: the run resolves the same files the plan promises.
+        let result = run_method(&test_method(), &root, &BTreeMap::new(), 30.0).expect("method run");
+        assert!(
+            result.output.starts_with("outputs/minerals-orogenic-gold-"),
+            "{}",
+            result.output
+        );
+        assert!(result.output.ends_with(".tif"));
+        assert_eq!(
+            result.sidecar,
+            format!("{}.json", result.output.trim_end_matches(".tif"))
+        );
+        assert_eq!(result.method_id, "minerals.orogenic-gold");
+        assert_eq!(result.method_version, "1.0.0");
+
+        let text = std::fs::read_to_string(root.join(&result.sidecar)).expect("read sidecar");
+        let note: Value = serde_json::from_str(&text).expect("sidecar is JSON");
+        assert_eq!(note["method"]["id"], json!("minerals.orogenic-gold"));
+        assert_eq!(note["method"]["version"], json!("1.0.0"));
+        assert_eq!(note["grid"]["cell_m"], json!(30.0));
+        assert_eq!(note["weights"]["iron_oxide"], json!(0.75));
+        assert_eq!(note["constraints"], json!(["open_water"]));
+        assert_eq!(note["scores"]["scored"], json!(7));
+        assert_eq!(note["scores"]["excluded"], json!(1));
+        assert_eq!(note["scores"]["absent"], json!(1));
+        // The three classes account for the whole 3x3 grid: no pixel vanishes
+        // from the arithmetic, which is the point of reporting `absent` at all.
+        let counted: u64 = ["scored", "excluded", "absent"]
+            .iter()
+            .map(|field| note["scores"][*field].as_u64().expect("count"))
+            .sum();
+        assert_eq!(counted, 9);
+        // Provenance: the sidecar names the file behind each criterion and how
+        // it was turned into a surface.
+        assert_eq!(
+            note["inputs"]["iron_oxide"],
+            json!("data/raw/s2_iron_oxide.tif")
+        );
+        assert!(note["created"].as_str().expect("timestamp").contains('T'));
+        assert_eq!(note["criteria"][0]["key"], json!("iron_oxide"));
+        let spec = &test_method().criteria[0];
+        assert_eq!(note["criteria"][0]["fn"], json!(spec.function));
+        assert_eq!(note["criteria"][0]["params"], json!(spec.params));
+        // The note repeats the method's own limitations and then adds the one
+        // thing the engine cannot certify: that the inputs line up on the ground.
+        let limitations = note["limitations"].as_str().expect("limitations text");
+        assert!(limitations.starts_with(test_method().limitations.trim_end()));
+        assert!(limitations.contains("CRS, geotransform and cell size are not verified"));
+        assert!(limitations.contains("(30 m)"));
+        assert_eq!(
+            result.limitations, limitations,
+            "the sidecar and the response must say the same thing"
+        );
+        // A run without a named input still reported the score the plan
+        // implied: 0.875 in the north-east pixel.
+        assert!(note["scores"]["max"].as_f64().unwrap_or(0.0) > 0.87);
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_method_run_names_both_criteria_when_the_grids_disagree() {
+        let root = scratch("grid");
+        std::fs::create_dir_all(root.join("data/raw")).expect("input directory");
+        write_geotiff_f32(
+            &root.join("data/raw/s2_iron_oxide.tif"),
+            3,
+            3,
+            &[0.5; 9],
+            None,
+        )
+        .expect("write");
+        write_geotiff_f32(
+            &root.join("data/raw/s2_ferrous_mafic.tif"),
+            2,
+            2,
+            &[0.5; 4],
+            None,
+        )
+        .expect("write");
+        write_geotiff_f32(&root.join("data/raw/landcover.tif"), 3, 3, &[10.0; 9], None)
+            .expect("write");
+        let error = run_method(&test_method(), &root, &BTreeMap::new(), 30.0)
+            .expect_err("mismatched grids");
+        assert!(error.contains("iron_oxide"), "{error}");
+        assert!(error.contains("ferrous_mafic"), "{error}");
+        assert!(error.contains("same grid"), "{error}");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn a_method_run_without_its_layers_says_which_one_is_missing() {
+        let root = scratch("empty");
+        let error = run_method(&test_method(), &root, &BTreeMap::new(), 30.0)
+            .expect_err("no layers at all");
+        assert!(error.contains("iron_oxide"), "{error}");
+        assert!(error.contains("data/raw or data/external"), "{error}");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn every_shipped_method_runs_over_synthetic_layers() {
+        // The roster is data, so this is the test that keeps it runnable: each
+        // shipped criterion is derived by the real `criteria::derive`, on a
+        // grid where a DEM has relief, land cover has a class the mask keeps,
+        // and every optical index is a 0-1 surface named for its criterion.
+        let cover = [10.0, 20.0, 30.0, 40.0, 60.0, 70.0, 95.0, 10.0, 20.0];
+        let elevation = [100.0, 110.0, 125.0, 98.0, 112.0, 140.0, 96.0, 105.0, 130.0];
+        let index = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+        let as_f32 = |values: &[f64]| {
+            values
+                .iter()
+                .map(|value| *value as f32)
+                .collect::<Vec<f32>>()
+        };
+        for method in methods::all().expect("the shipped roster loads") {
+            let root = scratch(&format!("shipped-{}", method.id.replace('.', "-")));
+            std::fs::create_dir_all(root.join("data/raw")).expect("input directory");
+            for (name, values) in [("dem", elevation), ("landcover", cover)] {
+                write_geotiff_f32(
+                    &root.join(format!("data/raw/{name}.tif")),
+                    3,
+                    3,
+                    &as_f32(&values),
+                    None,
+                )
+                .expect("write input");
+            }
+            for criterion in &method.criteria {
+                if criterion.source != "optical" {
+                    continue;
+                }
+                let relative = format!("data/raw/s2_{}.tif", criterion.key);
+                write_geotiff_f32(&root.join(&relative), 3, 3, &as_f32(&index), None)
+                    .expect("write index");
+            }
+            let result = run_method(&method, &root, &BTreeMap::new(), 30.0)
+                .unwrap_or_else(|error| panic!("{} cannot run: {error}", method.id));
+            assert!(result.scores.scored > 0, "{} scored nothing", method.id);
+            assert_eq!(result.method_id, method.id);
+            assert_eq!(result.method_version, method.version);
+            assert!(
+                result
+                    .output
+                    .starts_with(&format!("outputs/{}-", method.domain)),
+                "{}",
+                result.output
+            );
+            assert_eq!(result.criteria.len(), method.criteria.len());
+            assert_eq!(
+                result.constraints,
+                method
+                    .constraints
+                    .iter()
+                    .map(|c| c.key.clone())
+                    .collect::<Vec<_>>()
+            );
+            assert!(
+                root.join(&result.sidecar).is_file(),
+                "{}/{}",
+                method.id,
+                result.sidecar
+            );
+            std::fs::remove_dir_all(root).ok();
+        }
+    }
+
+    #[test]
+    fn a_method_input_outside_the_workspace_folders_is_refused() {
+        let root = scratch("outside");
+        write_method_inputs(&root);
+        let mut inputs = named_inputs();
+        inputs.insert(
+            "iron_oxide".to_string(),
+            "outputs/iron_oxide.tif".to_string(),
+        );
+        let error = run_method(&test_method(), &root, &inputs, 30.0)
+            .expect_err("an output is not an input");
+        assert!(error.contains("data/raw or data/external"), "{error}");
         std::fs::remove_dir_all(root).ok();
     }
 }

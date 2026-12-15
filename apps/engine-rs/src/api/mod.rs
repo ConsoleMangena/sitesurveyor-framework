@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::Extension;
-use axum::extract::{Path as AxumPath, Query, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::sse::{Event, Sse};
@@ -157,6 +157,25 @@ fn capabilities(_state: &AppState) -> Value {
     })
 }
 
+/// The two routes that take a whole file, held apart from the rest because
+/// they are the only ones allowed past axum's 2 MB body cap — and 2 MB is
+/// smaller than any GeoTIFF worth bringing into a workspace.
+///
+/// The limit lives on this router rather than on `guarded` on purpose: opened
+/// on the router it would let every JSON route buffer half a gigabyte, which
+/// is a DoS surface nobody asked for. `router()` merges this back in before
+/// its `require_token` layer, so these two stay behind the same guard.
+fn upload_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/layers/upload", post(layer_upload))
+        .route("/ws/upload", post(files::ws_upload).put(files::ws_upload))
+        // Sized to the engine's own ceiling so this limit never answers first:
+        // a request declaring more than `MAX_UPLOAD_BYTES` has to reach
+        // `files::reject_oversized` and get the engine's own 413 message
+        // instead of axum's bare one.
+        .layer(DefaultBodyLimit::max(files::MAX_UPLOAD_BYTES as usize))
+}
+
 /// The whole engine, with CORS for a browser Sandbox and a trace per request.
 pub fn router(state: Arc<AppState>) -> Router {
     let cors = cors_layer(&state.config.cors_origin);
@@ -166,11 +185,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sources", get(sources))
         .route("/presets", get(presets))
         .route("/constraints", get(constraints))
+        .route("/methods", get(methods_route))
+        .route("/methods/:id", get(method_route))
+        .route("/methods/:id/plan", get(method_plan_route))
+        .route("/methods/:id/run", post(method_run_route))
         .route("/coverage", get(coverage))
         .route("/weights", get(weights_route).post(set_weights))
         .route("/target", post(set_target))
         .route("/layers", get(scan_layers))
-        .route("/layers/upload", post(layer_upload))
         .route("/layers/:id/stats", get(layer_stats))
         .route("/layers/:id", delete(layer_delete))
         .route("/tiles/:layer/:z/:x/:y", get(tiles::tile))
@@ -187,7 +209,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/ws/rename", post(files::ws_rename))
         .route("/ws/move", post(files::ws_move))
         .route("/ws/copy", post(files::ws_copy))
-        .route("/ws/upload", post(files::ws_upload).put(files::ws_upload))
         .route(
             "/ws/text",
             get(files::ws_text)
@@ -207,6 +228,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/jobs", get(job_list))
         .route("/jobs/:id", get(job_info))
         .route("/jobs/:id/events", get(job_events))
+        // Merged before the guard below, so `require_token` wraps the upload
+        // routes too; each keeps the wider body limit it carries itself.
+        .merge(upload_routes())
         .layer(middleware::from_fn_with_state(state.clone(), require_token));
 
     Router::new()
@@ -519,6 +543,157 @@ async fn presets() -> Json<Value> {
 
 async fn constraints() -> Json<Value> {
     Json(catalogue::constraints())
+}
+
+/// `GET /methods` — the ready-made analyses this engine provides, grouped by
+/// domain. Data, not code paths: the roster is `data/methods.json`.
+async fn methods_route() -> Result<Json<Value>, ApiError> {
+    crate::methods::list_json()
+        .map(Json)
+        .map_err(ApiError::internal)
+}
+
+/// `GET /methods/:id` — one method's full card: criteria, weights, constraints,
+/// requirements and the limitations the operator has to read.
+async fn method_route(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, ApiError> {
+    let method = crate::methods::get(&id).map_err(ApiError::bad_request)?;
+    Ok(Json(crate::methods::method_json(&method)))
+}
+
+/// `GET /methods/:id/plan` — for this AOI: what the method needs, and what the
+/// workspace already holds.
+///
+/// The match is made on filenames, so it can say "there is a DEM here"; it
+/// cannot say the DEM is in the right projection. A run that turns out to
+/// disagree is refused there, with the two layers named.
+async fn method_plan_route(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let method = crate::methods::get(&id).map_err(ApiError::bad_request)?;
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let found = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg);
+    Ok(Json(crate::methods::plan(&method, &found)))
+}
+
+/// `POST /methods/:id/run` — derive each criterion, weight it, cut the
+/// constraints out, and write the surface plus the sidecar that says how it was
+/// made.
+///
+/// The body is optional: without it the run uses exactly what `/plan` found.
+/// `{"inputs": {key: "data/external/x.tif"}}` overrides an input, and
+/// `{"weights": {key: 0.4}}` overrides the method's calibration — which has to
+/// still sum to 1, because a method whose weights do not is a different method.
+async fn method_run_route(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    AxumPath(id): AxumPath<String>,
+    payload: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let mut method = crate::methods::get(&id).map_err(ApiError::bad_request)?;
+    let payload = payload.map(|Json(value)| value).unwrap_or(Value::Null);
+
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let found = layers::scan(&ws.root, aoi.bbox_wgs84, aoi.epsg);
+
+    // What the plan found, unless the operator named paths of their own.
+    let mut inputs: BTreeMap<String, String> = BTreeMap::new();
+    let plan = crate::methods::plan(&method, &found);
+    // Criteria and masks alike: both come from the same resolution the plan
+    // showed, so a card that says "found" and a run that says "no input" cannot
+    // disagree about the same file.
+    let planned = ["criterionInputs", "constraintInputs"]
+        .iter()
+        .filter_map(|field| plan.get(field).and_then(Value::as_array))
+        .flatten()
+        .collect::<Vec<_>>();
+    for entry in planned {
+        let present = entry
+            .get("present")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !present {
+            continue;
+        }
+        if let (Some(key), Some(layer)) = (
+            entry.get("key").and_then(Value::as_str),
+            entry.get("layer").and_then(Value::as_str),
+        ) {
+            inputs.insert(key.to_string(), layer.to_string());
+        }
+    }
+    if let Some(overrides) = payload.get("inputs").and_then(Value::as_object) {
+        for (key, value) in overrides {
+            let path = value.as_str().ok_or_else(|| {
+                ApiError::bad_request(format!("input '{key}' must be a workspace path"))
+            })?;
+            inputs.insert(key.clone(), path.to_string());
+        }
+    }
+
+    if let Some(overrides) = payload.get("weights").and_then(Value::as_object) {
+        for (key, value) in overrides {
+            if !method.weights.contains_key(key) {
+                return Err(ApiError::bad_request(format!(
+                    "'{key}' is not a criterion of {}",
+                    method.id
+                )));
+            }
+            let weight = value
+                .as_f64()
+                .ok_or_else(|| ApiError::bad_request(format!("weight '{key}' must be a number")))?;
+            // The loader refuses these in the shipped file; a request body must
+            // not be able to smuggle in a weight the loader would have rejected.
+            if !weight.is_finite() || !(0.0..=1.0).contains(&weight) {
+                return Err(ApiError::bad_request(format!(
+                    "weight '{key}' must be between 0 and 1 (received {weight})"
+                )));
+            }
+            method.weights.insert(key.clone(), weight);
+        }
+        let total: f64 = method.weights.values().sum();
+        if !total.is_finite() || (total - 1.0).abs() > 0.01 {
+            return Err(ApiError::bad_request(format!(
+                "weights must sum to 1 (received {total:.3})"
+            )));
+        }
+    }
+
+    let result = crate::analysis::run_method(&method, &ws.root, &inputs, state.config.cell_m)
+        .map_err(run_error)?;
+    let criteria: Vec<Value> = result
+        .criteria
+        .iter()
+        .map(|criterion| {
+            json!({
+                "key": criterion.key,
+                "weight": criterion.weight,
+                "min": criterion.min,
+                "mean": criterion.mean,
+                "max": criterion.max,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "output": result.output,
+        "methodId": result.method_id,
+        "methodVersion": result.method_version,
+        "sidecar": result.sidecar,
+        "scores": {
+            "min": result.scores.min,
+            "max": result.scores.max,
+            "mean": result.scores.mean,
+            "scored": result.scores.scored,
+            "excluded": result.scores.excluded,
+            "absent": result.scores.absent,
+        },
+        "criteria": criteria,
+        "constraints": result.constraints,
+        "limitations": result.limitations,
+    })))
 }
 
 async fn weights_route(
@@ -1009,6 +1184,23 @@ async fn run_dispatch(
     )
     .map_err(ApiError::bad_request)?;
     Ok(Json(json!(result)))
+}
+
+/// A run's failure, classified: a workspace that will not take the write is the
+/// engine's problem (500), not the operator's (400).
+fn run_error(message: String) -> ApiError {
+    let writable = [
+        "cannot create output directory",
+        "cannot write output raster",
+        "cannot write the sidecar",
+    ]
+    .iter()
+    .any(|prefix| message.starts_with(prefix));
+    if writable {
+        ApiError::internal(message)
+    } else {
+        ApiError::bad_request(message)
+    }
 }
 
 async fn start_fetch(
@@ -1979,6 +2171,122 @@ mod tests {
             final_status, "error",
             "soil has no prepared inputs here, so the job must say so"
         );
+
+        // The methods library: roster, card, plan, then a run that has to write
+        // the surface and a sidecar that admits what it did not check.
+        let roster: Value = auth(client.get(format!("{base}/methods")))
+            .send()
+            .await
+            .expect("methods")
+            .json()
+            .await
+            .expect("methods json");
+        assert_eq!(roster["domains"].as_array().expect("domains").len(), 4);
+        assert!(
+            roster["version"].is_string(),
+            "the roster carries a version"
+        );
+        let minerals = roster["domains"]
+            .as_array()
+            .expect("domains")
+            .iter()
+            .find(|domain| domain["domain"] == json!("minerals"))
+            .expect("minerals domain");
+        assert!(minerals["methods"]
+            .as_array()
+            .expect("methods list")
+            .iter()
+            .any(|method| method["id"] == json!("minerals.orogenic-gold")));
+
+        let card: Value = auth(client.get(format!("{base}/methods/minerals.orogenic-gold")))
+            .send()
+            .await
+            .expect("method card")
+            .json()
+            .await
+            .expect("card json");
+        assert_eq!(card["criteria"].as_array().expect("criteria").len(), 4);
+        assert_eq!(card["weights"]["iron_oxide"], json!(0.34));
+
+        let unknown = auth(client.get(format!("{base}/methods/not.a-method")))
+            .send()
+            .await
+            .expect("unknown method");
+        assert_eq!(unknown.status().as_u16(), 400);
+
+        let plan: Value = auth(client.get(format!("{base}/methods/minerals.orogenic-gold/plan")))
+            .send()
+            .await
+            .expect("plan")
+            .json()
+            .await
+            .expect("plan json");
+        assert!(plan["inputs"].is_array(), "the plan lists its sources");
+        assert_eq!(
+            plan["criterionInputs"]
+                .as_array()
+                .expect("criterionInputs")
+                .len(),
+            4
+        );
+
+        // Four criteria and two land-cover masks, all on the AOI's grid.
+        let mut method_inputs = serde_json::Map::new();
+        for name in [
+            "iron_oxide",
+            "hydroxyl_clay",
+            "ferrous_mafic",
+            "relative_relief",
+        ] {
+            let rel = format!("data/external/{name}.tif");
+            write_geotiff_f32(&root.join(&rel), 10, 10, &[0.5f32; 100], Some(&georef))
+                .expect("write criterion");
+            method_inputs.insert(name.to_string(), json!(rel));
+        }
+        write_geotiff_f32(
+            &root.join("data/external/lc.tif"),
+            10,
+            10,
+            &[10f32; 100],
+            Some(&georef),
+        )
+        .expect("write land cover");
+        method_inputs.insert("open_water".to_string(), json!("data/external/lc.tif"));
+        method_inputs.insert("builtup".to_string(), json!("data/external/lc.tif"));
+        let happened: Value =
+            auth(client.post(format!("{base}/methods/minerals.orogenic-gold/run")))
+                .json(&json!({ "inputs": method_inputs }))
+                .send()
+                .await
+                .expect("method run")
+                .json()
+                .await
+                .expect("method run json");
+        assert_eq!(happened["methodId"], json!("minerals.orogenic-gold"));
+        let output = happened["output"].as_str().expect("output");
+        assert!(
+            output.starts_with("outputs/"),
+            "output stays in the workspace"
+        );
+        assert!(root.join(output).is_file(), "the surface was written");
+        let sidecar = root.join(happened["sidecar"].as_str().expect("sidecar"));
+        assert!(sidecar.is_file(), "the sidecar was written");
+        let note: Value =
+            serde_json::from_str(&std::fs::read_to_string(&sidecar).expect("read sidecar"))
+                .expect("sidecar json");
+        let said = note["limitations"].as_str().expect("limitations");
+        assert!(
+            said.contains("CRS, geotransform and cell size are not verified"),
+            "the sidecar must say what it did not check: {said}"
+        );
+
+        // A weight the loader would refuse cannot arrive through the body.
+        let bad_weight = auth(client.post(format!("{base}/methods/minerals.orogenic-gold/run")))
+            .json(&json!({ "weights": { "iron_oxide": -0.5, "hydroxyl_clay": 1.5 } }))
+            .send()
+            .await
+            .expect("bad weight");
+        assert_eq!(bad_weight.status().as_u16(), 400);
 
         // Layer delete + cache clear round out the formerly-501 file ops.
         let removed = auth(client.request(
