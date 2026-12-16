@@ -338,6 +338,8 @@ pub fn run() {
             keychain_delete,
             show_notification,
             engine::workbench_open,
+            // So a settings page can hide "Open Sandbox" when its window is up.
+            engine::workbench_is_open,
             // The Sandbox's local engine: `status` is a read, `start` pulls the
             // image and runs the container, `stop` takes it down.
             engine::engine_status,

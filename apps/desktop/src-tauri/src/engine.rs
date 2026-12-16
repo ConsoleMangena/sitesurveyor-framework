@@ -238,6 +238,18 @@ pub async fn workbench_open(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the Sandbox window is up right now.
+///
+/// `workbench_open` is idempotent — it focuses the window instead of making a
+/// second one — but a settings page cannot know that, and an "Open Sandbox"
+/// button beside an already-open Sandbox invites a click that appears to do
+/// nothing. The window is the only truth here: it exists in this process's
+/// window map, or it does not.
+#[tauri::command]
+pub fn workbench_is_open(app: AppHandle) -> bool {
+    app.get_webview_window(WORKBENCH_WINDOW).is_some()
+}
+
 /// How to reach a container daemon: a named pipe on Windows, a unix socket on
 /// macOS/Linux, or plain HTTP for a remote `DOCKER_HOST`.
 #[derive(Debug, Clone)]

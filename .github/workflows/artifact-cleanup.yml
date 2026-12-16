@@ -1,0 +1,55 @@
+name: Artifact hygiene
+
+# Build artifacts pile up faster than anything else in a repository: every push
+# leaves a coverage report, a scan result and a web bundle behind, and a month of
+# them is most of a gigabyte. This keeps the newest few of each kind — enough to
+# read the last builds — and deletes the rest on a schedule rather than by hand.
+
+on:
+  schedule:
+    # 04:17 UTC every Monday, off the hour so it does not race a release.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Keep the newest few of each artifact name
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          # Five of each: enough for the last builds of every job, far from a
+          # month of coverage reports.
+          KEEP_PER_NAME: "5"
+        run: |
+          set -euo pipefail
+
+          # List first, delete after: deleting while paginating shifts the pages
+          # under the reader and silently skips entries.
+          gh api "repos/${REPO}/actions/artifacts?per_page=100" --paginate \
+            --jq '.artifacts[] | [.name, .created_at, .id] | @tsv' \
+            | sort -t$'\t' -k1,1 -k2,2r > artifacts.tsv
+
+          # keep the first KEEP_PER_NAME rows of each name, delete the rest
+          awk -F'\t' -v keep="${KEEP_PER_NAME}" '
+            { seen[$1]++; if (seen[$1] > keep) print $3 }
+          ' artifacts.tsv > delete.txt
+
+          removed=0
+          skipped=0
+          while read -r id; do
+            [ -z "${id:-}" ] && continue
+            if gh api -X DELETE "repos/${REPO}/actions/artifacts/${id}" >/dev/null 2>&1; then
+              removed=$((removed + 1))
+            else
+              skipped=$((skipped + 1))
+            fi
+          done < delete.txt
+
+          echo "removed ${removed} artifact(s); ${skipped} could not be removed" | tee -a "$GITHUB_STEP_SUMMARY"
