@@ -9,6 +9,7 @@
 pub mod files;
 pub mod layers;
 pub mod tiles;
+pub mod tools;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -102,7 +103,10 @@ impl IntoResponse for ApiError {
 }
 
 /// The workspace a request is scoped to (the auth middleware resolved it).
-fn ws_of(state: &Arc<AppState>, ws_id: &WorkspaceId) -> Result<Arc<WorkspaceState>, ApiError> {
+pub(crate) fn ws_of(
+    state: &Arc<AppState>,
+    ws_id: &WorkspaceId,
+) -> Result<Arc<WorkspaceState>, ApiError> {
     state
         .workspace(&ws_id.0)
         .map_err(|error| ApiError::internal(error.to_string()))
@@ -137,7 +141,17 @@ fn capabilities(_state: &AppState) -> Value {
         || std::env::var("ENGINE_SUPABASE_SERVICE_ROLE_KEY").is_ok();
     json!({
         "fetch": true,
+        "scenes": true,
         "run": true,
+        "align": true,
+        "mosaic": true,
+        "derive": true,
+        "report": true,
+        "composite": true,
+        "delta": true,
+        "runs": true,
+        "timeseries": true,
+        "basemap": true,
         "run_categories": catalogue::CATEGORIES,
         "jobs": true,
         "indices": true,
@@ -146,7 +160,6 @@ fn capabilities(_state: &AppState) -> Value {
         "identify": true,
         "geodetic": true,
         "sites": true,
-        "timeseries": true,
         "dossier": true,
         "layer_upload": true,
         "layer_delete": true,
@@ -183,6 +196,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     let guarded = Router::new()
         .route("/status", get(status))
         .route("/sources", get(sources))
+        .route("/scenes", get(scenes))
         .route("/presets", get(presets))
         .route("/constraints", get(constraints))
         .route("/methods", get(methods_route))
@@ -205,6 +219,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/artifacts/restore", post(restore_artifact))
         .route("/ws", get(files::ws_listing).delete(files::ws_delete))
         .route("/ws/download", get(files::ws_download))
+        .route("/ws/archive", get(tools::ws_archive))
         .route("/ws/folder", post(files::ws_folder))
         .route("/ws/rename", post(files::ws_rename))
         .route("/ws/move", post(files::ws_move))
@@ -216,14 +231,21 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .put(files::ws_save_text),
         )
         .route("/settings/secrets", get(secrets_route).post(set_secrets))
-        .route("/settings/token", post(set_token))
         .route("/outcomes", get(outcomes).post(record_outcome))
         .route("/cache/clear", post(clear_cache))
         .route("/fetch", post(start_fetch))
         .route("/indices", post(start_indices))
+        .route("/align", post(tools::start_align))
+        .route("/mosaic", post(tools::start_mosaic))
+        .route("/derive", post(tools::start_derive))
+        .route("/composite", post(tools::start_composite))
+        .route("/delta", post(tools::start_delta))
+        .route("/runs", get(tools::runs_route))
+        .route("/timeseries", get(tools::timeseries_route))
+        .route("/basemap.png", get(tools::basemap_route))
+        .route("/report", post(tools::start_report))
         .route("/layers/clip", post(start_clip))
         .route("/run", post(run_dispatch))
-        .route("/timeseries", post(start_timeseries))
         .route("/dossier", post(start_dossier))
         .route("/jobs", get(job_list))
         .route("/jobs/:id", get(job_info))
@@ -371,15 +393,7 @@ fn directory_size(directory: &std::path::Path) -> (u64, u64) {
     (bytes, files)
 }
 
-fn coverage_for(ws: &WorkspaceState, lat: f64, lon: f64, half_deg: f64) -> Value {
-    let saved = state::read_json(&ws.secrets_path()).unwrap_or(Value::Null);
-    let has_de_africa = saved
-        .get("de_africa_token")
-        .and_then(Value::as_str)
-        .map(|token| !token.trim().is_empty())
-        .unwrap_or(false)
-        || std::env::var("DEAFRICA_SANDBOX_API_KEY").is_ok();
-
+fn coverage_for(_ws: &WorkspaceState, lat: f64, lon: f64, half_deg: f64) -> Value {
     json!({
         "latitude": lat,
         "longitude": lon,
@@ -388,12 +402,8 @@ fn coverage_for(ws: &WorkspaceState, lat: f64, lon: f64, half_deg: f64) -> Value
             {
                 "id": "de_africa",
                 "label": "Digital Earth Africa",
-                "available": has_de_africa,
-                "detail": if has_de_africa {
-                    "a workspace token is saved; Sentinel-2, Landsat, DEM and land cover are served from here"
-                } else {
-                    "no DE Africa token saved — add one in Settings → Secrets"
-                },
+                "available": true,
+                "detail": "public WCS, no credential needed: Sentinel-2 annual, DEM and land cover",
             },
             {
                 "id": "copernicus_dem",
@@ -409,7 +419,7 @@ fn coverage_for(ws: &WorkspaceState, lat: f64, lon: f64, half_deg: f64) -> Value
             },
         ],
         "recommended": "de_africa",
-        "note": "Which coverages can serve this AOI. DE Africa WCS is tried first when a token is saved; the public STAC fallback serves DEM, landcover and Sentinel-2 without one.",
+        "note": "Which coverages can serve this AOI. DE Africa WCS is tried first and needs no key; the public STAC fallback serves DEM, landcover and Sentinel-2 if it declines the AOI.",
     })
 }
 
@@ -425,13 +435,6 @@ async fn health(
     let (raw_bytes, raw_files) = directory_size(&ws.raw_dir());
     let (out_bytes, out_files) = directory_size(&ws.out_dir());
     let aoi = ws.aoi_info(config.cell_m);
-    let saved = state::read_json(&ws.secrets_path()).unwrap_or(Value::Null);
-    let has_api_key = saved
-        .get("de_africa_token")
-        .and_then(Value::as_str)
-        .map(|token| !token.trim().is_empty())
-        .unwrap_or(false)
-        || std::env::var("DEAFRICA_SANDBOX_API_KEY").is_ok();
     let sources = catalogue::sources();
 
     Json(json!({
@@ -440,7 +443,6 @@ async fn health(
         "workspace_id": ws.id,
         "aoi": aoi,
         "client": ws.aoi.read().expect("aoi lock").client.clone(),
-        "has_api_key": has_api_key,
         "auth_required": config.token.is_some(),
         "capabilities": capabilities(&state),
         "dirs": {
@@ -518,23 +520,59 @@ async fn status(
         .into_iter()
         .map(|artifact| artifact.name)
         .collect::<Vec<_>>();
-    let saved = state::read_json(&ws.secrets_path()).unwrap_or(Value::Null);
-    let has_api_key = saved
-        .get("de_africa_token")
-        .and_then(Value::as_str)
-        .map(|token| !token.trim().is_empty())
-        .unwrap_or(false)
-        || std::env::var("DEAFRICA_SANDBOX_API_KEY").is_ok();
 
     Ok(Json(json!({
         "categories": categories,
-        "has_api_key": has_api_key,
         "outputs": outputs,
     })))
 }
 
+/// The overpasses this AOI has in a season, clearest first.
+///
+/// A picker reads this instead of asking the operator to know when a satellite
+/// flew over their plot.
+#[derive(Debug, Deserialize)]
+struct SceneQuery {
+    #[serde(default)]
+    year: Option<i64>,
+    #[serde(default)]
+    window: Option<String>,
+}
+
+async fn scenes(
+    State(state): State<Arc<AppState>>,
+    ws_id: Extension<WorkspaceId>,
+    Query(query): Query<SceneQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let ws = ws_of(&state, &ws_id)?;
+    let aoi = ws.aoi_info(state.config.cell_m);
+    let year = query.year.unwrap_or(2023);
+    let window = query.window.unwrap_or_else(|| "annual".to_string());
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_default();
+    let items = crate::fetch::list_scenes(&client, aoi.bbox_wgs84, year, &window, aoi.lat)
+        .await
+        .map_err(ApiError::internal)?;
+    let rows: Vec<Value> = items.iter().map(crate::fetch::scene_row).collect();
+    Ok(Json(json!({
+        "year": year,
+        "window": window,
+        "aoi": { "bbox_wgs84": aoi.bbox_wgs84, "cache_key": aoi.cache_key },
+        "scenes": rows,
+    })))
+}
+
 async fn sources() -> Json<Value> {
-    Json(catalogue::sources())
+    // What a fetch can be asked for rides with the menus: the layers it knows,
+    // and the fields a Sentinel-2 scene can be narrowed to.
+    let mut sources = catalogue::sources();
+    sources["fetch"] = json!({
+        "layers": crate::fetch::FETCH_LAYERS,
+        "optical_fields": crate::fetch::OPTICAL_FIELDS,
+    });
+    Json(sources)
 }
 
 async fn presets() -> Json<Value> {
@@ -662,8 +700,25 @@ async fn method_run_route(
         }
     }
 
-    let result = crate::analysis::run_method(&method, &ws.root, &inputs, state.config.cell_m)
-        .map_err(run_error)?;
+    // A band around the surface, when the caller asks for one: it answers "how
+    // much of this map is my calibration rather than the ground", so it is opt
+    // in — a plain run costs nothing extra and writes exactly what it wrote.
+    let want_spread = payload
+        .get("spread")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let result = if want_spread {
+        crate::analysis::run_method_with_spread(
+            &method,
+            &ws.root,
+            &inputs,
+            state.config.cell_m,
+            true,
+        )
+    } else {
+        crate::analysis::run_method(&method, &ws.root, &inputs, state.config.cell_m)
+    }
+    .map_err(run_error)?;
     let criteria: Vec<Value> = result
         .criteria
         .iter()
@@ -693,6 +748,13 @@ async fn method_run_route(
         "criteria": criteria,
         "constraints": result.constraints,
         "limitations": result.limitations,
+        "spreadOutput": result.spread_output,
+        "spread": result.spread.map(|spread| json!({
+            "min": spread.min,
+            "max": spread.max,
+            "mean": spread.mean,
+            "perturbed": spread.perturbed,
+        })),
     })))
 }
 
@@ -1106,7 +1168,7 @@ async fn run_run_job(
             }
         }
         if !missing.is_empty() {
-            jobs::log(&job, format!("!! {category}: missing prepared inputs {}; fetch them or drop 0-1 rasters named for each into data/raw", missing.join(", ")));
+            jobs::log(&job, format!("!! {category}: missing prepared inputs {}; fetch them or drop 0-1 rasters named for each into data/raw (a product folder is searched too)", missing.join(", ")));
             failures.push(category.clone());
             continue;
         }
@@ -1208,6 +1270,7 @@ async fn start_fetch(
     ws_id: Extension<WorkspaceId>,
     Json(payload): Json<FetchPayload>,
 ) -> Result<Json<Value>, ApiError> {
+    crate::fetch::validate(&payload).map_err(ApiError::bad_request)?;
     let ws = ws_of(&state, &ws_id)?;
     let job = state.jobs.create("fetch", "Fetch coverages", &ws.id);
     jobs::begin(&job);
@@ -1223,31 +1286,10 @@ async fn start_fetch(
     }
 }
 
-async fn start_timeseries(
-    State(state): State<Arc<AppState>>,
-    ws_id: Extension<WorkspaceId>,
-    Json(payload): Json<FetchPayload>,
-) -> Result<Json<Value>, ApiError> {
-    let ws = ws_of(&state, &ws_id)?;
-    let job = state
-        .jobs
-        .create("timeseries", "Time-series inventory", &ws.id);
-    jobs::begin(&job);
-    let state_clone = state.clone();
-    let ws_clone = ws.clone();
-    let job_clone = job.clone();
-    tokio::spawn(async move {
-        crate::fetch::run_timeseries_job(state_clone, ws_clone, job_clone, payload).await;
-    });
-    {
-        let info = job.lock().expect("job lock").info();
-        Ok(Json(info))
-    }
-}
-
 /// `POST /indices` — `{"index": "ndvi"|"ndwi"|"ndbi", "out"?: "<name>.tif"}`.
-/// The required `data/raw/optical_<band>.tif` files are checked before the
-/// job starts, so a missing composite is a 400, not a failed job.
+/// The required `optical_<band>.tif` bands (in `data/raw` or a product folder
+/// below it) are checked before the job starts, so missing imagery is a 400,
+/// not a failed job.
 async fn start_indices(
     State(state): State<Arc<AppState>>,
     ws_id: Extension<WorkspaceId>,
@@ -1638,43 +1680,6 @@ async fn set_secrets(
 }
 
 #[derive(Debug, Deserialize)]
-struct TokenPayload {
-    #[serde(default)]
-    token: String,
-}
-
-/// The DE Africa token a workspace saved: the one credential a survey needs.
-async fn set_token(
-    State(state): State<Arc<AppState>>,
-    ws_id: Extension<WorkspaceId>,
-    Json(payload): Json<TokenPayload>,
-) -> Result<Json<Value>, ApiError> {
-    let ws = ws_of(&state, &ws_id)?;
-    let path = ws.secrets_path();
-    let mut saved = state::read_json(&path).unwrap_or_else(|| json!({}));
-    let stored = saved
-        .as_object_mut()
-        .ok_or_else(|| ApiError::internal("secrets.json is not an object"))?;
-    let token = payload.token.trim().to_string();
-    if token.is_empty() {
-        stored.remove("de_africa_token");
-    } else {
-        stored.insert("de_africa_token".to_string(), Value::String(token));
-    }
-    state::write_json(&path, &saved).map_err(ApiError::internal)?;
-
-    let configured = saved
-        .get("de_africa_token")
-        .and_then(Value::as_str)
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false);
-    Ok(Json(json!({
-        "configured": configured,
-        "source": if configured { "user" } else { "none" },
-    })))
-}
-
-#[derive(Debug, Deserialize)]
 struct OutcomeQuery {
     #[serde(default)]
     category: Option<String>,
@@ -1966,6 +1971,18 @@ mod tests {
             .await
             .expect("layers");
         assert_eq!(refused.status().as_u16(), 401);
+
+        // A fetch that names nothing is refused before a job exists: it used to
+        // download terrain and land cover when imagery was all that was asked
+        // for, and a 400 is cheaper than a surprise download.
+        let unasked = auth(client.post(format!("{base}/fetch")))
+            .json(&json!({ "mode": "missing" }))
+            .send()
+            .await
+            .expect("fetch without layers");
+        assert_eq!(unasked.status().as_u16(), 400);
+        let message = unasked.text().await.expect("body");
+        assert!(message.contains("dem, landcover, optical"), "{message}");
 
         // The file manager round-trip, including the download route the
         // preview pane uses and the upload method the client sends (POST).
@@ -2276,8 +2293,8 @@ mod tests {
                 .expect("sidecar json");
         let said = note["limitations"].as_str().expect("limitations");
         assert!(
-            said.contains("CRS, geotransform and cell size are not verified"),
-            "the sidecar must say what it did not check: {said}"
+            said.contains("nothing was resampled") && said.contains("(30 m)"),
+            "the sidecar must say what it did and did not check: {said}"
         );
 
         // A weight the loader would refuse cannot arrive through the body.

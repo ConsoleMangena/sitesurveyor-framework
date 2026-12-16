@@ -426,11 +426,26 @@ pub fn decode(path: &Path) -> Result<Raster, String> {
         ));
     }
     let band_count = channels(&color);
-    let flat = samples(
-        decoder
-            .read_image()
-            .map_err(|e| format!("{label} could not be decoded: {e}"))?,
-    );
+    let flat = match decoder.read_image() {
+        Ok(image) => samples(image),
+        Err(error) => match crate::unpredict::decode_float_horizontal(path) {
+            // The file is the dialect the crate refuses (32-bit float with
+            // horizontal prediction): read it here rather than telling the
+            // operator their fetched DEM is unreadable.
+            Ok(Some((w, h, band))) if (w, h) == (width, height) => {
+                let georef = read_georef_from(&mut decoder);
+                return Ok(Raster {
+                    width,
+                    height,
+                    bands: vec![band],
+                    band_names: band_names(&color, band_count),
+                    georef,
+                });
+            }
+            Ok(_) => return Err(format!("{label} could not be decoded: {error}")),
+            Err(explained) => return Err(explained),
+        },
+    };
     if flat.len() < pixels * band_count {
         return Err(format!("{label} pixel count does not match its dimensions"));
     }
@@ -497,9 +512,25 @@ pub fn decode_window(path: &Path, window: (u32, u32, u32, u32)) -> Result<Raster
             "{label}: the AOI window cols {col0}..{col1}, rows {row0}..{row1} is empty"
         ));
     }
-    let image = decoder
-        .read_image()
-        .map_err(|e| format!("{label} could not be decoded: {e}"))?;
+    let image = match decoder.read_image() {
+        Ok(image) => image,
+        Err(error) => {
+            return match crate::unpredict::decode_float_horizontal(path) {
+                Ok(Some((w, h, band))) if (w, h) == (width, height) => {
+                    let full = Raster {
+                        width,
+                        height,
+                        bands: vec![band],
+                        band_names: band_names(&color, band_count),
+                        georef: read_georef_from(&mut decoder),
+                    };
+                    Ok(cut_window(&full, (col0, row0, col1, row1)))
+                }
+                Ok(_) => Err(format!("{label} could not be decoded: {error}")),
+                Err(explained) => Err(explained),
+            };
+        }
+    };
     let georef = read_georef_from(&mut decoder);
 
     let extract = |band: usize| -> Vec<f64> {
@@ -546,6 +577,38 @@ pub fn decode_window(path: &Path, window: (u32, u32, u32, u32)) -> Result<Raster
         band_names: band_names(&color, band_count),
         georef,
     })
+}
+
+/// Cut `(col0, row0, col1, row1)` out of a decoded raster, shifting its
+/// georeferencing so pixel (0, 0) of the result is the window's top-left.
+fn cut_window(full: &Raster, window: (u32, u32, u32, u32)) -> Raster {
+    let (col0, row0, col1, row1) = window;
+    let width = (col1 - col0) as usize;
+    let bands = full
+        .bands
+        .iter()
+        .map(|band| {
+            let mut out = Vec::with_capacity(width * (row1 - row0) as usize);
+            for row in row0..row1 {
+                for col in col0..col1 {
+                    out.push(band[row as usize * full.width as usize + col as usize]);
+                }
+            }
+            out
+        })
+        .collect();
+    let georef = full.georef.clone().map(|mut g| {
+        g.origin_x += f64::from(col0) * g.scale_x;
+        g.origin_y += f64::from(row0) * g.scale_y;
+        g
+    });
+    Raster {
+        width: width as u32,
+        height: row1 - row0,
+        bands,
+        band_names: full.band_names.clone(),
+        georef,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -829,5 +892,180 @@ mod tests {
             aoi_pixel_window(&georef, 10, 10, [29.9, -19.4, 30.0, -19.3]),
             (10, 0, 10, 10)
         );
+    }
+
+    /// A TIFF the `tiff` crate refuses: 32-bit float, Predictor 2, one band.
+    ///
+    /// Written by hand because no writer in this tree emits that dialect — and
+    /// the point of the reader is a file the provider sends, not one we made.
+    /// `tile` of `None` writes strips; `lzw` picks LZW over no compression.
+    fn write_float_predictor(
+        path: &Path,
+        width: u32,
+        height: u32,
+        values: &[f32],
+        tile: Option<(u32, u32)>,
+        lzw: bool,
+    ) {
+        assert_eq!(values.len() as u32, width * height);
+
+        // Chunks: a grid of full-size padded tiles, or one strip per row. Both
+        // always have two or more chunks, so the offset array is a real array
+        // rather than the single inline value TIFF allows.
+        let (chunk_w, chunk_h, across, down) = match tile {
+            Some((tw, th)) => (tw, th, width.div_ceil(tw), height.div_ceil(th)),
+            None => (width, 1, 1, height.max(2)),
+        };
+        let mut chunks: Vec<Vec<u8>> = Vec::new();
+        for index in 0..(across * down) {
+            let (cx, cy) = if tile.is_some() {
+                ((index % across) * chunk_w, (index / across) * chunk_h)
+            } else {
+                (0, index * chunk_h)
+            };
+            // Each stored sample is the difference from the one before it in
+            // its row, on the bit pattern — what Predictor 2 means.
+            let mut raw = Vec::with_capacity((chunk_w * chunk_h * 4) as usize);
+            for row in 0..chunk_h {
+                let mut previous: u32 = 0;
+                for sample in 0..chunk_w {
+                    let (x, y) = (cx + sample, cy + row);
+                    let value = if x < width && y < height {
+                        values[(y * width + x) as usize]
+                    } else {
+                        f32::from_bits(previous)
+                    };
+                    let bits = value.to_bits();
+                    raw.extend_from_slice(&bits.wrapping_sub(previous).to_le_bytes());
+                    previous = bits;
+                }
+            }
+            chunks.push(if lzw {
+                weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8)
+                    .encode(&raw)
+                    .expect("LZW encode")
+            } else {
+                raw
+            });
+        }
+        assert!(
+            chunks.len() > 1,
+            "the fixture keeps its offsets in an array"
+        );
+
+        // Classic little-endian TIFF: header, one IFD (tags ascending, as the
+        // format requires), the two offset arrays, then the chunk bytes.
+        let (offsets_tag, counts_tag) = match tile {
+            Some(_) => (324u16, 325u16),
+            None => (273u16, 279u16),
+        };
+        let mut entries: Vec<(u16, u16, u32, u32)> = vec![
+            (256, 4, 1, width),                   // ImageWidth
+            (257, 4, 1, height),                  // ImageLength
+            (258, 3, 1, 32),                      // BitsPerSample
+            (259, 3, 1, if lzw { 5 } else { 1 }), // Compression: LZW or none
+            (262, 3, 1, 1),                       // Photometric: BlackIsZero
+            (277, 3, 1, 1),                       // SamplesPerPixel
+            (284, 3, 1, 1),                       // PlanarConfiguration: chunky
+            (317, 3, 1, 2),                       // Predictor: horizontal
+            (339, 3, 1, 3),                       // SampleFormat: IEEE float
+            (offsets_tag, 4, chunks.len() as u32, 0),
+            (counts_tag, 4, chunks.len() as u32, 0),
+        ];
+        match tile {
+            Some((tw, th)) => {
+                entries.push((322, 4, 1, tw)); // TileWidth
+                entries.push((323, 4, 1, th)); // TileLength
+            }
+            None => entries.push((278, 4, 1, chunk_h)), // RowsPerStrip
+        }
+        entries.sort_by_key(|(tag, ..)| *tag);
+
+        let ifd_size = 2 + 12 * entries.len() as u32 + 4;
+        let offsets_at = 8 + ifd_size;
+        let counts_at = offsets_at + 4 * chunks.len() as u32;
+        let payload_at = counts_at + 4 * chunks.len() as u32;
+        for entry in entries.iter_mut() {
+            match entry.0 {
+                tag if tag == offsets_tag => entry.3 = offsets_at,
+                tag if tag == counts_tag => entry.3 = counts_at,
+                _ => {}
+            }
+        }
+
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(b"II");
+        out.extend_from_slice(&42u16.to_le_bytes());
+        out.extend_from_slice(&8u32.to_le_bytes());
+        out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (tag, typ, count, value) in &entries {
+            out.extend_from_slice(&tag.to_le_bytes());
+            out.extend_from_slice(&typ.to_le_bytes());
+            out.extend_from_slice(&count.to_le_bytes());
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&0u32.to_le_bytes()); // no next IFD
+        let mut at = payload_at;
+        for chunk in &chunks {
+            out.extend_from_slice(&at.to_le_bytes());
+            at += chunk.len() as u32;
+        }
+        for chunk in &chunks {
+            out.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+        }
+        for chunk in &chunks {
+            out.extend_from_slice(chunk);
+        }
+        assert_eq!(out.len() as u32, at, "fixture layout is what it claims");
+        std::fs::write(path, out).expect("write fixture");
+    }
+
+    #[test]
+    fn reads_float_tiffs_the_tiff_crate_refuses() {
+        // The providers send LZW + Predictor 2 float GeoTIFFs, and `tiff` 0.9
+        // answers `HorizontalPredictor` instead of pixels. Both layouts it uses
+        // are covered: a striped file and a tiled one, LZW and uncompressed.
+        let values: Vec<f32> = (0..12).map(|i| i as f32 * 0.25).collect();
+        for (name, tile, lzw) in [
+            ("strip-none", None, false),
+            ("strip-lzw", None, true),
+            ("tile-none", Some((2u32, 2u32)), false),
+            ("tile-lzw", Some((2u32, 2u32)), true),
+        ] {
+            let path = temp(name);
+            write_float_predictor(&path, 4, 3, &values, tile, lzw);
+            let raster = decode(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!((raster.width, raster.height), (4, 3), "{name}");
+            assert_eq!(raster.bands.len(), 1, "{name}");
+            let got: Vec<f32> = raster.bands[0].iter().map(|v| *v as f32).collect();
+            assert_eq!(got, values, "{name}");
+
+            // A window over the same file goes through the same reader.
+            let windowed =
+                decode_window(&path, (1, 1, 3, 3)).unwrap_or_else(|e| panic!("{name} window: {e}"));
+            let expected: Vec<f32> = vec![values[5], values[6], values[9], values[10]];
+            let got: Vec<f32> = windowed.bands[0].iter().map(|v| *v as f32).collect();
+            assert_eq!(got, expected, "{name} window");
+            std::fs::remove_file(&path).ok();
+        }
+    }
+
+    #[test]
+    fn a_float_tiff_keeps_its_nan_and_its_shape() {
+        // NoData is part of the data: a decoder that turned NaN into 0 would
+        // hand a method a confidently wrong surface.
+        let values = vec![f32::NAN, 2.0f32, 3.0, 4.0];
+        let path = temp("nan");
+        // Two tiles of two samples, so the NaN sits inside a prediction chain
+        // with a real neighbour on its right.
+        write_float_predictor(&path, 4, 1, &values, Some((2, 1)), true);
+        let raster = decode(&path).expect("decode");
+        // Only index 0 was NaN: the prediction chain must not smear it across
+        // its neighbours, which a byte-wise mistake there would.
+        assert!(raster.bands[0][0].is_nan());
+        assert!((raster.bands[0][1] - 2.0).abs() < 1e-6);
+        assert!((raster.bands[0][2] - 3.0).abs() < 1e-6);
+        assert!((raster.bands[0][3] - 4.0).abs() < 1e-6);
+        std::fs::remove_file(&path).ok();
     }
 }

@@ -247,9 +247,17 @@ pub fn stats_with_aoi(
         ));
     }
 
-    let image = decoder
-        .read_image()
-        .map_err(|error| format!("cannot decode '{id}': {error}"))?;
+    let image = match decoder.read_image() {
+        Ok(image) => image,
+        Err(error) => match crate::unpredict::decode_float_horizontal(&path) {
+            // The file is the dialect the crate refuses (32-bit float with
+            // horizontal prediction, which is what the providers send): hand its
+            // samples to the same statistics as any other decode.
+            Ok(Some((w, h, band))) if (w, h) == (width, height) => DecodingResult::F64(band),
+            Ok(_) => return Err(format!("cannot decode '{id}': {error}")),
+            Err(explained) => return Err(explained),
+        },
+    };
 
     let samples: Vec<f64> = match image {
         DecodingResult::U8(values) => values.into_iter().map(f64::from).collect(),

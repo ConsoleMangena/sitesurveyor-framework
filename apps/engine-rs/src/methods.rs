@@ -54,6 +54,65 @@ fn source_tokens(source: &str) -> &'static [&'static str] {
     }
 }
 
+/// The words of a filename or of a requirement key, lowercased and split on
+/// everything that is not alphanumeric: `rain_mean.tif` is `rain`, `mean`;
+/// `lineament_density` is `lineament`, `density`.
+fn words(text: &str) -> Vec<String> {
+    text.to_ascii_lowercase()
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether one word answers another: the same word, or the shorter one as the
+/// first four characters of the longer. Four is what makes `rain` answer
+/// `rainfall` and `lineaments` answer `lineament_density` — the abbreviations
+/// geospatial filenames carry — while staying long enough that unrelated files
+/// do not answer every key.
+fn word_answers(key: &str, file: &str) -> bool {
+    const SHORTEST: usize = 4;
+    if key == file {
+        return true;
+    }
+    key.len().min(file.len()) >= SHORTEST && (key.starts_with(file) || file.starts_with(key))
+}
+
+/// The `data/external` layer that answers one `needs.requires` key, if any.
+///
+/// This is the same kind of promise [`find_layer`] makes about sources — a
+/// filename says a file is there, not that it is on the run's grid — but it is
+/// what turns "prepare it before running" from a permanent warning into a
+/// statement the engine can retract once the operator has prepared it.
+fn requirement_layer<'a>(key: &str, layers: &'a [LayerInfo]) -> Option<&'a str> {
+    let wanted = words(key);
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, &LayerInfo)> = None;
+    for layer in layers.iter().filter(|layer| layer.group == "external") {
+        let held = words(&layer.name);
+        let answered = wanted
+            .iter()
+            .filter(|want| {
+                held.iter()
+                    .any(|have| word_answers(want.as_str(), have.as_str()))
+            })
+            .count();
+        if answered == 0 {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((score, _)) => answered > score,
+        };
+        if better {
+            best = Some((answered, layer));
+        }
+    }
+    best.map(|(_, layer)| layer.path.as_str())
+}
+
 /// One ready-made analysis, as the workspace should read it.
 #[derive(Debug, Clone)]
 pub struct Method {
@@ -192,10 +251,13 @@ pub fn method_json(method: &Method) -> Value {
 /// the right date. That is a filename-level guess, not a CRS check: the run
 /// refuses a mismatched grid and names both layers, and nothing else here can.
 ///
-/// `ready` says the engine holds every layer a run needs. It does not mean the
-/// method's `requires` are satisfied: those are the inputs this engine cannot
-/// derive at all, and they are always reported `present: false` so the
-/// operator sees what a run without them will not tell them.
+/// `ready` says the engine holds every layer a run needs. A method's `requires`
+/// are separate: nothing this engine computes answers one, so each is resolved
+/// against `data/external` — the folder the method's own limitations name — and
+/// reported `present` when a file there carries it. That is a filename match,
+/// like the sources above, and it is deliberately kept out of `ready`: the run
+/// reads none of them, so an absent one is evidence the operator should chase,
+/// not a run the engine refuses.
 pub fn plan(method: &Method, layers: &[LayerInfo]) -> Value {
     // Per criterion first: the run needs to know which file each one means, and
     // this is the only place that resolution happens for it.
@@ -303,13 +365,19 @@ pub fn plan(method: &Method, layers: &[LayerInfo]) -> Value {
             entries
                 .iter()
                 .map(|entry| {
+                    let key = entry
+                        .get("key")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|key| !key.is_empty());
+                    // Prepared by the operator, in the folder the limitations
+                    // name: nothing this engine computes answers one of these.
+                    let layer = key.and_then(|key| requirement_layer(key, layers));
                     json!({
                         "label": entry.get("label").cloned().unwrap_or(Value::Null),
                         "key": entry.get("key").cloned().unwrap_or(Value::Null),
-                        // Nothing this engine produces answers one of these: the
-                        // operator prepares it, or the method runs without it and
-                        // says so in its limitations.
-                        "present": false,
+                        "present": layer.is_some(),
+                        "layer": layer,
                     })
                 })
                 .collect::<Vec<_>>()
@@ -1126,6 +1194,104 @@ mod tests {
         // The mask itself is resolved on the card, not only as a source.
         assert_eq!(planned["constraintInputs"][0]["key"], json!("open_water"));
         assert_eq!(planned["constraintInputs"][0]["present"], json!(false));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// A word answers another when it is the same word or the first four
+    /// characters of it: that is what lets `rain_mean.tif` satisfy the roster's
+    /// `rainfall` requirement and `lineaments.tif` its `lineament_density` one,
+    /// without letting any old file answer any key.
+    #[test]
+    fn a_requirement_word_answers_the_file_words_that_carry_it() {
+        assert!(word_answers("ndvi", "ndvi"));
+        assert!(word_answers("rainfall", "rain"));
+        assert!(word_answers("rain", "rainfall"));
+        assert!(word_answers("lineament", "lineaments"));
+        assert!(
+            !word_answers("rainfall", "rainy"),
+            "a near miss is not a match"
+        );
+        assert!(!word_answers("dem", "landcover"));
+        assert!(
+            !word_answers("ndv", "ndvi"),
+            "three letters promise nothing"
+        );
+    }
+
+    /// The requirement the operator has prepared is the one the card can stop
+    /// warning about; the ones still absent stay absent, and neither turns the
+    /// plan unready — the run reads none of them.
+    #[test]
+    fn a_prepared_requirement_is_reported_present_and_named() {
+        let root = scratch("requirement-present");
+        let method = get("water.recharge-infiltration").expect("the shipped water method");
+        // The engine's own rainfall product, moved where the method's
+        // limitations tell the operator to put it.
+        crate::raster::write_geotiff_f32(
+            &root.join("data/external/rain_mean.tif"),
+            2,
+            2,
+            &[1.0; 4],
+            None,
+        )
+        .expect("write rainfall");
+        let found = crate::api::layers::scan(&root, [0.0, 0.0, 1.0, 1.0], 32735);
+
+        let planned = plan(&method, &found);
+        let requires = planned["requires"].as_array().expect("requires");
+        let rainfall = requires
+            .iter()
+            .find(|entry| entry["key"] == json!("rainfall"))
+            .expect("the rainfall requirement");
+        assert_eq!(rainfall["present"], json!(true), "{planned}");
+        assert_eq!(rainfall["layer"], json!("data/external/rain_mean.tif"));
+
+        let lineaments = requires
+            .iter()
+            .find(|entry| entry["key"] == json!("lineament_density"))
+            .expect("the lineament requirement");
+        assert_eq!(lineaments["present"], json!(false));
+        assert_eq!(lineaments["layer"], json!(null));
+
+        // Advisory either way: this method also has no layers at all here, so
+        // the plan is unready for reasons of its own.
+        assert_eq!(planned["ready"], json!(false));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// A requirement with no key names something no filename can answer — an
+    /// AOI, a cell size. The roster refuses to ship one (a key is required), so
+    /// this is the plan's own guard: reported, never guessed at from its label.
+    #[test]
+    fn a_requirement_without_a_key_is_never_present() {
+        let root = scratch("requirement-no-key");
+        let method = Method {
+            id: "water.recharge-infiltration".to_string(),
+            version: "1.0.0".to_string(),
+            domain: "water".to_string(),
+            title: "A method".to_string(),
+            summary: String::new(),
+            criteria: Vec::new(),
+            constraints: Vec::new(),
+            weights: BTreeMap::new(),
+            needs: json!({ "requires": [{ "label": "A surveyed AOI" }] }),
+            limitations: String::new(),
+            review: "field_verification_required".to_string(),
+        };
+        crate::raster::write_geotiff_f32(
+            &root.join("data/external/a_surveyed_aoi.tif"),
+            2,
+            2,
+            &[0.0; 4],
+            None,
+        )
+        .expect("write layer");
+        let found = crate::api::layers::scan(&root, [0.0, 0.0, 1.0, 1.0], 32735);
+
+        let planned = plan(&method, &found);
+        let requires = planned["requires"].as_array().expect("requires");
+        assert_eq!(requires[0]["present"], json!(false));
+        assert_eq!(requires[0]["layer"], json!(null));
         std::fs::remove_dir_all(root).ok();
     }
 

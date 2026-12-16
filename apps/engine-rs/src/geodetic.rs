@@ -19,7 +19,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::api::ApiError;
-use crate::fetch::de_africa_token;
 use crate::state::{self, AppState, WorkspaceId, WorkspaceState};
 
 pub struct OverlaySource {
@@ -362,18 +361,20 @@ fn goco_reading(ws: &WorkspaceState, lat: f64, lon: f64) -> Value {
 fn cop_dem_reading(ws: &WorkspaceState, lat: f64, lon: f64) -> Value {
     let datum = "EGM2008 orthometric (Copernicus DEM)";
     for candidate in ["dem.tif", "dem_srtm.tif", "nasadem.tif"] {
-        let path = ws.raw_dir().join(candidate);
-        if path.exists() {
-            if let Some(value) = sample_raster_at(&path, lat, lon) {
-                return reading(
-                    "cop-dem-12",
-                    "DEM elevation at AOI centre",
-                    Some(value),
-                    "m",
-                    datum,
-                    "from the fetched workspace DEM; an independent check needs the COG mirror tile for this AOI",
-                );
-            }
+        // A fetched DEM sits in its product folder (`data/raw/dem/dem.tif`); a
+        // hand-dropped one sits flat. Both are found here.
+        let Some(path) = crate::workspace::find(&ws.raw_dir(), candidate) else {
+            continue;
+        };
+        if let Some(value) = sample_raster_at(&path, lat, lon) {
+            return reading(
+                "cop-dem-12",
+                "DEM elevation at AOI centre",
+                Some(value),
+                "m",
+                datum,
+                "from the fetched workspace DEM; an independent check needs the COG mirror tile for this AOI",
+            );
         }
     }
     reading(
@@ -382,7 +383,7 @@ fn cop_dem_reading(ws: &WorkspaceState, lat: f64, lon: f64) -> Value {
         None,
         "m",
         datum,
-        "no DEM fetched yet — run Fetch missing (or set a DE Africa token) and check again",
+        "no DEM fetched yet — run Fetch to bring one in, then check again",
     )
 }
 
@@ -425,7 +426,6 @@ pub async fn geodetic(
         .timeout(std::time::Duration::from_secs(45))
         .build()
         .unwrap_or_default();
-    let _ = de_africa_token(&ws); // read for symmetry with /coverage; CMR needs none
     let mut readings: Vec<Value> = Vec::new();
     for id in &wanted {
         let Some(source) = OVERLAYS.iter().find(|s| s.id == id) else {

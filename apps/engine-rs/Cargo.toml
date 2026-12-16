@@ -20,6 +20,8 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tiff = "0.9"
+# TIFF's LZW, for the float + horizontal-prediction files `tiff` refuses.
+weezl = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "signal"] }
 tower-http = { version = "0.5", features = ["cors", "trace"] }
 subtle = "2.6"

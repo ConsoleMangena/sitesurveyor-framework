@@ -14,27 +14,43 @@
 //! was not fetched) and is written with the engine's own single-band
 //! float32 writer, so `outputs/` — and the layer scan's "output" group —
 //! picks it up like any other product.
+//!
+//! A single overpass arrives with a scene classification beside the bands
+//! (`optical_mask.tif`), and an index computed through cloud is a number about
+//! the cloud. The job therefore masks before it computes, with the same
+//! classification applied to both bands — a difference taken between a masked
+//! band and an unmasked one is a number about the mask — and the log says how
+//! many pixels it dropped, or that the index is unmasked and why. `"mask":
+//! false` turns that off for an operator who wants every pixel.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
 
+use crate::align::{self, Grid, Knob};
 use crate::geo::AoiInfo;
 use crate::jobs::{self, SharedJob};
-use crate::raster;
+use crate::raster::{self, Raster};
 use crate::state::{AppState, WorkspaceState};
 use crate::workspace;
 
 /// The indices `POST /indices` accepts, in the order error messages list them.
 pub const INDICES: [&str; 3] = ["ndvi", "ndwi", "ndbi"];
 
-/// The `POST /indices` body: `{"index": "ndvi", "out"?: "ndvi_2024.tif"}`.
+/// The `POST /indices` body: `{"index": "ndvi", "out"?: "ndvi_2024.tif"}`,
+/// plus `"mask"?: false` to compute on every pixel.
 #[derive(Debug, Deserialize, Clone)]
 pub struct IndicesPayload {
     pub index: String,
     #[serde(default)]
     pub out: Option<String>,
+    /// Apply the scene classification the workspace holds. Absent and `true`
+    /// mean the same thing: masking is what the job does unless it is told
+    /// otherwise, so a client that never heard of the field still gets an index
+    /// the cloud did not reach.
+    #[serde(default)]
+    pub mask: Option<bool>,
 }
 
 /// The canonical index name for a request, or the 400 message listing the
@@ -62,11 +78,16 @@ pub fn band_file(band: &str) -> String {
 /// message naming what is missing. NDVI needs nir+red, NDWI green+nir, NDBI
 /// swir+nir with the nir+blue fallback documented above.
 pub fn resolve_band_files(index: &str, raw_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
+    // The bands are looked for inside the product folders the engine writes
+    // (`data/raw/sentinel-2/2023-06-05/optical_nir.tif`) as well as flat in
+    // `data/raw`, and the newest acquisition wins — an index reads the scene
+    // that was just fetched, not last season's.
+    let found = |band: &str| crate::workspace::find(raw_dir, &band_file(band));
     let (a, b) = match index {
         "ndvi" => ("nir", "red"),
         "ndwi" => ("green", "nir"),
         "ndbi" => {
-            if raw_dir.join(band_file("swir_1")).is_file() {
+            if found("swir_1").is_some() {
                 ("swir_1", "nir")
             } else {
                 ("nir", "blue")
@@ -76,16 +97,19 @@ pub fn resolve_band_files(index: &str, raw_dir: &Path) -> Result<(PathBuf, PathB
     };
     let missing: Vec<String> = [a, b]
         .iter()
-        .filter(|band| !raw_dir.join(band_file(band)).is_file())
+        .filter(|band| found(band).is_none())
         .map(|band| band_file(band))
         .collect();
     if !missing.is_empty() {
         return Err(format!(
-            "missing {} in data/raw — fetch the optical composite first",
+            "missing {} under data/raw — fetch the optical imagery for this AOI first",
             missing.join(", ")
         ));
     }
-    Ok((raw_dir.join(band_file(a)), raw_dir.join(band_file(b))))
+    Ok((
+        found(a).expect("checked above"),
+        found(b).expect("checked above"),
+    ))
 }
 
 /// One index pixel, (a − b) / (a + b) in float32. A zero denominator and
@@ -131,6 +155,89 @@ struct IndexSummary {
     mean: f64,
 }
 
+/// The file the fetch writes the scene classification to.
+const MASK_FILE: &str = "optical_mask.tif";
+
+/// Whether an index run masks, and where the classification is when it does.
+///
+/// The answer is settled once, before a pixel is read, so the log can say what
+/// the run did even when the answer is "nothing was masked": an unmasked index
+/// is a fact about the number, not an implementation detail.
+#[derive(Debug, PartialEq)]
+enum SceneMask {
+    /// `"mask": false` — the operator asked for every pixel, cloud included.
+    Off,
+    /// The request wants masking and the workspace holds no classification.
+    Absent,
+    /// The classification file to apply to both bands.
+    Found(PathBuf),
+}
+
+/// What the request asked for, and what the workspace can offer.
+fn scene_mask(raw_dir: &Path, wanted: bool) -> SceneMask {
+    if !wanted {
+        return SceneMask::Off;
+    }
+    match workspace::find(raw_dir, MASK_FILE) {
+        Some(path) => SceneMask::Found(path),
+        None => SceneMask::Absent,
+    }
+}
+
+/// The (width, height) a TIFF declares, read without touching its pixels.
+fn tiff_dimensions(path: &Path, label: &str) -> Result<(u32, u32), String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("cannot open {label}: {e}"))?;
+    let mut decoder = tiff::decoder::Decoder::new(std::io::BufReader::new(file))
+        .map_err(|e| format!("{label} is not a readable TIFF: {e}"))?;
+    decoder
+        .dimensions()
+        .map_err(|e| format!("{label} has no raster dimensions: {e}"))
+}
+
+/// The scene classification, decoded over the band's own window when it can be.
+///
+/// The fetch writes `optical_mask.tif` beside the bands from the same request,
+/// so a file of the same size sits on the same grid — and a large AOI is far
+/// past the whole-file decode cap, which is exactly why the bands are read
+/// windowed in the first place. A mask of another size (a coarser
+/// classification, a file an operator dropped in) is decoded whole and placed
+/// by its own georeferencing instead.
+fn read_classes(
+    path: &Path,
+    label: &str,
+    band_full: (u32, u32),
+    window: (u32, u32, u32, u32),
+    band: &Raster,
+) -> Result<Raster, String> {
+    if tiff_dimensions(path, label)? == band_full {
+        let classes = raster::decode_window(path, window)?;
+        // A same-size file that does not sit where the band sits is not this
+        // scene's classification: fall through and place it by its own grid
+        // rather than masking a window that means something else.
+        if let (Ok(target), Ok(source)) = (Grid::from_raster(band), Grid::from_raster(&classes)) {
+            if align::same_grid(&source, &target) {
+                return Ok(classes);
+            }
+        }
+    }
+    raster::decode(path)
+}
+
+/// The classification on band A's grid.
+///
+/// A class is copied, never averaged, so a resample of a class raster is by
+/// nearest and nothing else. When either raster carries no georeferencing there
+/// is nothing to place the mask by, and the mask is handed over as decoded for
+/// [`crate::mask::apply`] to refuse if the shapes do not line up.
+fn put_on_band_grid(band: &Raster, classes: Raster) -> Result<Raster, String> {
+    match (Grid::from_raster(band), Grid::from_raster(&classes)) {
+        (Ok(target), Ok(source)) if !align::same_grid(&source, &target) => {
+            align::resample(&classes, &target, Knob::Nearest)
+        }
+        _ => Ok(classes),
+    }
+}
+
 /// `POST /indices` as a job: validate, spawn, and the spawned task runs this.
 pub async fn run_indices_job(
     state: Arc<AppState>,
@@ -161,8 +268,12 @@ pub async fn run_indices_job(
             return;
         }
     };
+    // Settled before any pixel is read, so the run states what it masked.
+    let mask = scene_mask(&raw_dir, payload.mask.unwrap_or(true));
     let aoi = ws.aoi_info(state.config.cell_m);
-    match compute_and_write(&ws.root, &aoi, &job, index, &out_name, &path_a, &path_b) {
+    match compute_and_write(
+        &ws.root, &aoi, &job, index, &out_name, &path_a, &path_b, &mask,
+    ) {
         Ok(summary) => {
             jobs::log(
                 &job,
@@ -189,6 +300,11 @@ pub async fn run_indices_job(
 /// Decode the two bands, compute the index over the AOI window, write
 /// `outputs/<out_name>` with the red band's georeferencing, and report the
 /// result. Kept separate from the async plumbing so a test can drive it.
+///
+/// The scene classification, when there is one to apply, reaches both bands
+/// before a single index value is computed: a difference between a masked band
+/// and an unmasked one would be a difference between two different scenes.
+#[allow(clippy::too_many_arguments)] // one job context, passed whole
 fn compute_and_write(
     root: &Path,
     aoi: &AoiInfo,
@@ -197,6 +313,7 @@ fn compute_and_write(
     out_name: &str,
     path_a: &Path,
     path_b: &Path,
+    mask: &SceneMask,
 ) -> Result<IndexSummary, String> {
     let label_a = workspace::relative(root, path_a);
     let label_b = workspace::relative(root, path_b);
@@ -221,15 +338,7 @@ fn compute_and_write(
             raster::read_georef(path_a)
         }
     };
-    let dims = {
-        let file =
-            std::fs::File::open(path_a).map_err(|e| format!("cannot open {label_a}: {e}"))?;
-        let mut decoder = tiff::decoder::Decoder::new(std::io::BufReader::new(file))
-            .map_err(|e| format!("{label_a} is not a readable TIFF: {e}"))?;
-        decoder
-            .dimensions()
-            .map_err(|e| format!("{label_a} has no raster dimensions: {e}"))?
-    };
+    let dims = tiff_dimensions(path_a, &label_a)?;
     let (full_width, full_height) = dims;
     let window = match &georef {
         Some(g) => raster::aoi_pixel_window(g, full_width, full_height, aoi.bbox_wgs84),
@@ -263,6 +372,47 @@ fn compute_and_write(
     }
     let (width, height) = (raster_a.width, raster_a.height);
     let georef = raster_a.georef.clone();
+
+    // Mask first, then compute. The same classification reaches both bands, so
+    // neither side of the difference is a measurement the other never made.
+    let (raster_a, raster_b) = match mask {
+        SceneMask::Found(path) => {
+            let label = workspace::relative(root, path);
+            let classes = read_classes(path, &label, dims, window, &raster_a)?;
+            let classes = put_on_band_grid(&raster_a, classes)?;
+            let masked_a = crate::mask::apply(&raster_a, &classes)?;
+            let masked_b = crate::mask::apply(&raster_b, &classes)?;
+            // Pixels the mask actually took away: a pixel the band never
+            // measured was already NaN and is not this mask's doing.
+            let dropped = raster_a.bands[0]
+                .iter()
+                .zip(masked_a.bands[0].iter())
+                .filter(|(before, after)| before.is_finite() && after.is_nan())
+                .count();
+            jobs::log(
+                job,
+                format!(
+                    "[mask] cloud, shadow and snow removed by the scene classification: {dropped} of {} pixels dropped ({label})",
+                    width as usize * height as usize
+                ),
+            );
+            (masked_a, masked_b)
+        }
+        SceneMask::Off => {
+            jobs::log(
+                job,
+                "[mask] \"mask\": false — the operator asked for every pixel, so cloud stays in the index",
+            );
+            (raster_a, raster_b)
+        }
+        SceneMask::Absent => {
+            jobs::log(
+                job,
+                format!("[mask] no {MASK_FILE} in this workspace — the index is unmasked"),
+            );
+            (raster_a, raster_b)
+        }
+    };
 
     let band_a = &raster_a.bands[0];
     let band_b = &raster_b.bands[0];
@@ -348,6 +498,64 @@ mod tests {
         }
     }
 
+    /// A single-band raster on `georef()` from row-major values.
+    fn grid(width: u32, height: u32, values: &[f64], name: &str) -> Raster {
+        assert_eq!(
+            values.len(),
+            (width * height) as usize,
+            "the shape has to hold the values"
+        );
+        Raster {
+            width,
+            height,
+            bands: vec![values.to_vec()],
+            band_names: vec![name.to_string()],
+            georef: Some(georef()),
+        }
+    }
+
+    /// The lines the job has streamed so far, in order.
+    fn log_lines(job: &SharedJob) -> Vec<String> {
+        job.lock()
+            .expect("job lock")
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                jobs::JobEvent::Log(line) => Some(line.clone()),
+                jobs::JobEvent::Status { .. } => None,
+            })
+            .collect()
+    }
+
+    /// The `[mask]` lines, which the run is allowed exactly one of.
+    fn mask_lines(job: &SharedJob) -> Vec<String> {
+        log_lines(job)
+            .into_iter()
+            .filter(|line| line.starts_with("[mask]"))
+            .collect()
+    }
+
+    /// A 2x2 scene on `georef()` where every pixel is the same surface: an
+    /// index value then only disappears when the mask takes the pixel away.
+    fn scene(raw: &Path) {
+        let g = georef();
+        write_geotiff_f32(&raw.join("optical_red.tif"), 2, 2, &[0.2; 4], Some(&g)).expect("red");
+        write_geotiff_f32(&raw.join("optical_nir.tif"), 2, 2, &[0.6; 4], Some(&g)).expect("nir");
+    }
+
+    /// The AOI that covers exactly the 2x2 grid `georef()` describes.
+    fn whole_scene() -> AoiInfo {
+        let g = georef();
+        let mut aoi = crate::geo::Aoi::default().info(30.0);
+        aoi.bbox_wgs84 = [
+            g.origin_x,
+            g.origin_y - 2.0 * g.scale_y,
+            g.origin_x + 2.0 * g.scale_x,
+            g.origin_y,
+        ];
+        aoi
+    }
+
     #[test]
     fn the_index_name_is_canonicalised_or_listed() {
         assert_eq!(canonical_index("NDVI").expect("ndvi"), "ndvi");
@@ -373,7 +581,7 @@ mod tests {
         assert!(error.contains("optical_red.tif"), "{error}");
         assert!(error.contains("optical_nir.tif"), "{error}");
         assert!(
-            error.contains("fetch the optical composite first"),
+            error.contains("fetch the optical imagery for this AOI first"),
             "{error}"
         );
 
@@ -393,6 +601,38 @@ mod tests {
         std::fs::write(raw.join("optical_swir_1.tif"), b"x").expect("swir");
         let (a, _b) = resolve_band_files("ndbi", &raw).expect("swir");
         assert!(a.ends_with("optical_swir_1.tif"));
+
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// Fetched imagery is arranged by acquisition, so an index has to find its
+    /// two bands inside the scene folder the engine wrote — and read the newest
+    /// acquisition, not whichever file the filesystem hands back first.
+    #[test]
+    fn the_bands_are_found_inside_the_acquisition_folder_newest_first() {
+        let root = scratch("bands-folder");
+        let raw = root.join("data/raw");
+        let older = raw.join("sentinel-2/2023-06-05");
+        let newer = raw.join("sentinel-2/2024-08-11");
+        std::fs::create_dir_all(&older).expect("older");
+        std::fs::create_dir_all(&newer).expect("newer");
+        for folder in [&older, &newer] {
+            std::fs::write(folder.join("optical_nir.tif"), b"x").expect("nir");
+            std::fs::write(folder.join("optical_red.tif"), b"x").expect("red");
+        }
+        // The older scene is touched last, so a search that sorted by mtime and
+        // took the first would read it: the newest acquisition still wins.
+        std::fs::write(older.join("optical_nir.tif"), b"y").expect("touch older");
+
+        let (a, b) = resolve_band_files("ndvi", &raw).expect("ndvi inside folders");
+        assert!(a.starts_with(&newer), "{}", a.display());
+        assert!(b.starts_with(&newer), "{}", b.display());
+
+        // A file an operator dropped flat is never shadowed by a folder.
+        std::fs::write(raw.join("optical_nir.tif"), b"x").expect("flat nir");
+        std::fs::write(raw.join("optical_red.tif"), b"x").expect("flat red");
+        let (a, _b) = resolve_band_files("ndvi", &raw).expect("ndvi flat");
+        assert_eq!(a, raw.join("optical_nir.tif"));
 
         std::fs::remove_dir_all(root).ok();
     }
@@ -431,6 +671,7 @@ mod tests {
 
         let store = crate::jobs::JobStore::default();
         let job = store.create("indices", "Compute NDVI", "default");
+        let mask = scene_mask(&raw, true);
         let summary = compute_and_write(
             &root,
             &small,
@@ -439,6 +680,7 @@ mod tests {
             "ndvi.tif",
             &raw.join("optical_nir.tif"),
             &raw.join("optical_red.tif"),
+            &mask,
         )
         .expect("index");
         assert_eq!(summary.out_rel, "outputs/ndvi.tif");
@@ -458,6 +700,206 @@ mod tests {
         // red 0.40, nir 0.70 -> 0.30/1.10.
         let expected = (0.70f64 - 0.40) / (0.70 + 0.40);
         assert!((written.bands[0][3] - expected).abs() < 1e-6);
+
+        // No classification in this workspace, so the run says so — once.
+        let mask_lines = mask_lines(&job);
+        assert_eq!(mask_lines.len(), 1, "one line, not one per pixel");
+        assert!(mask_lines[0].contains("unmasked"), "{}", mask_lines[0]);
+
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn the_scene_mask_is_resolved_from_the_workspace_and_the_request() {
+        let root = scratch("scene-mask-lookup");
+        let raw = root.join("data/raw");
+        assert_eq!(scene_mask(&raw, true), SceneMask::Absent);
+
+        // A classification inside the acquisition folder is found too: the
+        // fetch writes it beside the bands it belongs with.
+        let scene_folder = raw.join("sentinel-2/2024-08-11");
+        std::fs::create_dir_all(&scene_folder).expect("scene folder");
+        std::fs::write(scene_folder.join(MASK_FILE), b"x").expect("mask");
+        assert_eq!(
+            scene_mask(&raw, true),
+            SceneMask::Found(scene_folder.join(MASK_FILE))
+        );
+
+        // A file an operator dropped flat is never shadowed by a folder.
+        std::fs::write(raw.join(MASK_FILE), b"y").expect("flat mask");
+        assert_eq!(
+            scene_mask(&raw, true),
+            SceneMask::Found(raw.join(MASK_FILE))
+        );
+
+        // And the request overrules what is on disk.
+        assert_eq!(scene_mask(&raw, false), SceneMask::Off);
+
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// The point of masking in the index path: a band pixel the classification
+    /// calls cloud cannot reach the difference, whichever side of it it is on —
+    /// so a pixel that is cloud on one band is NaN in the index, not a ratio
+    /// between a masked value and an unmasked one.
+    #[test]
+    fn a_masked_band_pixel_cannot_reach_the_index() {
+        let classes = grid(2, 2, &[1.0, 8.0, 1.0, 4.0], "mask");
+        let nir = crate::mask::apply(&grid(2, 2, &[0.6; 4], "nir"), &classes).expect("masked nir");
+        let red = crate::mask::apply(&grid(2, 2, &[0.2; 4], "red"), &classes).expect("masked red");
+
+        let index: Vec<f32> = (0..4)
+            .map(|pixel| index_value(nir.bands[0][pixel], red.bands[0][pixel]))
+            .collect();
+        assert!(nir.bands[0][1].is_nan() && red.bands[0][1].is_nan());
+        assert!(index[1].is_nan(), "cloud on one side reaches the index");
+        for pixel in [0, 2, 3] {
+            assert!(
+                index[pixel].is_finite(),
+                "pixel {pixel} is ground and must stay measured"
+            );
+        }
+    }
+
+    #[test]
+    fn the_index_is_masked_by_the_classification_beside_the_bands() {
+        let root = scratch("scene-mask");
+        let raw = root.join("data/raw");
+        let g = georef();
+        scene(&raw);
+        // Clear, cloud, cloud shadow, vegetation: two pixels of ground.
+        write_geotiff_f32(&raw.join(MASK_FILE), 2, 2, &[1.0, 8.0, 10.0, 4.0], Some(&g))
+            .expect("mask");
+
+        let store = crate::jobs::JobStore::default();
+        let job = store.create("indices", "Compute NDVI", "default");
+        let mask = scene_mask(&raw, true);
+        let summary = compute_and_write(
+            &root,
+            &whole_scene(),
+            &job,
+            "ndvi",
+            "ndvi.tif",
+            &raw.join("optical_nir.tif"),
+            &raw.join("optical_red.tif"),
+            &mask,
+        )
+        .expect("index");
+
+        assert_eq!(summary.valid, 2, "cloud and shadow are not measurements");
+        let written = raster::decode(&root.join("outputs/ndvi.tif")).expect("read output");
+        let expected = (0.6f64 - 0.2) / (0.6 + 0.2);
+        assert!((written.bands[0][0] - expected).abs() < 1e-6);
+        assert!(written.bands[0][1].is_nan(), "cloud stays out");
+        assert!(written.bands[0][2].is_nan(), "so does cloud shadow");
+        assert!((written.bands[0][3] - expected).abs() < 1e-6);
+
+        let mask_lines = mask_lines(&job);
+        assert_eq!(mask_lines.len(), 1, "one line, not one per pixel");
+        assert!(
+            mask_lines[0].contains("cloud, shadow and snow"),
+            "{}",
+            mask_lines[0]
+        );
+        assert!(
+            mask_lines[0].contains("2 of 4 pixels dropped"),
+            "{}",
+            mask_lines[0]
+        );
+
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// A classification on its own grid is placed by nearest before it masks:
+    /// a class is copied, and a band pixel the classification does not cover is
+    /// left with no class, which masks it.
+    #[test]
+    fn a_classification_on_another_grid_is_placed_by_nearest() {
+        let root = scratch("scene-mask-shifted");
+        let raw = root.join("data/raw");
+        let g = georef();
+        scene(&raw);
+        // One pixel wider east, two cloud columns to the right: half this band
+        // is outside the classification altogether.
+        let shifted = GeoRef {
+            origin_x: g.origin_x + g.scale_x,
+            ..g.clone()
+        };
+        write_geotiff_f32(
+            &raw.join(MASK_FILE),
+            2,
+            2,
+            &[1.0, 8.0, 1.0, 8.0],
+            Some(&shifted),
+        )
+        .expect("mask");
+
+        let store = crate::jobs::JobStore::default();
+        let job = store.create("indices", "Compute NDVI", "default");
+        let mask = scene_mask(&raw, true);
+        let summary = compute_and_write(
+            &root,
+            &whole_scene(),
+            &job,
+            "ndvi",
+            "ndvi.tif",
+            &raw.join("optical_nir.tif"),
+            &raw.join("optical_red.tif"),
+            &mask,
+        )
+        .expect("index");
+
+        assert_eq!(summary.valid, 2, "the west column has no class to read");
+        let written = raster::decode(&root.join("outputs/ndvi.tif")).expect("read output");
+        assert!(written.bands[0][0].is_nan());
+        assert!(written.bands[0][2].is_nan());
+        assert!(written.bands[0][1].is_finite());
+        assert!(written.bands[0][3].is_finite());
+        let mask_lines = mask_lines(&job);
+        assert!(
+            mask_lines[0].contains("2 of 4 pixels dropped"),
+            "{}",
+            mask_lines[0]
+        );
+
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn mask_false_computes_on_every_pixel_and_says_the_operator_asked() {
+        let root = scratch("scene-mask-off");
+        let raw = root.join("data/raw");
+        let g = georef();
+        scene(&raw);
+        write_geotiff_f32(&raw.join(MASK_FILE), 2, 2, &[1.0, 8.0, 10.0, 4.0], Some(&g))
+            .expect("mask");
+
+        let store = crate::jobs::JobStore::default();
+        let job = store.create("indices", "Compute NDVI", "default");
+        let mask = scene_mask(&raw, false);
+        let summary = compute_and_write(
+            &root,
+            &whole_scene(),
+            &job,
+            "ndvi",
+            "ndvi.tif",
+            &raw.join("optical_nir.tif"),
+            &raw.join("optical_red.tif"),
+            &mask,
+        )
+        .expect("index");
+
+        assert_eq!(summary.valid, 4, "every pixel is in an unmasked index");
+        let written = raster::decode(&root.join("outputs/ndvi.tif")).expect("read output");
+        assert!(written.bands[0].iter().all(|value| value.is_finite()));
+
+        let mask_lines = mask_lines(&job);
+        assert_eq!(mask_lines.len(), 1);
+        assert!(
+            mask_lines[0].contains("\"mask\": false") && mask_lines[0].contains("operator"),
+            "{}",
+            mask_lines[0]
+        );
 
         std::fs::remove_dir_all(root).ok();
     }

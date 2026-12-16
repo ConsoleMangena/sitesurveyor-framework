@@ -56,13 +56,27 @@ pub struct Crumb {
 }
 
 /// A file the `/files` panel can offer for download.
+///
+/// `path` is where the file sits inside the folder that was scanned — fetched
+/// imagery is arranged by product and acquisition, so `optical_red.tif` is
+/// reported as `sentinel-2/2023-06-05/optical_red.tif` and a client that hands
+/// back only the `name` would ask for the wrong file.
 #[derive(Debug, Clone, Serialize)]
 pub struct Artifact {
     pub name: String,
+    pub path: String,
+    /// The path without the file name: `sentinel-2/2023-06-05`, or `""` at the
+    /// top of the folder.
+    pub folder: String,
     pub kind: String,
     pub size_bytes: u64,
     pub mtime: i64,
 }
+
+/// How deep the file panel looks below one folder. Every delivered layout is
+/// two levels (`data/raw/sentinel-2/2023-06-05/…`); the cap only stops a
+/// pathological tree from being walked forever.
+pub const MAX_ARTIFACT_DEPTH: usize = 4;
 
 /// Turn a client-supplied relative path into a real one inside `root`.
 ///
@@ -225,30 +239,101 @@ pub fn listing(root: &Path, relative_path: &str) -> Result<Listing, String> {
     })
 }
 
-/// Every file in one directory, for the `/files` panel.
+/// Every file in one folder tree, for the `/files` panel.
+///
+/// The walk is recursive because the engine arranges what it fetches: one
+/// folder per product, and inside it one folder per acquisition. A client that
+/// only listed the top level would show the DEM and none of the imagery.
 pub fn artifacts(directory: &Path) -> Vec<Artifact> {
     let mut found = Vec::new();
-    if let Ok(read) = std::fs::read_dir(directory) {
-        for item in read.flatten() {
-            let path = item.path();
-            let meta = match item.metadata() {
-                Ok(meta) if meta.is_file() => meta,
-                _ => continue,
-            };
-            let name = item.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
-                continue;
-            }
-            found.push(Artifact {
-                kind: kind_of(&path).to_string(),
-                name,
-                size_bytes: meta.len(),
-                mtime: mtime_of(&path),
-            });
+    collect_artifacts(directory, directory, 0, &mut found);
+    // Newest first, which is the order a survey reads: the scene just fetched
+    // is at the top. Ties break on the path so the list never jitters.
+    found.sort_by(|left, right| {
+        right
+            .mtime
+            .cmp(&left.mtime)
+            .then_with(|| left.path.cmp(&right.path))
+    });
+    found
+}
+
+fn collect_artifacts(root: &Path, directory: &Path, depth: usize, found: &mut Vec<Artifact>) {
+    if depth > MAX_ARTIFACT_DEPTH {
+        return;
+    }
+    let Ok(read) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for item in read.flatten() {
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(meta) = item.metadata() else {
+            continue;
+        };
+        if meta.is_dir() {
+            collect_artifacts(root, &path, depth + 1, found);
+            continue;
+        }
+        let relative_path = relative(root, &path);
+        let folder = match relative_path.rsplit_once('/') {
+            Some((folder, _)) => folder.to_string(),
+            None => String::new(),
+        };
+        found.push(Artifact {
+            kind: kind_of(&path).to_string(),
+            name,
+            path: relative_path,
+            folder,
+            size_bytes: meta.len(),
+            mtime: mtime_of(&path),
+        });
+    }
+}
+
+/// The file a name means inside one folder, whether it sits at the top or in a
+/// product folder below it.
+///
+/// The engine writes in folders (`data/raw/sentinel-2/2023-06-05/optical_red.tif`,
+/// `data/raw/dem/dem.tif`) and still reads a flat file an operator dropped
+/// (`data/raw/optical_red.tif`), because a workspace is theirs to arrange. The
+/// top level wins so a deliberate hand-placed file is never shadowed; below it
+/// the last match in path order wins. Acquisition folders are named by date, so
+/// that is the newest acquisition — and unlike a modification time it does not
+/// change when a workspace is copied. This is a name match and nothing more:
+/// the run still refuses a grid it cannot use.
+pub fn find(directory: &Path, name: &str) -> Option<PathBuf> {
+    let flat = directory.join(name);
+    if flat.is_file() {
+        return Some(flat);
+    }
+    let mut candidates = Vec::new();
+    collect_named(directory, name, 0, &mut candidates);
+    candidates.into_iter().max()
+}
+
+fn collect_named(directory: &Path, name: &str, depth: usize, found: &mut Vec<PathBuf>) {
+    if depth > MAX_ARTIFACT_DEPTH {
+        return;
+    }
+    let Ok(read) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for item in read.flatten() {
+        let path = item.path();
+        let file_name = item.file_name().to_string_lossy().to_string();
+        if file_name.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_named(&path, name, depth + 1, found);
+        } else if file_name.eq_ignore_ascii_case(name) {
+            found.push(path);
         }
     }
-    found.sort_by_key(|artifact| std::cmp::Reverse(artifact.mtime));
-    found
 }
 
 #[cfg(test)]
@@ -289,6 +374,80 @@ mod tests {
         assert_eq!(listed.entries[0].name, "scripts");
         assert_eq!(listed.entries[0].entry_type, "dir");
         assert_eq!(listed.entries[1].kind, "image");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// Fetched imagery is arranged by product and acquisition, so the panel's
+    /// walk has to reach into those folders — and report a path a client can
+    /// hand back to the download endpoint.
+    #[test]
+    fn the_file_panel_walks_into_product_folders() {
+        let root = workspace();
+        let raw = root.join("data").join("raw");
+        std::fs::create_dir_all(raw.join("sentinel-2").join("2023-06-05")).expect("scene");
+        std::fs::create_dir_all(raw.join("dem")).expect("dem");
+        std::fs::write(raw.join("sentinel-2/2023-06-05/optical_red.tif"), b"x").expect("band");
+        std::fs::write(raw.join("sentinel-2/2023-06-05/scene.json"), b"{}").expect("manifest");
+        std::fs::write(raw.join("dem/dem.tif"), b"x").expect("dem");
+        std::fs::write(raw.join("flat.tif"), b"x").expect("flat");
+
+        let listed = artifacts(&raw);
+        let mut paths: Vec<&str> = listed.iter().map(|item| item.path.as_str()).collect();
+        paths.sort_unstable();
+        assert_eq!(
+            paths,
+            vec![
+                "dem/dem.tif",
+                "flat.tif",
+                "sentinel-2/2023-06-05/optical_red.tif",
+                "sentinel-2/2023-06-05/scene.json",
+            ]
+        );
+        let band = listed
+            .iter()
+            .find(|item| item.name == "optical_red.tif")
+            .expect("band");
+        assert_eq!(band.folder, "sentinel-2/2023-06-05");
+        assert_eq!(band.kind, "raster");
+        let flat = listed
+            .iter()
+            .find(|item| item.name == "flat.tif")
+            .expect("flat");
+        assert_eq!(flat.folder, "");
+
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// A reader names a file, not a folder: `dem.tif` is the fetched DEM under
+    /// `data/raw/dem/` and the one an operator dropped flat, and a scene band is
+    /// found in the newest acquisition folder.
+    #[test]
+    fn a_named_file_is_found_flat_or_in_its_product_folder() {
+        let root = workspace();
+        let raw = root.join("data").join("raw");
+        std::fs::create_dir_all(raw.join("sentinel-2/2023-06-05")).expect("older");
+        std::fs::create_dir_all(raw.join("sentinel-2/2024-08-11")).expect("newer");
+        for folder in ["sentinel-2/2023-06-05", "sentinel-2/2024-08-11"] {
+            std::fs::write(raw.join(folder).join("optical_nir.tif"), b"x").expect("nir");
+        }
+        std::fs::create_dir_all(raw.join("dem")).expect("dem folder");
+        std::fs::write(raw.join("dem/dem.tif"), b"x").expect("dem");
+
+        let found = find(&raw, "dem.tif").expect("dem");
+        assert!(found.ends_with("dem/dem.tif"), "{}", found.display());
+
+        let band = find(&raw, "optical_nir.tif").expect("band");
+        assert!(
+            band.ends_with("sentinel-2/2024-08-11/optical_nir.tif"),
+            "{}",
+            band.display()
+        );
+
+        // The top level wins: what the operator put there is what a run reads.
+        std::fs::write(raw.join("dem.tif"), b"x").expect("flat dem");
+        assert_eq!(find(&raw, "dem.tif").expect("flat"), raw.join("dem.tif"));
+
+        assert!(find(&raw, "nothing.tif").is_none());
         std::fs::remove_dir_all(root).ok();
     }
 

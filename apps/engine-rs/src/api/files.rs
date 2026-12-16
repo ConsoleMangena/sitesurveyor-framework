@@ -689,6 +689,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// How a client encodes a nested relative path: one path segment, with `/`
+    /// sent as `%2F` so the router never splits it.
+    fn urlencode(path: &str) -> String {
+        path.replace('/', "%2F")
+    }
+
+    /// A fetched product is filed under its product and acquisition
+    /// (`data/raw/sentinel-2/2023-06-05/optical_red.tif`), so the panel has to
+    /// be able to list it and the download route has to serve it by the nested
+    /// relative path the listing reported — one segment, percent-encoded, which
+    /// axum decodes after matching.
+    #[tokio::test]
+    async fn a_filed_fetch_is_listed_and_downloaded_by_its_relative_path() {
+        let root = std::env::temp_dir().join(format!(
+            "engine-files-nested-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let config = crate::state::Config {
+            port: 0,
+            root: root.clone(),
+            token: Some("test-token".to_string()),
+            cors_origin: "*".to_string(),
+            cell_m: 30.0,
+            supabase_url: "https://example.supabase.co".to_string(),
+            jwt_audience: "authenticated".to_string(),
+        };
+        let state = Arc::new(AppState::new(config).expect("state"));
+        let app = crate::api::router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve");
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        let client = reqwest::Client::new();
+
+        let scene = root.join("data/raw/sentinel-2/2023-06-05");
+        std::fs::create_dir_all(&scene).expect("scene folder");
+        std::fs::write(scene.join("optical_red.tif"), b"band bytes").expect("band");
+        std::fs::write(scene.join("scene.json"), b"{}").expect("manifest");
+
+        let listed: Value = client
+            .get(format!("{base}/files?dir=raw"))
+            .bearer_auth("test-token")
+            .send()
+            .await
+            .expect("list")
+            .json()
+            .await
+            .expect("list json");
+        let rows = listed.as_array().expect("rows");
+        let band = rows
+            .iter()
+            .find(|row| row["name"] == json!("optical_red.tif"))
+            .expect("the band is listed");
+        assert_eq!(band["path"], json!("sentinel-2/2023-06-05/optical_red.tif"));
+        assert_eq!(band["folder"], json!("sentinel-2/2023-06-05"));
+        assert_eq!(band["kind"], json!("raster"));
+
+        let path = band["path"].as_str().expect("path");
+        let downloaded = client
+            .get(format!("{base}/files/{}?dir=raw", urlencode(path)))
+            .bearer_auth("test-token")
+            .send()
+            .await
+            .expect("download");
+        assert_eq!(downloaded.status().as_u16(), 200, "{}", downloaded.status());
+        assert_eq!(
+            downloaded.bytes().await.expect("bytes").as_ref(),
+            b"band bytes"
+        );
+
+        server.abort();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_plain_name_is_one_file_name() {
         assert_eq!(plain_name("site.tif").expect("a name"), "site.tif");

@@ -25,23 +25,35 @@
 //! | `ENGINE_CORS_ORIGIN` | allowed origin(s), comma-separated; default is the Tauri/Vite origin list, `*` opts back in |
 //! | `RUST_LOG` | tracing filter, default `info` |
 
+mod align;
 mod analysis;
 mod api;
 mod auth;
+mod basemap;
 mod catalogue;
 mod clip;
+mod composite;
 mod criteria;
+mod delta;
+mod derive;
 mod fetch;
 mod geo;
 mod geo_conv;
 mod geodetic;
 mod indices;
 mod jobs;
+mod mask;
 mod methods;
 mod png;
 mod raster;
+mod report;
+mod runs;
 mod state;
+mod timeseries;
+mod uncertainty;
+mod unpredict;
 mod workspace;
+mod zip;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

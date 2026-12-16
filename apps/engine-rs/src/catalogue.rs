@@ -190,14 +190,32 @@ mod tests {
     #[test]
     fn the_sources_menu_is_the_coverage_table() {
         let sources = sources();
+        // The default is the imagery itself: one Sentinel-2 overpass, not a
+        // median someone else already composited.
         assert_eq!(
             sources["data_sources"]["optical"]["default"],
-            json!("gm_s2_annual")
+            json!("s2_l2a")
         );
         let products = as_object(&sources["optical_products"]);
+        assert!(products.contains_key("s2_l2a"));
+        // A composite stays on the menu for the operator who wants one.
+        assert!(products.contains_key("gm_s2_annual"));
         assert!(products.contains_key("gm_ls5_ls7_annual"));
         assert_eq!(sources["active"]["composite"]["year"], json!(2023));
-        assert!(sources["fixed"]["rainfall"].is_string());
+        // The engine fetches imagery, not thematic products: a source it cannot
+        // fetch must not be advertised, or the menu promises data no job brings.
+        assert_eq!(
+            as_object(&sources["fixed"]).len(),
+            0,
+            "{}",
+            sources["fixed"]
+        );
+        for absent in ["alos", "crop_mask", "fc_ls", "rainfall", "wofs"] {
+            assert!(
+                !as_object(&sources["fixed"]).contains_key(absent),
+                "{absent} is not fetched"
+            );
+        }
     }
 
     #[test]

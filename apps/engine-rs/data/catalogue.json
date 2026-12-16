@@ -48,15 +48,15 @@
       }
     },
     "optical": {
-      "default": "gm_s2_annual",
+      "default": "s2_l2a",
       "label": "Optical source",
       "layer": "optical",
       "options": {
+        "s2_l2a": "Sentinel-2 L2A (single scene, 10 m)",
         "gm_ls5_ls7_annual": "Landsat 5-7 Annual GeoMAD (median composite)",
         "gm_ls8_annual": "Landsat 8 Annual GeoMAD (median composite)",
         "gm_ls8_ls9_annual": "Landsat 8-9 Annual GeoMAD (median composite)",
-        "gm_s2_annual": "Sentinel-2 Annual GeoMAD (median composite)",
-        "s2_l2a": "Sentinel-2 L2A (clear-scene composite)"
+        "gm_s2_annual": "Sentinel-2 Annual GeoMAD (median composite)"
       }
     }
   },
@@ -64,13 +64,7 @@
     "window": "annual",
     "year": 2023
   },
-  "FIXED_SOURCES": {
-    "alos": "ALOS PALSAR 2007 L-band mosaic",
-    "crop_mask": "Digital Earth Africa cropland extent",
-    "fc_ls": "Digital Earth Africa Landsat fractional-cover annual summary",
-    "rainfall": "CHIRPS monthly rainfall, 24-month mean",
-    "wofs": "Water Observations from Space, Landsat all-time summary"
-  },
+  "FIXED_SOURCES": {},
   "HAZARD_WEIGHTS": {
     "drought_stress": 0.15,
     "erosion_washout": 0.2,
@@ -140,14 +134,12 @@
     "s2_l2a": {
       "credit": "Copernicus Sentinel-2",
       "family": "Sentinel-2",
-      "label": "Sentinel-2 L2A (clear-scene composite)",
+      "label": "Sentinel-2 L2A (per-scene surface reflectance)",
       "windows": [
-        "annual",
-        "dry",
-        "wet"
+        "annual"
       ],
       "years": [
-        2019,
+        2016,
         2026
       ]
     }

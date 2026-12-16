@@ -53,7 +53,7 @@ The container's name, port, token file and `/state` mount are in
 | `ENGINE_JWT_AUDIENCE` | `authenticated` | the audience a session token must carry |
 | `ENGINE_CORS_ORIGIN` | `*` | the origin the Sandbox page is served from |
 | `ENGINE_DEAFRICA_WCS_URL` | `https://ows.digitalearth.africa/wcs` | coverage fetch endpoint |
-| `ENGINE_STAC_SEARCH_URL` | Earth Search v1 search | fallback catalogue when no DE Africa token is set |
+| `ENGINE_STAC_SEARCH_URL` | Earth Search v1 search | fallback catalogue when the DE Africa WCS declines an AOI |
 | `ENGINE_SUPABASE_SERVICE_ROLE_KEY` | unset | enables server-side `/artifacts/restore` (without it the route answers 501 and the Sandbox panel restores via signed URL + upload) |
 | `ENGINE_ARTIFACT_BUCKET` | `workspace-artifacts` | bucket `/artifacts/restore` reads |
 | `RUST_LOG` | `info` | tracing filter |
@@ -85,18 +85,42 @@ Implemented:
 | `POST /layers/upload`, `DELETE /layers/:id` | store a validated raster under `data/raw`; remove a layer file |
 | `GET /tiles/:layer/:z/:x/:y.png`, `/tiles-rgb/...` | slippy tiles rendered from the file's georeferencing, with colormap/band/`vmin`/`vmax`/`clip` stretch; `GET /identify` samples a point |
 | `/ws…` | the workspace file manager: list, folder, rename, move, copy, delete, upload (`POST` or `PUT`), download, read/write text |
-| `GET /files`, `/files/:name` | the files in `outputs` or `data/raw`, and their bytes |
-| `GET/POST /settings/secrets`, `POST /settings/token` | the geodetic credentials a workspace saved (values never leave the engine), and its DE Africa token |
+| `GET /files`, `/files/:name` | the files in `outputs`, `data/raw` or `data/external`, walked into their folders (each row carries `name`, `path`, `folder`), and their bytes by relative path |
+| `GET/POST /settings/secrets` | the geodetic credentials a workspace saved (values never leave the engine) |
 | `GET/POST /outcomes` | field outcomes, with success rate and a Wilson interval over the predictions |
 | `POST /run` `{category, inputs, weights}` | synchronous weighted overlay of prepared 0–1 rasters (any catalogue category); output GeoTIFF copies the first input's georeferencing |
 | `POST /run` `{categories, weights}` | the same scoring as a background job, inputs found by workspace layer names |
-| `POST /fetch` | background job: DE Africa WCS coverages (dem, landcover, optical, alos, wofs, crop mask, fractional cover, 24-month CHIRPS mean) when a token is saved, public-STAC fallback (Copernicus DEM, ESA WorldCover, Sentinel-2) otherwise; provenance in `<name>.src` sidecars |
-| `POST /timeseries`, `POST /dossier` | background jobs: per-year Sentinel-2 scene inventory (`outputs/timeseries.json`); summary dossier JSON + Markdown in `outputs/` |
+| `POST /align` | background job: resample a layer onto another layer's grid, or onto the AOI grid at `cell_m` — nearest for classes and masks, bilinear for continuous surfaces. `{id, like?, cell_m?, knob?, out?, to?}`, written to `data/external` unless `to` says `raw` or `outputs` |
+| `POST /mosaic` | background job: merge two or more tiles of one product onto a single grid — the union of the inputs, or `like`'s grid. `{inputs: [...], like?, cell_m?, knob?, out?, to?}` |
+| `POST /derive` | background job: the evidence a method reads from `data/external` — `slope`, `aspect`, `hillshade`, `tpi` (from the DEM) and `ndvi` (from the optical bands). `{product, from?, out?, to?, radius_m?, azimuth?, altitude?, cell_m?}` |
+| `POST /delta` | background job: the surface between two layers (`a − b`), with `b` resampled onto `a`'s grid and every pixel either one did not measure left NoData. `{a, b, out?, to?}` |
+| `POST /composite` | background job: a per-pixel median over the overpasses the workspace already holds (`data/raw/sentinel-2/<date>/`), written to `data/raw/sentinel-2/<label>/` with a `scene.json` naming the scenes. Skips a composite as an input to another. `{bands?, from?, to?, out?, min_scenes?}` |
+| `GET /methods`, `/methods/:id`, `/methods/:id/plan` | the ready-made roster by domain, one method's card (criteria, weights, constraints, needs), and what that method finds in this workspace |
+| `POST /methods/:id/run` | run a method: derive each criterion, weight it, cut the constraints out, write `outputs/<domain>-<slug>-<stamp>.tif` + sidecar. `{inputs?, weights?, spread?}` — a weight override must still sum to 1. `spread: true` also writes `outputs/<stem>_spread.tif`, the per-pixel standard deviation of the score across fourteen weight perturbations (a weights-sensitivity band: how far the map moves when the calibration is nudged — not a confidence interval, and not cut by the constraints) |
+| `GET /timeseries?lat&lon&band` | one point, every overpass the workspace holds: `{band: "ndvi"}` (default) or `{band: "optical_red"}`, sampled through the mask, with `value: null` where the mask or the scene held nothing. Defaults to the AOI centre |
+| `GET /runs` | the run sidecars in `outputs/`, newest first: method, output, scores, grid, what was resampled or masked, inputs, limitations |
+| `GET /basemap.png` | the workspace DEM as shaded relief, RGBA PNG, for a map with no network; `?id=` picks a layer, otherwise the fetched DEM |
+| `POST /report` | background job: a printable PDF field report in `outputs/` — target, the layer table with grids, a stretched map of the newest output, and the limitations |
+| `GET /ws/archive` | the workspace, or one folder of it, as a ZIP that keeps the folder tree (stored entries, 512 MB ceiling) |
+| `POST /fetch` | background job, and it fetches only what the request names: `{layers: ["optical"], ...}` is required — a body without `layers` is a 400, not a download of everything. Layers are `optical`, `dem`, `landcover`. Optical options: `bands` (any of blue, green, red, nir, swir_1, swir_2, mask), `date` (`YYYY-MM-DD`, one named overpass), `maxCloud` (0–100, the ceiling for choosing one), plus `composite: {year, window}` for the season. Default optical source is `s2_l2a` — one Sentinel-2 overpass with its own mask; a GeoMAD annual median is selectable in `sources.optical`. No key needed: the WCS answers anonymously, with a public-STAC fallback (Copernicus DEM, ESA WorldCover, Sentinel-2 L2A). Files land in the folder their acquisition names: `data/raw/sentinel-2/<YYYY-MM-DD>/optical_<band>.tif` for one overpass, `data/raw/sentinel-2/<year>-<window>/` for a GeoMAD median, `data/raw/dem/dem.tif` and `data/raw/landcover/landcover.tif` for the static coverages. Provenance in `<name>.src` sidecars beside them — `<coverage> <date> <aoi-cache-key> [<band>]`, so moving the target refetches instead of serving the last extent's pixels — and a fetched scene also gets `scene.json` (id, overpass time, cloud cover, reflectance scale, mask codes, AOI) in the same folder. Readers name a file, not a folder: `dem.tif` and `optical_<band>.tif` are found at the top of `data/raw` or inside their product folder, the top level winning and the last acquisition winning below it |
+| `POST /dossier` | background job: summary dossier JSON + Markdown in `outputs/` |
 | `GET /jobs/:id`, `GET /jobs/:id/events` | job status, and its log streamed as SSE |
 | `GET /sites` | candidate sites from the strongest pixels of `outputs/<category>-suitability-*.tif` |
 | `GET /geodetic?overlays=` | soft-fail readings: SlideRule ATL06 (needs `sliderule_api_key`), CMR granule counts for SWOT/GRACE-FO, provisioned GOCO grid, workspace DEM centre elevation |
 | `POST /cache/clear` | empty `data/raw` or `outputs`, reporting files and bytes freed |
 | `POST /artifacts/restore` | pull an archived file back with the service key (501 without one; the Sandbox panel falls back to signed-URL + upload) |
+
+Every optical fetch brings the scene's own classification band (`optical_mask.tif`:
+cloud, cloud shadow, snow). It is applied where an index or a criterion is made —
+those pixels become NoData, not a low score — and the job log and the run sidecar
+say which criteria the mask thinned. `POST /indices` and `POST /derive` take an
+explicit `mask: false` for an operator who wants the unmasked number.
+
+A method reads one grid. Fetched coverages rarely agree — Sentinel-2 and
+WorldCover at 10 m, Copernicus DEM at 30 m — so a method run resamples the
+criteria onto the first criterion's grid (bilinear) and the masks onto the same
+one (nearest, so no class is blended), and the sidecar records which inputs were
+resampled. `/align` and `/mosaic` are the same resampler driven by hand.
 
 Fetched files are stored as they arrive and placed by their own tags — there
 is no GDAL warp step. Derived indices/composites are the overlay and script
