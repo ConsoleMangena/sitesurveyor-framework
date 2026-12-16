@@ -672,11 +672,13 @@ impl Pdf {
         let objects = self.offsets.len() - 1;
         let xref_at = self.out.len();
         let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects + 1);
-        for number in 1..=objects {
+        // Object 0 is the free-list head this writer never uses, so it is not in
+        // `offsets`: every entry after the dummy one belongs to one object.
+        for offset in self.offsets.iter().skip(1) {
             // Every entry is exactly twenty bytes: ten of offset, space, five of
             // generation, space, the in-use letter, space, newline. A reader
             // slices the table by that width, so the padding is not cosmetic.
-            table.push_str(&format!("{:010} 00000 n \n", self.offsets[number]));
+            table.push_str(&format!("{offset:010} 00000 n \n"));
         }
         self.out.extend_from_slice(table.as_bytes());
         self.out.extend_from_slice(

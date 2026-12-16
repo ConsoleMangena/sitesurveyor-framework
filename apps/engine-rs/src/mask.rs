@@ -148,11 +148,8 @@ mod tests {
         assert!((masked.bands[0][0] - 0.1).abs() < 1e-12);
         assert!((masked.bands[0][1] - 0.2).abs() < 1e-12);
         // Unclassified, cloud, cloud shadow and snow do not.
-        for pixel in 2..6 {
-            assert!(
-                masked.bands[0][pixel].is_nan(),
-                "pixel {pixel} should be NaN"
-            );
+        for (pixel, value) in masked.bands[0].iter().enumerate().skip(2).take(4) {
+            assert!(value.is_nan(), "pixel {pixel} should be NaN");
         }
     }
 
