@@ -13,14 +13,6 @@ import GlobalLoader from "./components/GlobalLoader";
 import OfflineStatusBanner from "./components/OfflineStatusBanner";
 import { PlatformBanner } from "./components/shared/PlatformBanner";
 import { Toaster } from "./components/ui/sonner";
-import SignInPage from "./pages/auth/SignInPage";
-import SignUpPage from "./pages/auth/SignUpPage";
-import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
-import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
-import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
-import AuthCallbackPage from "./pages/auth/AuthCallbackPage";
-import AccountSecurityPage from "./pages/auth/AccountSecurityPage";
-import OnboardingPage from "./pages/auth/OnboardingPage";
 import { useNoIndexAppRoutes } from "./hooks/useNoIndexAppRoutes.ts";
 import { isTauri } from "./lib/desktop/tauri";
 
@@ -33,6 +25,32 @@ function RouteRobots() {
 const OAuthConsentPage = lazy(() => import("./pages/public/OAuthConsentPage"));
 const PublicSurveyPage = lazy(() => import("./pages/public/PublicSurveyPage"));
 const WorkbenchPage = lazy(() => import("./features/workbench/WorkbenchPage"));
+
+/**
+ * The auth pages are the first thing a signed-out visitor sees, so all eight
+ * used to sit in the entry chunk and had to be parsed before the app could
+ * paint anything. Each one is its own route entry with its own chunk instead;
+ * the chunk is fetched when its route first renders, in parallel with the
+ * session check the router now runs behind the splash.
+ */
+const SignInPage = lazy(() => import("./pages/auth/SignInPage"));
+const SignUpPage = lazy(() => import("./pages/auth/SignUpPage"));
+const ForgotPasswordPage = lazy(() => import("./pages/auth/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("./pages/auth/ResetPasswordPage"));
+const VerifyEmailPage = lazy(() => import("./pages/auth/VerifyEmailPage"));
+const AuthCallbackPage = lazy(() => import("./pages/auth/AuthCallbackPage"));
+const AccountSecurityPage = lazy(() => import("./pages/auth/AccountSecurityPage"));
+const OnboardingPage = lazy(() => import("./pages/auth/OnboardingPage"));
+
+/**
+ * A route-level boundary per auth page, matching how WorkbenchPage is wrapped
+ * at its route. One boundary around <Routes> would replace the whole router —
+ * including the redirect watchers that live inside it — with a loader every
+ * time a page chunk arrives.
+ */
+function authPage(element: React.ReactNode) {
+  return <Suspense fallback={<PageLoader />}>{element}</Suspense>;
+}
 
 /** Public routes are browser-only; the desktop shell stays in the workspace. */
 function lazyPublic(element: React.ReactNode) {
@@ -143,13 +161,37 @@ function isPendingProviderOnboarding(
   );
 }
 
-/** Four attempts with waits 0 / 400ms / 1s / 2s between rounds (handles trigger lag). */
+/**
+ * How long each auth read may take before the error path takes over.
+ *
+ * Deliberately fail-fast. The splash used to hide the whole wait, so 8s and
+ * 10s cost nothing the user could see; now the overlay lifts only once
+ * `isLoading` clears, so a stalled read keeps the app painted-but-covered for
+ * exactly that long. 4s covers a cold Supabase round trip with margin, and 6s
+ * leaves room for the profile and workspace reads behind it.
+ */
+const SESSION_TIMEOUT_MS = 4000;
+const WORKSPACE_TIMEOUT_MS = 6000;
+
+/**
+ * One retry, one short wait — and only for a genuinely transient condition.
+ *
+ * A *failed* read is transient: the request never reached the server, so the
+ * next attempt can succeed. A *clean* read that still does not map is not:
+ * the profile and workspace both answered, the signup trigger simply has not
+ * written the workspace yet. Sleeping there changed nothing — it delayed the
+ * same "your workspace is still being set up" answer by 3.4s (the old
+ * 0/400ms/1s/2s ladder) for a state only time and the trigger can fix.
+ */
+const RETRY_DELAY_MS = 300;
+const MAX_ATTEMPTS = 2;
+
+/** At most two attempts, with at most one short wait between them. */
 async function mapUserWithRetries(): Promise<{
   user: ReturnType<typeof mapAppUserToUiUser>;
   diagnostics: AppUserLoadDiagnostics;
   context: AppUserContext;
 }> {
-  const delaysBeforeRetryMs = [400, 1000, 2000];
   let lastResult: {
     context: AppUserContext;
     diagnostics: AppUserLoadDiagnostics;
@@ -175,11 +217,9 @@ async function mapUserWithRetries(): Promise<{
     return { user: mapped, diagnostics, context };
   }
 
-  const attempts = 1 + delaysBeforeRetryMs.length;
-
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt > 0) {
-      await sleep(delaysBeforeRetryMs[attempt - 1]);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    if (attempt > 1) {
+      await sleep(RETRY_DELAY_MS);
     }
 
     const { context, diagnostics } = await getCurrentAppUserWithDiagnostics();
@@ -187,6 +227,10 @@ async function mapUserWithRetries(): Promise<{
     const mapped = mapAppUserToUiUser(context);
     if (mapped) {
       return { user: mapped, diagnostics, context };
+    }
+    // Nothing failed, so there is nothing for a retry to fix.
+    if (!anyFetchFailed(diagnostics)) {
+      return { user: null, diagnostics, context };
     }
   }
 
@@ -211,7 +255,7 @@ export default function App() {
 
   const syncUser = useCallback(async () => {
     try {
-      let session = await withTimeout(getCurrentSession(), 8000, "Session check");
+      let session = await withTimeout(getCurrentSession(), SESSION_TIMEOUT_MS, "Session check");
       if (!session && !isOnline()) {
         session = loadStoredSession();
       }
@@ -228,7 +272,7 @@ export default function App() {
         context,
       } = await withTimeout(
         mapUserWithRetries(),
-        10000,
+        WORKSPACE_TIMEOUT_MS,
         "Workspace loading",
       );
       if (mappedUser) {
@@ -353,10 +397,19 @@ export default function App() {
     };
   }, [syncUser, setSessionExpired, setAuthLoading, setPendingOnboarding, setLoading, setUser]);
 
-  if (isLoading) {
-    return <SplashScreen hold />;
-  }
-
+  // The splash is an overlay, not a gate. The tree below renders on the very
+  // first commit, so the browser paints chrome and the route for the URL while
+  // the session and workspace resolve behind it — and the lazy chunks those
+  // routes need start downloading then, instead of after the network answers.
+  // Route protection is untouched: ProtectedRoute still renders nothing until
+  // `isLoading` clears, so no protected content can appear under the splash.
+  //
+  // Why keep an overlay at all: a returning user landing on `/` is sent to
+  // /login by the router before the session answers, so without one they would
+  // read the sign-in page as "I was signed out" for as long as the check takes.
+  // The trade-off is that the app is painted but not visible (and not
+  // clickable) for that window, so the wait itself has to stay short — hence
+  // the fail-fast timeouts and the single retry above.
   return (
     <ErrorBoundary>
       <GlobalLoader />
@@ -375,7 +428,7 @@ export default function App() {
               user ? (
                 <Navigate to="/workspace" replace />
               ) : (
-                <SignInPage />
+                authPage(<SignInPage />)
               )
             }
           />
@@ -385,7 +438,7 @@ export default function App() {
               user ? (
                 <Navigate to="/workspace" replace />
               ) : (
-                <SignUpPage />
+                authPage(<SignUpPage />)
               )
             }
           />
@@ -395,24 +448,24 @@ export default function App() {
               user ? (
                 <Navigate to="/workspace" replace />
               ) : (
-                <ForgotPasswordPage />
+                authPage(<ForgotPasswordPage />)
               )
             }
           />
           {/* Reached from the emailed reset link; a session may already exist. */}
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/reset-password" element={authPage(<ResetPasswordPage />)} />
+          <Route path="/verify-email" element={authPage(<VerifyEmailPage />)} />
           {/* OAuth + email-link landing point; provisioning runs inside. */}
-          <Route path="/auth/callback" element={<AuthCallbackPage />} />
+          <Route path="/auth/callback" element={authPage(<AuthCallbackPage />)} />
           <Route element={<ProtectedRoute allowPendingOnboarding />}>
-            <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/onboarding" element={authPage(<OnboardingPage />)} />
           </Route>
           <Route
             path="/auth/wallet"
             element={<Navigate to="/login" replace />}
           />
           <Route element={<ProtectedRoute />}>
-            <Route path="/account/security" element={<AccountSecurityPage />} />
+            <Route path="/account/security" element={authPage(<AccountSecurityPage />)} />
           </Route>
           {/* SiteSurveyor as an OAuth 2.1 provider — a system screen, not a
               public page. */}
@@ -460,6 +513,9 @@ export default function App() {
           />
         </Routes>
       </BrowserRouter>
+      {/* Last in the tree so it paints over GlobalLoader and the banners at
+          the same z-index; it lifts the moment `isLoading` clears. */}
+      {isLoading && <SplashScreen hold />}
     </ErrorBoundary>
   );
 }

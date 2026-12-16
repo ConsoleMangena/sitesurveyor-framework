@@ -27,6 +27,66 @@ function solanaWeb3File(relative: string): string {
   )
 }
 
+/**
+ * Vendor chunks for the production build, applied through
+ * `build.rolldownOptions.output.codeSplitting.groups`.
+ *
+ * Vite 8 bundles with rolldown: `advancedChunks` is the deprecated alias of
+ * `codeSplitting` (ignored outright when both are set) and `manualChunks` is
+ * deprecated on top of that, so `codeSplitting` is the API this version
+ * actually honours — Vite reads it out of `output` and forwards it to
+ * rolldown unchanged.
+ *
+ * The goal is cache stability, not fewer bytes. Everything used to land in the
+ * entry chunk, so a copy fix that touched only app code still changed that
+ * chunk's hash and made repeat visitors re-download React, Supabase, Radix and
+ * the icon set with it. Pinning the dependencies that move on their own
+ * release cadence into named chunks lets their content hashes survive
+ * app-only deploys.
+ *
+ * `test` is matched against module ids, so the trailing separator keeps
+ * `react` from also swallowing `react-hook-form`/`react-leaflet`. Every
+ * package named here is a real dependency of this app (or a dependency of
+ * one), so no group can mint a chunk for something we do not ship. Higher
+ * `priority` wins when two groups could claim the same module.
+ */
+const vendorChunkGroups = [
+  {
+    name: 'vendor-react',
+    // `scheduler` is react-dom's own dependency and `use-sync-external-store`
+    // is the React shim zustand and friends select; both move only when React
+    // does, so they belong in the same chunk.
+    test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|react-router|react-router-dom|use-sync-external-store)[\\/]/,
+    priority: 40,
+  },
+  {
+    name: 'vendor-supabase',
+    // The whole `@supabase` scope (auth, postgrest, realtime, storage,
+    // functions) plus whatever it pulls in recursively: the client is upgraded
+    // as one unit.
+    test: /[\\/]node_modules[\\/]@supabase[\\/]/,
+    priority: 30,
+  },
+  {
+    name: 'vendor-ui',
+    // Radix primitives and the small unstyled helpers every primitive imports.
+    test: /[\\/]node_modules[\\/](?:@radix-ui|class-variance-authority|clsx|cmdk|sonner|tailwind-merge)[\\/]/,
+    priority: 20,
+    // `entriesAware` splits the group by which entry actually imports the
+    // module, so primitives only a lazy route needs stop riding along with the
+    // shell it never uses.
+    entriesAware: true,
+  },
+  {
+    name: 'vendor-icons',
+    // The icon sets are the biggest single source of raw bytes and change only
+    // on an upgrade, so keeping them out of the entry is worth a chunk.
+    test: /[\\/]node_modules[\\/](?:@tabler[\\/]icons-react|lucide-react)[\\/]/,
+    priority: 10,
+    entriesAware: true,
+  },
+]
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -48,8 +108,34 @@ export default defineConfig({
         // would serve index.html into the paper viewer iframe instead of the
         // file. Let both kinds of navigation go to the network.
         navigateFallbackDenylist: [/^\/auth\/desktop-/, /\.pdf$/],
+        // Precache the shell and the hashed build output only: index.html, the
+        // manifest, the brand marks the shell paints, the world map data and
+        // the JS/CSS chunks. Bulk media stays out of the install-time download.
+        // `public/logo.png` alone is ~2.5 MB and is only used by the print
+        // document, the transport placeholders and the og card are never part
+        // of the shell, and the paper PDF is a viewer payload — precaching that
+        // set made the first visit a 7 MB download competing with the page load
+        // the worker is supposed to accelerate. Media extensions are left out
+        // of `globPatterns` (a PDF is above the precache size cap, and nothing
+        // here needs to be first-paint), while `globIgnores` keeps the bulk
+        // directories out even if an extension is added back later.
         globPatterns: [
-          '**/*.{js,css,html,ico,png,svg,json,woff2,webmanifest}',
+          '**/*.{js,css,html,ico,svg,json,woff2,webmanifest}',
+        ],
+        globIgnores: [
+          '**/images/**',
+          '**/og/**',
+          '**/paper/**',
+          '**/logo.png',
+          '**/email-logo.png',
+          // Appearance alternatives: the shell only renders Manrope, and the
+          // mono faces back the code/terminal surfaces. Inter and Plex Sans are
+          // only fetched once someone picks that typeface in settings, so
+          // precaching them would spend ~116 KB of install on a choice most
+          // visitors never make. The `static-media` runtime route below still
+          // keeps them once the chosen face has actually been used.
+          '**/fonts/inter-latin-variable.woff2',
+          '**/fonts/ibm-plex-sans-latin-variable.woff2',
         ],
         runtimeCaching: [
           {
@@ -58,6 +144,22 @@ export default defineConfig({
             options: {
               cacheName: 'images',
               expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 365 },
+            },
+          },
+          {
+            // The media the precache no longer holds: the print logo, the
+            // transport placeholders, the og share cards, the paper PDF and the
+            // typefaces that are not the shell default. Network-first so a
+            // redeploy still reaches them (these files are not content-hashed),
+            // with the cached copy as the offline answer once a page has asked
+            // for them — and a visitor who picked Inter has already fetched it
+            // here, so that choice still survives going offline.
+            urlPattern: /\/(?:logo\.png|email-logo\.png|images\/|og\/|paper\/|fonts\/)/i,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'static-media',
+              expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
             },
           },
           {
@@ -98,6 +200,11 @@ export default defineConfig({
 
   build: {
     target: 'es2022',
+    rolldownOptions: {
+      output: {
+        codeSplitting: { groups: vendorChunkGroups },
+      },
+    },
   },
   optimizeDeps: { rolldownOptions: { transform: { target: 'es2022' } } },
   resolve: {

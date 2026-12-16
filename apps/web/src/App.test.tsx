@@ -63,7 +63,11 @@ vi.mock("./pages/auth/ForgotPasswordPage", () => ({ default: () => null }));
 vi.mock("./pages/auth/ResetPasswordPage", () => ({ default: () => null }));
 vi.mock("./pages/auth/VerifyEmailPage", () => ({ default: () => null }));
 vi.mock("./pages/auth/AuthCallbackPage", () => ({ default: () => null }));
-vi.mock("./components/SplashScreen", () => ({ default: () => <div>Loading</div> }));
+// The splash is drawn over the app tree now, not instead of it, so give the
+// stub its own handle: PageLoader also renders the word "Loading".
+vi.mock("./components/SplashScreen", () => ({
+  default: () => <div data-testid="splash">Loading</div>,
+}));
 vi.mock("./components/GlobalLoader", () => ({ default: () => null }));
 vi.mock("./components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("./components/auth/RecoveryRedirect", () => ({ default: () => null }));
@@ -87,9 +91,9 @@ const USER: UiUser = {
 };
 const SESSION = { user: { id: USER.id } };
 
-async function settle() {
+async function settle(ms = 0) {
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
@@ -134,7 +138,13 @@ describe("App session recovery", () => {
     await settle();
     expect(screen.getByText("Workspace")).toBeInTheDocument();
 
-    act(() => mocks.authListener?.("SIGNED_OUT"));
+    await act(async () => {
+      mocks.authListener?.("SIGNED_OUT");
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    // The sign-in page is its own lazy chunk now, so give it a commit to
+    // arrive before the store state below is read as rendered output.
+    await settle();
 
     expect(mocks.clearCachedUser).toHaveBeenCalledOnce();
     expect(useAuthStore.getState()).toMatchObject({
@@ -203,5 +213,96 @@ describe("App session recovery", () => {
     expect(mocks.loadCachedUser).not.toHaveBeenCalled();
     expect(useAuthStore.getState().user).toBeNull();
     expect(screen.getByText("Sign in")).toBeInTheDocument();
+  });
+
+  // The splash used to be a gate: App returned it *instead of* the router tree,
+  // so nothing painted until the session and workspace answered. These pin the
+  // overlay that replaced it, and the shortened wait behind it.
+  describe("auth resolution", () => {
+    /** Leaves the session check pending, the way a slow network would. */
+    function stallSessionCheck() {
+      mocks.getCurrentSession.mockReturnValue(new Promise(() => {}));
+    }
+
+    it("draws the splash over the app tree instead of gating the first paint", async () => {
+      stallSessionCheck();
+      useAuthStore.setState({ user: null, isLoading: true, pendingOnboarding: false });
+
+      renderApp("/login");
+      await settle();
+
+      // The splash is on screen...
+      const splash = screen.getByTestId("splash");
+      expect(splash).toBeInTheDocument();
+      // ...and the route for the URL has already rendered underneath it, so
+      // the browser paints chrome and the sign-in page, not a splash hiding an
+      // empty document. As a gate, the splash would be the only thing here.
+      expect(screen.getByText("Sign in")).toBeInTheDocument();
+      expect(splash.parentElement).toContainElement(screen.getByText("Sign in"));
+    });
+
+    it("renders no protected content under the splash while auth resolves", async () => {
+      stallSessionCheck();
+      // A user object from an earlier resolution must not leak past the guard
+      // just because the splash is now an overlay.
+      useAuthStore.setState({ user: USER, isLoading: true, pendingOnboarding: false });
+
+      renderApp("/workspace");
+      await settle();
+
+      expect(screen.getByTestId("splash")).toBeInTheDocument();
+      expect(screen.queryByText("Workspace")).not.toBeInTheDocument();
+    });
+
+    it("gives up on a stalled session check after 4s", async () => {
+      stallSessionCheck();
+      useAuthStore.setState({ user: null, isLoading: true, pendingOnboarding: false });
+
+      renderApp("/login");
+      await settle(3999);
+      expect(useAuthStore.getState().isLoading).toBe(true);
+
+      await settle(1);
+      expect(useAuthStore.getState().isLoading).toBe(false);
+      expect(useAuthStore.getState().error).toBe("Session check timed out.");
+    });
+
+    it("does not re-fetch a clean read that still does not map", async () => {
+      // Profile and workspace both answered; the mapping is still null because
+      // the workspace has not been written yet. That is a state, not a blip, so
+      // one read is enough.
+      mocks.mapAppUserToUiUser.mockReturnValue(null);
+
+      renderApp();
+      await settle();
+
+      expect(mocks.getCurrentAppUserWithDiagnostics).toHaveBeenCalledOnce();
+      // Resolved without a wait: the old ladder held the answer back for 3.4s.
+      expect(useAuthStore.getState().isLoading).toBe(false);
+    });
+
+    it("retries a failed read once, and stops there", async () => {
+      mocks.mapAppUserToUiUser.mockReturnValue(null);
+      mocks.getCurrentAppUserWithDiagnostics.mockResolvedValue({
+        context: { session: SESSION, profile: null, defaultWorkspace: null, workspaces: [] },
+        diagnostics: {
+          profileFetchFailed: true,
+          defaultWorkspaceFetchFailed: false,
+          workspacesFetchFailed: false,
+        },
+      });
+
+      renderApp();
+      await settle();
+      // The first attempt failed and the single short wait is still running.
+      expect(mocks.getCurrentAppUserWithDiagnostics).toHaveBeenCalledOnce();
+
+      await settle(300);
+      expect(mocks.getCurrentAppUserWithDiagnostics).toHaveBeenCalledTimes(2);
+
+      // And that is the last one: two attempts, one wait.
+      await settle(2000);
+      expect(mocks.getCurrentAppUserWithDiagnostics).toHaveBeenCalledTimes(2);
+    });
   });
 });

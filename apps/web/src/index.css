@@ -9,6 +9,85 @@
 @import './styles/public-editorial.css';
 @import './styles/survey-workbench.css';
 
+/* ─────────────────────────────────────────────────────────────
+   Typefaces — self-hosted, latin only
+
+   These four families used to arrive as a single render-blocking
+   Google Fonts stylesheet behind two preconnects, so every first paint
+   waited on a third-party round trip plus whatever font files that CSS
+   named. The latin subsets now ship from public/fonts/ (rights in
+   public/fonts/OFL.txt), which takes the whole font path off the network
+   and leaves one origin to warm up instead of two.
+
+   Only latin ships. A glyph outside it falls through to the next family
+   in the stack, i.e. the system UI face — the same voice the app already
+   had for anything a subset could not draw — rather than downloading a
+   cyrillic or greek file almost nobody on a survey job asks for.
+
+   font-display: swap on every face: a surveyor on a site connection needs
+   readable text before a webfont arrives, and a flash of the fallback is
+   the cheaper failure than invisible text.
+
+   Manrope, Inter and IBM Plex Sans arrive as variable files, so one file
+   covers a whole weight axis; IBM Plex Mono has no variable cut, so 400
+   and 500 are two static files. Each rule declares only the range the app
+   actually uses, which keeps `font-weight` requests outside that range
+   resolving to the nearest edge exactly as the previous static faces did.
+
+   A rule alone costs nothing: browsers fetch an @font-face only when
+   something renders in it, so Inter and Plex ride in with the
+   appearance-drawer choice that asks for them and never load for anyone
+   who leaves the default. index.html preloads Manrope, the default UI
+   face, and nothing else — that is the only one the first paint uses.
+   ───────────────────────────────────────────────────────────── */
+
+/* The latin subset unicode-range Google publishes; it is identical for all
+   four families, and CSS has no way to alias a descriptor, so it repeats. */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/manrope-latin-variable.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/inter-latin-variable.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-sans-latin-variable.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-latin-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-latin-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @custom-variant coarse (@media (pointer: coarse));
 
 /* ─────────────────────────────────────────────────────────────
@@ -122,7 +201,10 @@
   --table-row-hover-bg: var(--surface-muted);
 
   /* Manrope is the default face: the closest open proxy for Airbnb Cereal's
-     round geometric voice. Plex/Inter/system stay in the appearance drawer. */
+     round geometric voice. Plex/Inter/system stay in the appearance drawer.
+     Manrope, Plex Sans and Inter are all served locally now — see the
+     @font-face block at the top of this file — so the drawer swaps between
+     faces on one origin instead of asking Google for the new one. */
   --font-app: var(--font-manrope);
   --sans: var(--font-app);
   --heading: var(--font-app);
@@ -130,7 +212,8 @@
 
   /* Plate lettering — the survey annotation voice: the chunk schedule, the
      title block, the specimen stamp, the memo line. The system mono stack
-     resolves to a coding font on most machines, wrong voice for a plat. */
+     resolves to a coding font on most machines, wrong voice for a plat.
+     Plex Mono 400/500 ship in public/fonts/ and are served locally. */
   --mono-plate: 'IBM Plex Mono', var(--mono);
 
   /* Single global font-size lever: every Tailwind text-* utility, the body
@@ -229,7 +312,10 @@
 /* Appearance-drawer typefaces: FontProvider (and the pre-paint bootstrap in
    index.html) put `font-<name>` on <html>; each class remaps --font-app, which
    every face in the app resolves through. Without these overrides the class
-   is inert and every choice renders the default. */
+   is inert and every choice renders the default.
+   All of these families are declared as local @font-face rules at the top of
+   this file, so a choice never costs a request off-origin; Plex and Inter
+   stay unloaded until a class here actually asks for them. */
 html.font-plex {
   --font-app: var(--font-plex);
 }
