@@ -1,5 +1,5 @@
-# LaTeX build artefacts. The PDF is generated, never committed: Zenodo and any
-# later venue compile from source, and a checked-in PDF goes stale unnoticed.
+# LaTeX build artefacts. The PDF is generated and not committed here: any venue
+# compiles from source, and a checked-in PDF goes stale unnoticed.
 *.aux
 *.bbl
 *.blg

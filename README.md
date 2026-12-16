@@ -6,7 +6,7 @@
 
 <p align="center"><strong>SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems</strong><br />
 An open-source reference architecture.<br />
-<a href="https://sitesurveyor.tech">https://sitesurveyor.tech</a> · <a href="paper/main.pdf">Preprint (PDF)</a> · DOI: 10.5281/zenodo.24288094</p>
+<a href="https://sitesurveyor.tech">https://sitesurveyor.tech</a> · <a href="paper/main.pdf">Preprint (PDF)</a></p>
 
 ## The problem
 
@@ -195,7 +195,7 @@ npm run build:desktop      # installers in apps/desktop/src-tauri/target/release
 | [Desktop shell guide](apps/desktop/README.md) | Tauri shell: toolchain, dev loop, installers |
 | [Engine guide](apps/engine-rs/README.md) | Rust Earth Observation engine: routes, configuration, capabilities and workspace scoping |
 | [Contributing](CONTRIBUTING.md) | Setup, checks and pull request expectations |
-| [Paper](paper/README.md) | Preprint source, Zenodo deposit metadata and build instructions |
+| [Paper](paper/README.md) | Preprint source and build instructions |
 
 Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md) rather than
 opening a public issue.
@@ -205,7 +205,8 @@ opening a public issue.
 If you use SiteSurveyor in research, cite the preprint (see [CITATION.cff](CITATION.cff)):
 
 > Mangena, C. (2026). *SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and
-> Verifiable Surveying Systems*. Eineva Labs. Zenodo. https://doi.org/10.5281/zenodo.24288094
+> Verifiable Surveying Systems*. Eineva Labs. See the preprint at
+> https://sitesurveyor.tech/paper/sitesurveyor-preprint.pdf
 
 ## License
 

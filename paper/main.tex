@@ -40,8 +40,7 @@
     {\small\textbf{SiteSurveyor Preprint} \textbar\ November 2026}\hfill
       {\footnotesize\fbox{Preprint}\;\fbox{Open access}}\par
     \vskip 0.35em
-    \noindent
-    {\footnotesize DOI: 10.5281/zenodo.24288094 (concept DOI; resolves to the newest version)}\hfill
+    \noindent\hfill
       {\footnotesize\href{https://sitesurveyor.tech}{https://sitesurveyor.tech}}\par
     \vskip 0.65em
     \hrule height 0.6pt
@@ -1080,12 +1079,13 @@ Each claim above stops somewhere. These are the stopping points:
 
 \begin{sloppypar}
 The implementation is released under the MIT licence at
-\url{https://github.com/ConsoleMangena/sitesurveyor-framework}. Releases are archived
-on Zenodo, which mints a version DOI under a stable concept DOI, and the repository
+\url{https://github.com/ConsoleMangena/sitesurveyor-framework}, and the repository
 carries citation metadata so that a release can be cited without consulting this
 paper. The manuscript describes the release line of the code on \texttt{main}; every count
-quoted in this paper is taken at commit \texttt{f882cae}, tagged \texttt{v2.3.0}. The manuscript itself is the next version on that Zenodo record and will carry its own
-DOI, linked to the software entry. The repository does not ship a shared hosted
+quoted in this paper is taken at commit \texttt{f882cae}, tagged \texttt{v2.3.0}. Its
+source and the built PDF live in the repository under \texttt{paper/}, and the built
+copy is served at \url{https://sitesurveyor.tech/paper/sitesurveyor-preprint.pdf}. The
+repository does not ship a shared hosted
 instance: an adopter supplies their own database project and model provider keys, while
 the earth-observation imagery needs no token at all, since the coverage service answers
 anonymously and acquisition falls back to public STAC catalogues. The documentation
