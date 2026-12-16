@@ -78,7 +78,8 @@
     cannot give the guarantee on its own: wallet sign-in, stablecoin settlement, and
     wallet-signed SHA-256 digests that let a third party confirm a file is byte-identical
     to the one anchored, without seeing its contents. Every anchoring attempt, success or
-    failure, lands in an append-only ledger that database triggers protect from edits. An
+    failure, lands in an append-only ledger whose chain-reached rows database triggers
+    refuse to delete, reset or reassign. An
     AI assistant works the same records through a typed, allowlisted tool surface, reads
     back what it wrote, and asks before deleting anything. This paper gives the design,
     maps the cybersecurity risks of surveying practice onto the controls that answer
@@ -226,6 +227,10 @@ anchors to an existing public ledger rather than operating its own log, accepts 
 inclusion guarantee of a Memo instruction instead of a Merkle inclusion proof, and treats
 wallet signing as the user-facing experience precisely because prior work shows that
 adoption collapses when the signing step is foreign to the practitioner's workflow.
+The failure predates the tooling: Whitten and Tygar~\citeyearpar{whitten1999}
+found that a cryptographically sound program failed its users once they could not
+form a correct model of what the key did, and a wallet signature is exposed to the
+same distance between what it proves and what a surveyor takes it to prove.
 
 \paragraph{Blockchain in land administration.}
 Zein and Twinomurinzi \citeyearpar{zein2023} review blockchain deployments in land registration
@@ -299,88 +304,119 @@ steals a session, and a model that has been steered by text it was asked to read
 do not assume: a compromised database, a compromised wallet, or an honest operator --- a
 party with direct database access is inside this boundary and outside the claims, and
 Section~\ref{sec:limits} says so again where a reviewer will look for it.
+The model was built with the four questions Shostack~\citeyearpar{shostack2014}
+sets out --- what we are working on, what can go wrong, what we will do about it,
+and whether we did enough --- and it is written down here so that a reviewer can
+dispute the answers rather than inherit them.
 
 \paragraph{Risks as the practice experiences them.}
 A surveying practice is not a generic web tenant. Its assets are evidence of physical
 work, its clients are identifiable from the data itself, and its staff work from
-vehicles and sites on shared and personal devices. Table~\ref{tab:risks} names the
-risk types that follow from that situation and maps each to the control in this
-architecture and the residual a deployment still carries. The taxonomy explains the
-design decisions: content stays off-chain because a breach of client coordinates is
-a commercial injury, the agent is bounded because it writes to the same record a
-dispute would rely on, and sandbox state is labelled because a forged settlement
+vehicles and sites on shared and personal devices. Table~\ref{tab:threats} is the threat
+model this paper works from: one row per threat, the party who acts, the control in this
+architecture that answers it, and the residual a deployment still carries. The taxonomy
+explains the design decisions: content stays off-chain because a breach of client
+coordinates is a commercial injury, the agent is bounded because it writes to the same
+record a dispute would rely on, and sandbox state is labelled because a forged settlement
 confirmation is a familiar fraud in this trade.
 
-\begin{table*}[t]
+\begin{table*}[!t]
 \centering
-\caption{Cybersecurity risks as a surveying practice experiences them: the scenario,
-the architectural response, and the residual. Table~\ref{tab:attacks} restates the
-same risks at the implementation level.}
-\label{tab:risks}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.15\textwidth}
-  >{\raggedright\arraybackslash}p{0.26\textwidth}
-  >{\raggedright\arraybackslash}p{0.31\textwidth}
-  >{\raggedright\arraybackslash}p{0.20\textwidth}@{}}
+\caption{The threat model: the party who acts, the control that answers it, and the
+residual a deployment still carries. $\dagger$~No control is claimed; the row is kept so
+the boundary of the claims stays visible.}
+\label{tab:threats}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.29\textwidth}
+  >{\raggedright\arraybackslash}p{0.41\textwidth}
+  >{\raggedright\arraybackslash}p{0.24\textwidth}@{}}
 \toprule
-Risk type & Scenario in practice & Architectural response & Residual \\
+Threat, and who acts & Control that answers it & Residual a deployment carries \\
 \midrule
-Evidence tampering and deliverable disputes &
-  A client or counterparty edits a delivered drawing or coordinate sheet and denies
-  the original; records are altered after a dispute arises &
-  Digest anchored at production; append-only operation ledger; immutable chunk
-  records; any party can re-verify bytes against the memo &
-  Byte identity, not authorship or survey correctness; tampering before anchoring
-  is not covered \\
-Client confidentiality breach &
-  Coordinates, valuations and client identities leak through shared drives, mail
-  attachments or phishing &
-  Tenant-scoped RLS; private buckets and short-lived signed URLs; chain carries only
-  identifier and digest; classification bounds AI context &
-  Token theft via XSS; a leaked signed URL works until expiry \\
-Ransomware and record loss &
-  A small practice keeps one shared drive; field books and photographs are encrypted
-  or lost with a device &
-  Continuous record in managed Postgres and object storage; versions and soft delete;
-  encrypted chunk copies redundant to the original &
-  Backup and restore posture is a deployment duty; a lost passphrase costs the
-  chunk copies \\
-Invoice and settlement fraud &
-  Redirected invoices, forged payment confirmations, business-email compromise &
-  Payment state machine; USDC transfers verifiable by signature and slot; sandbox
-  and pending states labelled, never shown as settled &
-  The fiat sandbox is not settlement; off-chain social engineering stays outside
-  the boundary \\
-Insider and cross-tenant exposure &
-  Subcontractors or departing staff read other clients' jobs; one firm's data appears
-  on another firm's screen &
-  Workspace-membership RLS on operational tables; agent scoped to the caller's
-  workspace; privileged RPCs gated by service key &
-  A new table shipped without a policy; misuse by a legitimate member \\
-Lost or stolen field devices &
-  A phone or laptop with cached sessions and photographs is taken from a vehicle
-  or site &
-  Cached session is presentation only; every operation re-authorised server-side;
-  signed URLs expire &
-  Bytes already cached on the device; device encryption is the owner's duty \\
-Metadata leakage &
-  EXIF GPS and serial numbers in photographs reveal client sites and equipment when
-  files are shared &
-  Bytes are opaque and digested, so stripping metadata is detectable; files reach
-  the model only when explicitly supplied &
-  The platform does not strip metadata; sharing an original still leaks it \\
-AI-mediated manipulation &
-  A client-supplied document carries prompt injection; the model is steered to
-  exfiltrate or delete records &
-  Allowlisted tools and models; workspace stamped server-side; read-back
-  verification; deletes confirmed; CAD read-only &
-  Document text can still bias tone and tool choice, not permissions \\
-Spoofed positioning or imagery &
-  GNSS spoofing or a hijacked drone feed produces plausible but false field data &
-  No control claimed: anchoring binds bytes, not truth; the engine screens open
-  earth-observation products, not sensor feeds &
-  Out of scope; ground-truth evaluation is named as future work \\
+\textbf{Evidence tampering and deliverable disputes}\newline
+\emph{Who acts:} a client or counterparty &
+Digest anchored at production; append-only operation ledger; immutable chunk records; any
+party can re-verify bytes against the memo; ledger triggers refuse deletion, reset or
+reassignment of a chain-reached operation, or edits to chunk rows; transaction signatures
+are unique &
+Byte identity, not authorship or survey correctness; tampering before anchoring is not
+covered; direct database access bypasses the triggers; a hostile operator is outside the
+boundary \\
+\textbf{Invoice and settlement fraud}\newline
+\emph{Who acts:} a counterparty, or the sender of a spoofed message &
+Payment state machine; USDC transfers verifiable by signature and slot; sandbox and
+pending states labelled, never shown as settled &
+The fiat sandbox is not settlement; off-chain social engineering stays outside the
+boundary \\
+\textbf{Signature replay}\newline
+\emph{Who acts:} an account holder replaying a signed message &
+Single-use, expiring challenges bound to origin and address &
+A user signing an unrelated message elsewhere is outside this boundary \\
+\textbf{Cross-tenant and insider exposure}\newline
+\emph{Who acts:} a legitimate member reaching past their workspace &
+Workspace-membership RLS on every operational table, with 268 policy statements in the
+migration history; the agent's scope stamped server-side, not chosen by the model;
+privileged work in \texttt{SECURITY DEFINER} RPCs gated by the service key &
+A new table shipped without a policy escapes this control; misuse by a legitimate
+member \\
+\textbf{Abuse of the endpoints}\newline
+\emph{Who acts:} an account holder driving requests &
+Per-key rate limits on the auth, chat and data functions &
+In-memory and per isolate, so best effort against a distributed caller \\
+\textbf{Session forgery and token theft}\newline
+\emph{Who acts:} an unprivileged network attacker &
+Bearer token in the \texttt{Authorization} header, never an ambient cookie &
+Tokens sit in browser storage, readable by any script that achieves XSS \\
+\textbf{Script injection at the application origin}\newline
+\emph{Who acts:} an attacker whose script reaches rendered output &
+Strict CSP, no third-party scripts, React escaping of rendered text &
+Script injected inside a dependency's own bundle is not caught by CSP \\
+\textbf{Client confidentiality breach}\newline
+\emph{Who acts:} a network attacker, or the holder of a leaked URL &
+Tenant-scoped RLS; private buckets and short-lived signed URLs; sanitised names and opaque
+storage paths; the chain carries only identifier and digest; classification bounds AI
+context &
+A leaked signed URL works until it expires (one hour by default) \\
+\textbf{SSRF through a proxy function}\newline
+\emph{Who acts:} an account holder with a token &
+Paths must match \texttt{workspace/run/filename} and resolve to a row RLS lets the caller
+read &
+A future proxy that accepts a URL instead of an object path reopens this \\
+\textbf{AI-mediated manipulation}\newline
+\emph{Who acts:} the author of a supplied document &
+Allowlisted tools and models scoped to the caller's workspace, general job tables
+withheld; workspace stamped server-side; writes read back before success is reported;
+deletes need confirmation; CAD read-only &
+Document text still reaches the model as content: it can bias tone and tool choice, not
+permissions \\
+\textbf{Malicious or oversized uploads}\newline
+\emph{Who acts:} an account holder submitting arbitrary files &
+Private bucket by default, bucket names constrained by trigger &
+No antivirus, no magic-number sniffing, no server-side size cap \\
+\textbf{Metadata leakage and hidden payloads}\newline
+\emph{Who acts:} whoever shares an original file &
+Bytes are opaque: never executed, never parsed at the application origin, always
+accompanied by their digest, so stripping metadata is detectable; files reach the model
+only when explicitly supplied &
+Hidden content is not detected; digest integrity is not content safety; capture metadata
+is not stripped, and sharing an original still leaks it \\
+\textbf{Lost or stolen field devices}\newline
+\emph{Who acts:} a thief taking the device with its cached sessions &
+Cached session is presentation only; every operation is re-authorised server-side; cached
+signed links lapse &
+Bytes already cached on the device; device encryption is the owner's duty \\
+\textbf{Ransomware and record loss}\newline
+\emph{Who acts:} none targeted: malware or an accident &
+Continuous record in managed Postgres and object storage; versions and soft delete;
+encrypted chunk copies redundant to the original &
+Backup and restore posture is a deployment duty; a lost passphrase costs the chunk
+copies \\
+\textbf{Spoofed positioning or imagery}$\dagger$\newline
+\emph{Who acts:} a spoofer of the GNSS or drone feed &
+None claimed: anchoring binds bytes, not truth; the engine screens open earth-observation
+products, not sensor feeds &
+Out of scope; ground-truth evaluation is named as future work \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -448,31 +484,32 @@ identifier and a digest, or a user-signed transfer.}
 \toprule
 Component & Responsibility \\
 \midrule
-Web app & Workspaces, projects, jobs, files, finance, service market, Earth-observation views \\
+Web app & Workspaces, projects, jobs, files, finance, assets and CAD records \\
 Desktop shell & Tauri v2 window over the same bundle; off-origin navigation is handed to the system browser \\
 Edge functions & Agent endpoint, RPC proxy, fiat operations, wallet nonces, anchoring metadata, job dispatch \\
 Satellite engine & Rust binary in a container, pinned to the app's version: anonymous fetch, criterion derivation, method scoring, run provenance \\
-MCP server & The same screening surface exposed over the Model Context Protocol \\
+MCP server & The workspace's records over the Model Context Protocol: schema inspection, site records, quotes and invoices, CAD, and a memory pair \\
 AI gateway & Optional self-hosted alternate host for the agent contract \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-The web application also exposes two surfaces this paper does not argue: a service
-marketplace populated with labelled demonstration listings, and Earth-observation
-views over the engine of Appendix~\ref{sec:eo}. Both are named here so that the
-component table is honest about what ships, and neither carries a claim. Three
+The market registry that earlier versions of this system published has been removed
+rather than hidden: its listings, orders, reviews, wallet and the anonymous concierge
+that read them are dropped by a migration, and the component table above deliberately
+does not list them. What the workspace does not carry in the browser is the raster
+engine of Appendix~\ref{sec:eo}, which runs in the desktop sandbox. Two
 deployment shapes are supported from the same source: a static host that publishes the
-built bundle, a multi-stage container image served by Nginx, and the optional Node
-gateway that additionally serves the agent endpoint. Build-time variables become
-browser configuration, which is why no server secret may be supplied through them;
-the repository documents this boundary and a secret scan enforces it.
+built bundle, and the optional Node gateway that additionally serves the agent
+endpoint. Build-time variables become browser configuration, which is why no server
+secret may be supplied through them; the repository documents this boundary and a
+secret scan enforces it.
 
 \section{Data, identity and tenancy}
 \label{sec:data}
 
 \paragraph{Schema as source of truth.}
-The database is described by 71 ordered migrations. The first is a dump of the
+The database is described by 100 ordered migrations. The first is a dump of the
 deployed schema; the rest are incremental. Together they rebuild an empty database
 into the current state, and the generated TypeScript types are checked so that the
 client cannot drift from the SQL.
@@ -483,6 +520,10 @@ independent professional, a \emph{business} workspace for a firm with dispatch a
 staff, and a \emph{platform operator} view for administration. Row-level security
 \citep{pg-rls} policies key on workspace membership, so the same tables serve all three
 shells and authorisation does not depend on which screen the client happens to render.
+Many tenants in one set of tables, distinguished by a tenant key, is the
+shared-schema placement Aulbach et al.~\citeyearpar{aulbach2008} analyse; what
+differs here is where the predicate is enforced, which is in the database rather
+than in the caller.
 
 \begin{figure*}[t]
 \centering
@@ -573,8 +614,8 @@ confirmation flag. Reads follow the same path without the write stages.}
 \begin{itemize}
   \item models are restricted by a shared allowlist, so a request cannot select an
         arbitrary provider model;
-  \item reads and writes are restricted to allowlisted tables (22 readable and
-        5 writable in the workspace surface), and the live schema is
+  \item reads and writes are restricted to allowlisted tables (18 readable and
+        five writable in the workspace surface), and the live schema is
         supplied so the model uses real columns;
   \item write payloads are validated against the schema, and new business records are
         stamped with the resolved workspace rather than a model-supplied one;
@@ -591,6 +632,10 @@ The allowlist is per surface, not global. An anonymous public-market concierge r
 the same agent core against the published market views only: it has the read-only
 tool trio, no workspace tables and no write tools, so an unauthenticated caller
 cannot reach tenant data through the agent even in principle.
+That is least privilege as Saltzer and Schroeder~\citeyearpar{saltzer1975}
+defined it: each surface holds only the authority its own task requires, and the
+reduction is written into the tool contract rather than left to the model's
+judgement.
 
 CAD operations are read-only by design in the tool surface: the agent can inspect
 drawings, layers and entity counts, but geometry changes are emitted as command blocks
@@ -642,10 +687,11 @@ Every anchoring attempt, successful or not, is a row in an operations table that
 moves through an explicit lifecycle: \texttt{preparing}, \texttt{uploading},
 \texttt{ready}, \texttt{submitting}, \texttt{submitted}, \texttt{confirming},
 \texttt{anchored}, with \texttt{failed} and \texttt{cancelled} as the terminal
-alternatives (Figure~\ref{fig:lifecycle}). The lifecycle is enforced in the database, not in the client: a
-trigger forbids deleting an operation that reached the chain, forbids resetting it
-to any pre-submission state other than \texttt{failed}, and forbids reassigning its
-workspace, attachment or creator. Chunk records are immutable once written and
+alternatives (Figure~\ref{fig:lifecycle}). For every operation that reached the chain,
+the lifecycle is enforced in the database rather than in the client: a trigger forbids
+deleting it, forbids moving it to any state except \texttt{failed}, and forbids
+reassigning its workspace, attachment or creator. An operation that never reached the
+chain is ordinary mutable state, and that is the boundary the design draws. Chunk records are immutable once written and
 cannot be removed while an on-chain anchor covers them, so the manifest cannot be
 quietly repointed at different bytes. A unique index on the transaction signature
 prevents one transaction from being counted as two anchors. Verification status
@@ -761,13 +807,10 @@ The manifest identifies the chunk set & Confidentiality of the plaintext \\
 \label{sec:security}
 
 What follows is the control set, written as controls with their residuals rather than as
-features: for each mechanism, what it stops and what it leaves. The attack classes are
-in Table~
-ef{tab:attacks}, the implementation-level companion to the taxonomy of
-Section~
-ef{sec:threat}, and Table~
-ef{tab:controls-tests} attaches a named check to
-each row.
+features: for each mechanism, what it stops and what it leaves. The threat model those
+controls answer is stated once, in Table~\ref{tab:threats}, which also names the party who
+acts behind each threat and the residual the control leaves behind;
+Table~\ref{tab:controls-tests} lists the checks that exercise them.
 
 \paragraph{Settlement, as one control among the others.}
 Money is where a record either closes or is challenged, so the workspace carries its own
@@ -777,8 +820,8 @@ with a sandbox mode, and its transactions move through an explicit
 \texttt{failed}, \texttt{cancelled} and \texttt{refunded} as terminal alternatives; the
 interface labels sandbox and pending states so that nothing pending is ever presented as
 settled. On-chain settlement uses stablecoin transfers whose signature and slot anyone can
-verify, exactly as for a file anchor. Metered operations debit an append-only credit
-ledger, so the balance a user sees is the sum of the ledger rather than a cached counter.
+verify, exactly as for a file anchor. Metered operations are rows in an append-only credit
+ledger, and a balance is derived from those rows rather than written beside them.
 That is the whole of the payment design this paper needs: a state machine with honest
 labels, kept in the same tenant-scoped record as the work it pays for, which is what makes
 a delivery dispute and a payment dispute arguments about the same rows.
@@ -788,81 +831,14 @@ a delivery dispute and a payment dispute arguments about the same rows.
 The architecture assumes an attacker who can register an account, reach any
 client-side code path, submit arbitrary files, and send arbitrary requests to the
 edge functions with a valid token. It does not assume a compromised database, a
-compromised wallet, or a hostile operator. Table~\ref{tab:attacks} is the
-implementation-level view of Table~\ref{tab:risks}: it states, per attack class, the
-control that is implemented and what remains exposed; the residual column
-is the part a deployment is expected to address at the infrastructure layer.
+compromised wallet, or a hostile operator. Table~\ref{tab:threats} holds the resulting
+model; its residual column is the part a deployment is expected to address at the
+infrastructure layer, and it is where a reviewer should look for what this design does
+not stop.
 
 \begin{table*}[t]
 \centering
-\caption{Attack classes, the control implemented in the architecture, and the residual
-risk a deployment still carries.}
-\label{tab:attacks}
-\footnotesize
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.22\textwidth}
-  >{\raggedright\arraybackslash}p{0.35\textwidth}
-  >{\raggedright\arraybackslash}p{0.35\textwidth}@{}}
-\toprule
-Attack & Control in place & Residual risk \\
-\midrule
-Script injection at the app origin &
-  Strict CSP, no third-party scripts, React escaping of rendered text &
-  Script injected inside a dependency's own bundle is not caught by CSP \\
-
-Forgery and token theft &
-  Bearer token in the \texttt{Authorization} header, never an ambient cookie &
-  Tokens sit in browser storage, readable by any script that achieves XSS \\
-
-Cross-tenant access &
-  Row-level security on all 41 operational tables, 171 policies in the
-  migration history; privileged work in \texttt{SECURITY DEFINER} RPCs &
-  A new table shipped without RLS escapes this control \\
-
-Traversal and link guessing &
-  Sanitised names, opaque storage paths, short-lived signed URLs &
-  A leaked signed URL works until it expires (one hour by default) \\
-
-SSRF through a proxy function &
-  Paths must match \texttt{workspace/run/filename} and resolve to a row RLS lets
-  the caller read &
-  A future proxy that accepts a URL instead of an object path reopens this \\
-
-Malicious or oversized uploads &
-  Private bucket by default, bucket names constrained by trigger &
-  No antivirus, no magic-number sniffing, no server-side size cap \\
-
-Steganographic and polyglot files &
-  Bytes are opaque: never executed, never parsed at the application origin, and
-  always accompanied by their digest &
-  Hidden content is not detected. Digest integrity is not content safety, and
-  capture metadata is not stripped \\
-
-Signature replay &
-  Single-use, expiring challenges bound to origin and address &
-  A user signing an unrelated message elsewhere is outside this boundary \\
-
-Anchor ledger tampering &
-  Triggers forbid deleting or resetting a chain-reached operation, reassigning its
-  ownership, or editing chunk rows; transaction signatures are unique &
-  Direct database access bypasses triggers; a hostile operator is outside the
-  boundary \\
-
-Prompt injection via records or tool output &
-  Allowlisted tools scoped to the caller's workspace, writes read back before
-  success is reported, deletes need confirmation &
-  Document text still reaches the model as content: it can bias tone and tool
-  choice, not permissions \\
-
-Abuse of the endpoints &
-  Per-key rate limits on the auth, chat and data functions &
-  In-memory and per isolate, so best effort against a distributed caller \\
-\bottomrule
-\end{tabular}
-\end{table*}
-
-\begin{table*}[t]
-\centering
-\caption{The threats of Section~\ref{sec:threat}, the control that answers each, and the check that exercises it. Test names are the repository's own; the pgtap suites run under \texttt{supabase test db} and attempt to widen the tenant predicate from inside a real session, so a passing suite is evidence about the policy rather than about the caller.}
+\caption{The threats of Section~\ref{sec:threat}, the control that answers each, and the check that exercises it, or a note that no automated case covers it yet. Test names are the repository's own, and the pgtap counts are the assertions each file plans: those suites run under \texttt{supabase test db}, attempt to widen the tenant predicate from inside a real session, and are not all green --- Appendix~\ref{sec:repro} reports each one.}
 \label{tab:controls-tests}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
@@ -874,9 +850,10 @@ Threat & Control & The check that exercises it \\
 \midrule
 Another tenant's rows are requested & Workspace row-level security on the operational tables; the agent's scope is stamped server-side, not chosen by the model & \emph{a filter that widens the tenant boundary is refused}; \emph{query\_site\_data returns only the run's rows}; \texttt{profiles\_self\_write\_policies} (10 assertions) \\
 Escalation through an administrative path & Privileged RPCs are \texttt{SECURITY DEFINER} and refuse a non-admin; correction and pricing guards & \texttt{security\_hardening} (4), \texttt{admin\_correction\_guards} (6), \texttt{admin\_dynamic\_pricing} (24) \\
+A privileged function invoked by a signed-in user & One shared gate compares the presented credential with the configured secret, in constant time and in either key format, and never reads a role claim & \emph{hasServiceKey refuses a forged JWT that claims the service role}; \emph{refuses a signed-in user's token} \\
 A record or notification attributed to someone else & \texttt{actor\_id} must equal \texttt{auth.uid()}; invoice and job transitions are trigger-bound & \texttt{security\_hardening} (4), \texttt{invoice\_job\_transactions} (16) \\
 A queue claim duplicated or stolen & Claim fencing with unique transaction signatures & \texttt{survey\_worker\_fencing} (23 assertions) \\
-An anchor's history rewritten & Ledger triggers refuse deletion, reset and reassignment of a chain-reached operation & The anchoring state-machine cases of the edge-function suite \\
+An anchor's history rewritten & Ledger triggers refuse deletion, reset and reassignment of a chain-reached operation & \texttt{protect\_file\_anchor\_operations} and \texttt{protect\_file\_anchor\_chunks}; read from the migration and exercised by hand, with no automated case yet \\
 Tampered ciphertext, or a wrong passphrase & Per-chunk authenticated encryption with a wrapped key; the digest covers the plaintext & \emph{detects a tampered stored chunk}; \emph{refuses a passphrase that does not match the wrapped key} \\
 Injected text steers the model at other records & Allowlist, workspace stamp, general job tables withheld from tools, read-back before success & \emph{a model filter cannot name another workspace, and emits no request}; \emph{general job tables are no longer exposed to AI tools} \\
 A destructive action taken by the agent & Explicit confirmation gate & \emph{a delete without confirmation never runs} \\
@@ -928,11 +905,15 @@ Payment records & yes & no & supplied only & transfers only \\
 \paragraph{Privileged functions are closed.}
 Maintenance jobs write through a service-role client, because their rows belong to
 other tenants. A job that is merely ``authenticated'' is therefore a cross-tenant
-write primitive. The backfill function now requires the project's service key and
-compares it against the configured secret in constant time; it does not inspect a
-JWT claim, because an unverified \texttt{role} claim is attacker-controlled and would
-otherwise let any caller forge a service token. Tests cover valid, invalid and forged
-credentials.
+write primitive. Every function that needs that reach calls one shared check, \texttt{hasServiceKey}, which
+compares the presented credential with the configured secret in constant time and
+accepts either key format. It deliberately does not inspect the token's JWT payload: an
+unverified \texttt{role} claim is attacker-controlled, and honouring it would let any
+caller forge a service token. The edge-function suite pins all four cases by name,
+including a forged JWT that claims the service role.
+Holding privileged work on its own credential, rather than widening the ordinary
+one, is the separation SP 800-53 records as AC-6, least privilege
+\citep{sp800-53r5}.
 
 \paragraph{Enumeration.}
 The pre-authentication email check needs to answer ``is this address already
@@ -1030,8 +1011,9 @@ by continuous engineering checks:
 \begin{itemize}
   \item TypeScript project checks and a strict lint pass over the web application;
   \item 1,392 automated TypeScript tests, 173 edge-function test cases, 38
-        protocol-server tests, and 90 database assertions across seven pgtap suites
-        that run as a real session and try to widen the tenant predicate,
+        protocol-server tests, and 90 assertions planned across seven pgtap database
+        suites, which are not yet wired into CI and do not all run against the current
+        schema (Appendix~\ref{sec:repro}),
         including the service-key gate, agent workspace scoping (with injection
         attempts that try to widen the tenant predicate), the payment state
         machine and the anchoring state machine;
@@ -1104,8 +1086,8 @@ The implementation is released under the MIT licence at
 on Zenodo, which mints a version DOI under a stable concept DOI, and the repository
 carries citation metadata so that a release can be cited without consulting this
 paper. The manuscript describes the release line of the code on \texttt{main}; every count
-quoted in this paper is taken at commit \texttt{f882cae}, tagged \texttt{v2.3.0}. The manuscript itself is deposited on Zenodo as a preprint and carries its own
-DOI, linked to the software record. The repository does not ship a shared hosted
+quoted in this paper is taken at commit \texttt{f882cae}, tagged \texttt{v2.3.0}. The manuscript itself is the next version on that Zenodo record and will carry its own
+DOI, linked to the software entry. The repository does not ship a shared hosted
 instance: an adopter supplies their own database project and model provider keys, while
 the earth-observation imagery needs no token at all, since the coverage service answers
 anonymously and acquisition falls back to public STAC catalogues. The documentation
@@ -1131,8 +1113,8 @@ and verified writes rather than as an oracle, and it puts its limitations where 
 read them.
 
 We have tried to make the claims match the checks, which is also why this paper is narrower
-than the system: a raster engine, a marketplace and a payment path all exist, but only the
-record, the anchor and the bounded agent are argued here. What remains is the evaluation we
+than the system: a raster engine, a market registry and a payment path have all shipped in
+it at some point, but only the record, the anchor and the bounded agent are argued here. What remains is the evaluation we
 cannot do alone --- a practitioner study of whether this continuity is worth its
 constraints.
 
@@ -1237,7 +1219,131 @@ while the sidecar says what the file means. A practice that anchors a GeoTIFF an
 the unreadable JSON beside it has proved the bytes, which is exactly as much as
 Section~\ref{sec:evidence} claims and no more.
 
-\begin{thebibliography}{26}
+\section{Reproducing the evidence}
+\phantomsection\label{sec:repro}
+
+The counts of Section~\ref{sec:eval} and the checks of
+Table~\ref{tab:controls-tests} are meant to be re-derived rather than believed.
+Table~\ref{tab:repro} gives the directory, the command, and the line each check
+printed from this repository at tag \texttt{v2.3.0} (commit \texttt{f882cae}) on
+16 December 2026, with
+Node 26.3.0, Deno 2.9.5, Rust 1.100.1, Supabase CLI 2.122.1 and Docker 29.9.2. A
+different number is a difference worth reporting.
+
+\begin{table}[H]
+\centering
+\caption{The checks behind Section~\ref{sec:eval} and Table~\ref{tab:controls-tests}:
+the directory each runs from, the command, and the line it printed on a clean checkout
+at \texttt{v2.3.0} on 16 December 2026. Only the last row needs a container. Numbers
+are quoted as the tool printed them, so \texttt{1392} carries no separator.}
+\label{tab:repro}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.30\columnwidth}
+  >{\raggedright\arraybackslash}p{0.64\columnwidth}@{}}
+\toprule
+Check & Directory, command, and the line it printed \\
+\midrule
+Web application (1,392) & \texttt{apps/web}\newline
+  \texttt{npm test -{}- -{}-run}\newline
+  \texttt{Tests 1392 passed (1392)} \\
+Anchor suites (23) & \texttt{apps/web}\newline
+  \texttt{npx vitest run}\newline
+  \texttt{src/features/\allowbreak phantom/anchor/\allowbreak chunkCrypto.test.ts}\newline
+  \texttt{src/features/\allowbreak phantom/anchor/\allowbreak fileAnchor.test.ts}\newline
+  \texttt{Tests 23 passed (23)} \\
+Anchor reconstruction (31) & \texttt{apps/web}\newline
+  \texttt{npx vitest run}\newline
+  \texttt{src/features/\allowbreak phantom/anchor/\allowbreak fullFileAnchor.test.ts}\newline
+  \texttt{Tests 31 passed (31)} \\
+Edge functions (173) & repository root\newline
+  \texttt{deno test -{}-allow-env -{}-allow-net -{}-allow-read}\newline
+  \texttt{supabase/functions/ supabase/tests/}\newline
+  \texttt{ok | 173 passed (23 steps) | 0 failed} \\
+Raster engine (272) & \texttt{apps/engine-rs}\newline
+  \texttt{cargo test}\newline
+  \texttt{ok. 272 passed; 0 failed; 0 ignored} \\
+Protocol server (38) & \texttt{ai-gateway/sitesurveyor-mcp}\newline
+  \texttt{npm test -{}- -{}-run}\newline
+  \texttt{Tests 38 passed (38)} \\
+Model contracts (53) & repository root\newline
+  \texttt{npm run ai:models-check}\newline
+  \texttt{53 passed, 0 failed} \\
+Database assertions (90 planned) & repository root\newline
+  \texttt{supabase start \&\& supabase db reset \&\&}\newline
+  \texttt{supabase test db}\newline
+  \texttt{Files=8, Tests=26, Result: FAIL} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Seven of the eight checks need no container, no credential and --- after
+\texttt{npm ci} and \texttt{cargo fetch} --- no network; only the edge functions
+reach it, once, for their JSR imports. The web suite is the slow one, 1,392 tests in
+154 files, 55\,s warm and 160\,s from a cold cache, and the only place we saw
+flakiness: on a first cold run six tests in five files read
+\texttt{Test timed out in 10000ms}, not an assertion, and an immediate re-run passed
+1,392 of 1,392. We report that rather than raise the timeout, because a loaded
+machine will produce it.
+
+The database suite is the exception, and it is not green. It needs a Docker daemon,
+about 2\,GB of images, and a local stack that applies 100 migrations first; CLI
+2.98.0 stops at migration \texttt{20270107000000} with \texttt{SQLSTATE 42501}, and
+only the pinned 2.122.1 brings the schema up. Then \texttt{supabase test db} reports
+\texttt{Files=8, Tests=26, Result: FAIL}. One of the seven suites passes
+(\texttt{admin\_correction\_guards}, 6 assertions); five abort part-way, on a
+\texttt{workspace\_member\_role} the tests still write as \texttt{"member"}, a
+\texttt{has\_policy()} helper that no migration defines, a profile inserted without its
+\texttt{auth.users} row, and a notification trigger that reads \texttt{new.kind} from a
+\texttt{survey\_runs} table that has no such column; \texttt{admin\_dynamic\_pricing}
+runs 17 of its 24 and fails seven; and \texttt{pricing\_harness.sql} is a fixture file
+with no plan.
+
+Those are the numbers Section~\ref{sec:eval} adds up --- 24, 23, 16, 10, 7, 6 and 4,
+ninety assertions written --- and we quote them as written, not as a passing run. The
+trigger failure is a defect in the schema rather than in the test: an insert into
+\texttt{survey\_runs} is refused until the function is corrected, which is what the
+suite exists to catch.
+
+Table~\ref{tab:controls-tests} quotes the repository's own test titles. They are
+verbatim, and they are found here:
+
+\begin{itemize}
+  \item \texttt{supabase/functions/\allowbreak \_shared/\allowbreak ai-agent\_test.ts}
+        (7 cases): \emph{a delete
+        without confirmation never runs}; \emph{a query earns citations for the rows it
+        read}; \emph{a reply carries the sources its tools read}; \emph{a filter that
+        widens the tenant boundary is refused}.
+  \item \texttt{supabase/functions/\allowbreak \_shared/\allowbreak scoping\_test.ts}
+        (15 cases):
+        \emph{query\_site\_data returns only the run's rows}; \emph{a model filter cannot
+        name another workspace, and emits no request}; \emph{general job tables are no
+        longer exposed to AI tools}.
+  \item \texttt{apps/web/\allowbreak src/features/\allowbreak phantom/anchor/\allowbreak
+        chunkCrypto.test.ts} (4 cases):
+        \emph{detects a tampered stored chunk}; \emph{refuses a passphrase that does not
+        match the wrapped key}.
+  \item \texttt{apps/web/\allowbreak src/features/\allowbreak phantom/anchor/\allowbreak
+        fullFileAnchor.test.ts} (31 cases):
+        the client-side anchor state machine, not the ledger triggers ---
+        \emph{rejects reordered chunks}, \emph{rejects missing chunks},
+        \emph{rejects same-size chunk tampering}, \emph{rejects a whole-file hash
+        mismatch even when every chunk passes}.
+\end{itemize}
+
+Nothing needs a model key, a wallet or a secret: the agent tests stub the model and the
+database at \texttt{fetch}, so they assert on the exact request with no network. The one
+optional route that does need a secret, replaying a suite against a hosted project with
+\texttt{supabase test db -{}-linked}, needs a linked project and an access token; the
+repository ships neither.
+
+\begin{thebibliography}{36}
+
+\bibitem[Aulbach et al.(2008)]{aulbach2008}
+Aulbach, S., Grust, T., Jacobs, D., Kemper, A. and Rittinger, J. (2008)
+  `Multi-tenant databases for software as a service: schema-mapping
+  techniques', in \emph{Proceedings of the 2008 ACM SIGMOD International
+  Conference on Management of Data}, pp. 1195--1206.
 
 \bibitem[Boumezbeur et al.(2025)]{boumezbeur2025}
 Boumezbeur, I., Benoughidene, A., Harkat, I., Boutouatou, F., Keddari, D. and
@@ -1286,16 +1392,29 @@ Moriarty, K., Kaliski, B. and Rusch, A. (2017) \emph{PKCS \#5: Password-Based
 National Institute of Standards and Technology (2015) \emph{Secure Hash Standard
   (SHS)}, FIPS PUB 180-4. Gaithersburg, MD: NIST.
 
+\bibitem[NIST(2025)]{sp800-53r5}
+National Institute of Standards and Technology (2025) \emph{Security and
+  Privacy Controls for Information Systems and Organizations}, NIST Special
+  Publication 800-53 Revision 5, Release 5.2.0. Gaithersburg, MD: National
+  Institute of Standards and Technology.
+
 \bibitem[PostgreSQL(n.d.)]{pg-rls}
 PostgreSQL Global Development Group (n.d.) `PostgreSQL Documentation: Row
   Security Policies'. Available at:
   \url{https://www.postgresql.org/docs/current/ddl-rowsecurity.html}.
+
+\bibitem[Saltzer and Schroeder(1975)]{saltzer1975}
+Saltzer, J.H. and Schroeder, M.D. (1975) `The Protection of Information in
+  Computer Systems', \emph{Proceedings of the IEEE}, 63(9), pp. 1278--1308.
 
 \bibitem[Schick et al.(2023)]{toolformer2023}
 Schick, T., Dwivedi-Yu, J., Dessí, R., Raileanu, R., Lomeli, M., Zettlemoyer,
   L., Cancedda, N. and Scialom, T. (2023) `Toolformer: Language Models Can Teach
   Themselves to Use Tools', in \emph{Advances in Neural Information Processing
   Systems (NeurIPS)}, arXiv:2302.04761.
+
+\bibitem[Shostack(2014)]{shostack2014}
+Shostack, A. (2014) \emph{Threat Modeling: Designing for Security}. Wiley.
 
 \bibitem[Sladić et al.(2021)]{sladic2021}
 Sladić, G., Milosavljević, B., Nikolić, S., Sladić, D. and Radulović, A. (2021)
@@ -1320,6 +1439,11 @@ Torun, A. (2018) `Geodata Enabled Hierarchical Blockchain Architecture for
 Wallet Standard Contributors (n.d.) \emph{Wallet Standard and Sign In With
   Solana Specification}. Available at:
   \url{https://github.com/wallet-standard/wallet-standard}.
+
+\bibitem[Whitten and Tygar(1999)]{whitten1999}
+Whitten, A. and Tygar, J.D. (1999) `Why Johnny Can't Encrypt: A Usability
+  Evaluation of PGP 5.0', in \emph{Proceedings of the 8th USENIX Security
+  Symposium}, Washington, DC, pp. 169--184.
 
 \bibitem[Yakovenko(2017)]{yakovenko2017}
 Yakovenko, A. (2017) \emph{Solana: A new architecture for a high performance

@@ -13,3 +13,6 @@ main.pdf
 
 # Page previews rendered for visual verification
 .preview/
+
+# Working fragments from the review pass (drafts, audit, venue notes)
+.fragments/

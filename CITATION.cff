@@ -3,10 +3,15 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "SiteSurveyor Framework"
 abstract: >-
-  Survey operations, evidence and settlement in one workspace: a multi-tenant
-  platform for field survey work covering project records, geospatial analysis
-  over Earth-observation coverages, an AI assistant surface, marketplace and
-  transport listings, and wallet-based authentication and settlement.
+  A reference implementation of an evidence-anchoring record for professional
+  service work: projects, jobs, quotes, invoices, evidence and payments kept in one
+  tenant-scoped PostgreSQL workspace guarded by row-level security, with wallet
+  sign-in, stablecoin settlement and a wallet-signed SHA-256 anchor for each
+  delivered file recorded in an append-only ledger. An AI assistant reaches the same
+  records only through a typed, allowlisted tool surface, reads its own writes back
+  and confirms destructive operations. Ships a service marketplace and
+  earth-observation views alongside; in the accompanying paper both are named as
+  surfaces without a research claim, and the raster engine appears as an appendix.
 authors:
   - family-names: Mangena
     given-names: Consolation
@@ -17,14 +22,16 @@ license: MIT
 version: 0.1.0
 date-released: "2026-11-16"
 keywords:
-  - geospatial
-  - earth observation
-  - survey
+  - surveying
+  - software provenance
+  - evidence
+  - row-level security
+  - Solana
+  - AI agents
   - supabase
-  - solana
 preferred-citation:
   type: article
-  title: "SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems"
+  title: "Proving What Was Delivered: Evidence Anchoring and Bounded Agency for Professional Service Records — Surveying as the working case, and one reference implementation"
   authors:
     - family-names: Mangena
       given-names: Consolation
