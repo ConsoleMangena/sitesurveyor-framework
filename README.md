@@ -4,8 +4,8 @@
 
 <h1 align="center">SiteSurveyor</h1>
 
-<p align="center"><strong>A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems</strong><br />
-An open-source reference architecture.<br />
+<p align="center"><strong>Proving What Was Delivered: Evidence Anchoring and Bounded Agency for Professional Service Records</strong><br />
+Surveying as the working case, and one reference implementation.<br />
 <a href="https://sitesurveyor.tech">https://sitesurveyor.tech</a> · <a href="paper/main.pdf">Preprint (PDF)</a> · DOI: 10.5281/zenodo.24288094</p>
 
 ## The problem
@@ -204,8 +204,9 @@ opening a public issue.
 
 If you use SiteSurveyor in research, cite the preprint (see [CITATION.cff](CITATION.cff)):
 
-> Mangena, C. (2026). *SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and
-> Verifiable Surveying Systems*. Zenodo. https://doi.org/10.5281/zenodo.24288094
+> Mangena, C. (2026). *Proving What Was Delivered: Evidence Anchoring and Bounded Agency for
+> Professional Service Records — Surveying as the working case, and one reference implementation*.
+> Eineva Labs. Zenodo. https://doi.org/10.5281/zenodo.24288094
 
 ## License
 

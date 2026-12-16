@@ -17,6 +17,7 @@ authors:
   - family-names: Mangena
     given-names: Consolation
     affiliation: Eineva Labs
+    orcid: "https://orcid.org/0009-0006-2708-914X"
 repository-code: "https://github.com/ConsoleMangena/sitesurveyor-framework"
 url: "https://sitesurveyor.tech"
 license: MIT
