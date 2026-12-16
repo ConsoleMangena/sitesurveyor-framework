@@ -75,22 +75,18 @@
     to the one anchored, without seeing its contents. Every anchoring attempt, success or
     failure, lands in an append-only ledger that database triggers protect from edits. An
     AI assistant works the same records through a typed, allowlisted tool surface, reads
-    back what it wrote, and asks before deleting anything; a separate Rust engine,
-    shipped as a container image pinned to the application's own version, screens open
-    earth-observation imagery through a versioned library of four ready-made survey
-    methods, and reports beside every surface how far that surface moves when its
-    weights are nudged. This paper gives the design, maps the cybersecurity risks of
-    surveying practice onto the controls that answer them, states plainly what an
-    anchored digest does not prove, and lists the automated checks (1,392 TypeScript
-    tests, 173 edge-function test cases, 272 engine tests, 38 protocol-server tests and
-    53 model-contract checks, at commit \texttt{f882cae}) that hold those claims to
-    account. Three pieces are meant to be lifted out and reused: the
-    tenant-scoped data core, the evidence-anchoring service, and the allowlisted agent
-    tool surface.
+    back what it wrote, and asks before deleting anything. This paper gives the design,
+    maps the cybersecurity risks of surveying practice onto the controls that answer
+    them, states plainly what an anchored digest does not prove, and lists the automated
+    checks (1,392 TypeScript tests, 173 edge-function test cases, 272 engine tests, 38
+    protocol-server tests and 53 model-contract checks, at commit \texttt{f882cae})
+    that hold those claims to account. Three pieces are meant to be lifted out and
+    reused: the tenant-scoped data core, the evidence-anchoring service, and the
+    allowlisted agent tool surface.
     \par
     \vskip 0.75em
-    \noindent\textbf{Keywords.}\enspace surveying; geospatial; earth observation;
-    software provenance; row-level security; Solana; AI agents.
+    \noindent\textbf{Keywords.}\enspace surveying; software provenance; evidence;
+    row-level security; Solana; AI agents.
     \par}
     \vskip 0.75em
     \noindent\rule{\textwidth}{0.6pt}
@@ -128,39 +124,29 @@ contributions are:
         operation ledger that database triggers make tamper-evident;
   \item an AI agent treated as an \emph{operational} actor: it calls a typed, allowlisted tool
         surface, reads its own writes back before reporting success, and requires explicit
-        confirmation for destructive operations;
-  \item a satellite analysis engine --- a container-hosted Rust binary with its own
-        routes, not a worker claiming rows from a queue --- that fetches imagery
-        anonymously, derives and weights the criteria of four ready-made methods, writes
-        a surface together with the provenance that explains it, and emits an automated
-        PDF report per run; and
-  \item a platform control plane — administrator management of users, workspaces,
-        billing, marketplace, surveys and platform settings behind a tamper-evident
-        audit log — plus promo codes that credit workspaces through the same
-        append-only ledger; and
+        confirmation for destructive operations; and
   \item a deployment and verification account that names the development-cluster and
         unimplemented parts instead of hiding them.
 \end{enumerate}
 
-The components are intentionally separable. Alongside the operational workspace, the
-platform ships SiteSurveyor Academy — modular, quiz-checked courses that issue signed
-certificates — so a deployment trains its own users. Although the workspace is motivated by the
-surveying domain, the data core (the multi-tenant record, anchoring service, and agent tool
-surface) does not depend on it: any practice that must maintain a private operational record
-and later prove what was produced can reuse these foundations. The paper therefore reads in
-two ways: as the design of one working system, and as a reference architecture for building
-further secure surveying systems on the same basis.
+The first three are separable on purpose. The data core, the anchoring service and
+the agent tool surface do not depend on surveying: any practice that must keep a private
+operational record and later prove what it produced can reuse them. A container-hosted
+raster engine (Section~\ref{sec:eo}) appears once in what follows, as the heaviest
+workload the chain has to carry --- a program that writes files a client will dispute the
+meaning of --- and not as a claim of its own; its evaluation is reported separately.
 
-The paper follows the order we would explain the system to a colleague: what
-already exists (Section~\ref{sec:related}), what the practice needs (Section~\ref{sec:req}),
-the architecture (Section~\ref{sec:arch}) and the data, identity and payment model
-(Section~\ref{sec:data}), then the two actors that touch the record, the agent
-(Section~\ref{sec:agent}) and the anchoring service (Section~\ref{sec:evidence}). The
-security model (Section~\ref{sec:security}) and the earth-observation engine
-(Section~\ref{sec:eo}) follow. Section~\ref{sec:tour} walks the working interface on
-dummy data, Sections~\ref{sec:eval} and~\ref{sec:limits} give the engineering evidence
-and the limits of the claims, and Section~\ref{sec:availability} covers availability
-and reproducibility.
+The paper follows the order we would explain the system to a colleague: what already
+exists (Section~\ref{sec:related}), what the practice needs (Section~\ref{sec:req}), the
+architecture (Section~\ref{sec:arch}) and the data and identity model
+(Section~\ref{sec:data}) with settlement treated as one of its controls. Then the two
+actors that touch the record: the agent (Section~\ref{sec:agent}) and the anchoring
+service (Section~\ref{sec:evidence}). The security model (Section~\ref{sec:security})
+follows, then the raster engine as a workload (Section~\ref{sec:eo}). The walkthrough
+(Section~\ref{sec:tour}) shows the two behaviours a reader cannot see in code --- the
+ledger and the agent --- and Sections~\ref{sec:eval}, \ref{sec:limits}
+and~\ref{sec:availability} give the engineering evidence, the limits of the claims, and
+availability.
 
 \section{Related work}
 \label{sec:related}
@@ -349,11 +335,12 @@ AI gateway & Optional self-hosted alternate host for the agent contract \\
 \end{tabular}
 \end{table*}
 
-Alongside operational management and Earth-observation views, the web application
-also exposes a service marketplace surface (currently populated with labelled
-demonstration listings, as noted in Section~\ref{sec:limits}). Three deployment
-shapes are supported from the same source: a static host that publishes the built
-bundle, a multi-stage container image served by Nginx, and the optional Node
+The web application also exposes two surfaces this paper does not argue: a service
+marketplace populated with labelled demonstration listings, and Earth-observation
+views over the engine of Section~\ref{sec:eo}. Both are named here so that the
+component table is honest about what ships, and neither carries a claim. Three
+deployment shapes are supported from the same source: a static host that publishes the
+built bundle, a multi-stage container image served by Nginx, and the optional Node
 gateway that additionally serves the agent endpoint. Build-time variables become
 browser configuration, which is why no server secret may be supplied through them;
 the repository documents this boundary and a secret scan enforces it.
@@ -411,54 +398,6 @@ registered application protocol; the PKCE verifier then completes the exchange
 exactly as it would in a browser. A wallet account that arrives without a name,
 email or account type is not admitted silently: it is routed to a finish-setup step
 before any workspace is loaded.
-
-\subsection{Payments and settlement}
-\label{sec:payments}
-
-Commercial records close in money, so the workspace carries its own payment path
-instead of delegating it to an outside tool. Two rails exist. Fiat checkout runs
-through a production fiat gateway (PesePay), with a sandbox mode for staging; its transactions move through an
-explicit state machine, \texttt{pending} $\rightarrow$ \texttt{completed}, with
-\texttt{failed}, \texttt{cancelled} and \texttt{refunded} as terminal alternatives
-(Figure~\ref{fig:payments}), and the interface labels sandbox and pending states so
-they are never presented as settled. On-chain settlement uses USDC transfers whose
-signature and slot anyone can verify, exactly as for file anchors. Compute and
-storage are metered against an append-only credit ledger: every purchase and every
-metered operation is a row, so the balance shown in the header is the sum of the
-ledger, not a cached counter. Promo codes credit the same ledger under a distinct
-``bonus'' kind, redeemable once per user per code. Marketplace requests (hire, purchase) pass through the
-same \texttt{pending}--\texttt{accepted}--\texttt{declined} machine before any payment
-is taken. Reconciliation against the gateway and the chain belongs to the deployment
-checklist, not to the client.
-
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[
-  font=\scriptsize, node distance=4mm,
-  st/.style={draw, rounded corners=1.5pt, align=center, inner sep=3pt, minimum width=2.3cm, minimum height=8mm},
-  fl/.style={st, dashed},
-  ar/.style={-{Latex[length=1.2mm]}, thin},
-  er/.style={-{Latex[length=1.2mm]}, thin, dashed}
-]
-  \node[st] (req) {requested};
-  \node[st, right=of req] (pend) {pending};
-  \node[st, right=of pend] (comp) {completed};
-  \node[fl, below=8mm of pend] (bad) {failed / cancelled\\/ refunded};
-  \node[st, right=7mm of comp] (usdc) {USDC submitted};
-  \node[st, right=of usdc] (conf) {confirmed\\(signature + slot)};
-  \draw[ar] (req) -- (pend);
-  \draw[ar] (pend) -- node[above]{\scriptsize fiat capture (production)} (comp);
-  \draw[er] (pend.south) -- (bad.north);
-  \draw[ar] (comp.east) -- node[above]{\scriptsize or on-chain} (usdc);
-  \draw[ar] (usdc) -- (conf);
-\end{tikzpicture}
-\caption{Payment lifecycle. Fiat and on-chain settlement share one rule: a state is
-only shown as settled when it is settled. The live deployment captures fiat through the
-production gateway while on-chain settlement stays on the development cluster;
-unconfirmed transfers stay labelled, and failed, cancelled or refunded attempts remain
-visible in the ledger.}
-\label{fig:payments}
-\end{figure*}
 
 \section{The agent as an operational actor}
 \label{sec:agent}
@@ -709,6 +648,20 @@ a commercial injury, the agent is bounded because it writes to the same record a
 dispute would rely on, and sandbox state is labelled because a forged settlement
 confirmation is a familiar fraud in this trade.
 
+\paragraph{Settlement, as one control among the others.}
+Money is where a record either closes or is challenged, so the workspace carries its own
+payment path rather than delegating it. Fiat checkout runs through a production gateway
+with a sandbox mode, and its transactions move through an explicit
+\texttt{pending} $\rightarrow$ \texttt{completed} state machine with
+\texttt{failed}, \texttt{cancelled} and \texttt{refunded} as terminal alternatives; the
+interface labels sandbox and pending states so that nothing pending is ever presented as
+settled. On-chain settlement uses stablecoin transfers whose signature and slot anyone can
+verify, exactly as for a file anchor. Metered operations debit an append-only credit
+ledger, so the balance a user sees is the sum of the ledger rather than a cached counter.
+That is the whole of the payment design this paper needs: a state machine with honest
+labels, kept in the same tenant-scoped record as the work it pays for, which is what makes
+a delivery dispute and a payment dispute arguments about the same rows.
+
 \begin{table*}[t]
 \centering
 \caption{Cybersecurity risks as a surveying practice experiences them: the scenario,
@@ -931,41 +884,26 @@ named as future work.
 \section{Earth-observation engine}
 \label{sec:eo}
 
-Survey screening is neither a browser feature nor a background Python worker. It is a
-single Rust binary, shipped as a container image whose tag is the desktop
-application's own version, so a client and the engine answering it cannot drift apart
-silently. The shell starts the container, publishes it on loopback and speaks HTTP to
-it with a per-session bearer token; the engine mounts exactly one workspace and holds
-no credentials of its own. Everything this section describes was exercised against the
-published image, not only in unit tests.
+The heaviest writer in the workspace is not a person. It is a raster engine that fetches
+imagery, derives the criteria of a survey method, scores them, and writes a surface
+together with a file explaining how it was made. It appears in this paper for one
+reason: it is the clearest case of the problem this paper is about --- a file produced by
+a process the client never sees, delivered as evidence --- and it exercises the chain end
+to end, because every surface it writes is a file whose digest can be anchored and whose
+sidecar a reviewer can read. Its own evaluation is reported separately; nothing in this
+section is an accuracy claim.
 
-Imagery arrives over the Digital Earth Africa Web Coverage Service \citep{dea}, which
-answers anonymously: this deployment holds no Earth-observation token, and acquisition
-falls back to public STAC catalogues when the coverage service declines a subset.
-Three products are fetched, and the choice is a design decision rather than an
-accident of what was easy --- Sentinel-2 L2A surface reflectance \citep{drusch2012}
-with its scene-classification band, the 30\,m Copernicus digital elevation model
-\citep{copernicusdem}, and ESA WorldCover \citep{zanaga2021}. Radar backscatter
-\citep{jaxapalsar}, Landsat water observations \citep{mueller2016} and CHIRPS monthly
-rainfall \citep{funk2015} are deliberately \emph{not} fetched. Each answers a question
-a screened method would need before it could be trusted, none is scored by this
-engine, and where a method's design calls for one the method card says so and names
-the file to prepare. Refusing to fetch them keeps the cache small and keeps every
-absent layer visible in the plan instead of replaced by a proxy.
-
-The engine carries four ready-made methods, one per category, in a versioned roster
-(\texttt{methods.json}, version 1.0.0). A method declares the criteria it scores, how
-each is derived and from which product, the weight it carries, the constraints that
-exclude ground before scoring, and the evidence it needs;
-Table~\ref{tab:eo-methods} lists them. Scoring a method is one route, and the record
-it leaves is the point: a surveyor acts on a surface and a reviewer acts on the file
-that explains it.
-
-A survey is also a place with a history and a calibration. Two additions answer those
-questions directly rather than in prose: a weights-sensitivity band written beside the
-surface (Section~\ref{sec:eo-spread}), and a point series read through every overpass
-the workspace holds (Section~\ref{sec:eo-series}). Figs.~\ref{fig:eo-workbench}--
-\ref{fig:eo-publish} then show the workbench as it renders a completed run.
+The engine runs as a Rust binary in a container image whose tag is the application's own
+version, published on loopback and reached with a per-session bearer token; it holds no
+credentials and mounts one workspace. Imagery arrives over the Digital Earth Africa Web
+Coverage Service \citep{dea}, which answers anonymously, with a fallback to public STAC
+catalogues: Sentinel-2 L2A surface reflectance \citep{drusch2012} with its
+scene-classification band, the 30\,m Copernicus digital elevation model
+\citep{copernicusdem} and ESA WorldCover \citep{zanaga2021}. Radar backscatter, Landsat
+water observations and monthly rainfall are deliberately not fetched: where a method's
+design calls for one, its card names the file to prepare, and a run without it is refused
+rather than scored on a proxy. Table~\ref{tab:eo-methods} lists the four methods and
+where each one's claim stops.
 
 \begin{table}[t]
 \centering
@@ -995,457 +933,49 @@ Flood and slope failure & inundation \(0.40\), slope \(0.35\), washout \(0.25\) 
 \end{tabular}
 \end{table}
 
-\begin{figure*}[t]
-\centering
-\begin{tikzpicture}[
-  font=\scriptsize,
-  box/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, minimum width=4.2cm, minimum height=10mm},
-  pipe/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, minimum width=3.4cm, minimum height=9mm, fill=gray!10},
-  ar/.style={-{Latex[length=1.4mm]}, thin}
-]
-  \node[box] (in) at (0,0) {Acquisition, anonymous\\Sentinel-2 L2A $\cdot$ Copernicus DEM\\ESA WorldCover $\cdot$ STAC fallback};
-  \node[pipe] (gw) at (6.0,2.4) {Groundwater\\recharge screen};
-  \node[pipe] (mn) at (6.0,0.8) {Orogenic gold\\alteration screen};
-  \node[pipe] (so) at (6.0,-0.8) {Erosion-safe\\ground};
-  \node[pipe] (hz) at (6.0,-2.4) {Flood and\\slope failure};
-  \node[box] (out) at (12.0,0) {Run record\\GeoTIFF $\cdot$ sidecar $\cdot$ PDF\\ZIP $\cdot$ map tiles};
-  \draw[ar] (in.east) -- (gw.west);
-  \draw[ar] (in.east) -- (mn.west);
-  \draw[ar] (in.east) -- (so.west);
-  \draw[ar] (in.east) -- (hz.west);
-  \draw[ar] (gw.east) -- (out.west);
-  \draw[ar] (mn.east) -- (out.west);
-  \draw[ar] (so.east) -- (out.west);
-  \draw[ar] (hz.east) -- (out.west);
-\end{tikzpicture}
-\caption{Four ready-made methods over one acquisition, grid and provenance core. Each
-reuses the same cached inputs and publishes the same shape of record; the roster in
-Table~\ref{tab:eo-methods} says what each scores and where its claim stops.}
-\label{fig:eo-pipelines}
-\end{figure*}
+Two rules make the output trustworthy enough to anchor. The first is masking. NoData is
+contagion, not zero: the scene's own classification mask is applied before the overlay, a
+pixel missing from any criterion scores nothing at all, and the sidecar counts each kind
+of absence per criterion. The number a reviewer should read first is therefore how much of
+the area did not survive to have a score, not the mean of those that did. A cloud is not
+a reading, and a pipeline that averages it in produces a number nobody can defend in a
+dispute.
 
-\subsection{Acquisition, grid and provenance}
+The second is calibration. A weighted overlay answers where the ground is good and hides
+how much of that answer is the weights. A run can ask for a weights-sensitivity band
+(\texttt{\{"spread": true\}}), written beside the surface: the per-pixel population
+standard deviation of the score across a fixed family of perturbations --- each
+criterion's weight multiplied by \(1.1\) and then by \(0.9\) in turn, then every weight by
+\(1.05\) and \(0.95\). Four properties, each pinned by a test, keep it readable: a single
+criterion cannot move under its own perturbation, so a calibration resting on one
+criterion has no band; two equal criteria on equal weights do not move under a uniform
+nudge; rescaling the whole calibration leaves the band unchanged; and a pixel missing any
+criterion is NoData there too. We call it a sensitivity rather than a confidence interval
+because it carries no probability and does not know whether the weights were right
+(Section~\ref{sec:limits}) --- but it answers the question a client actually asks about a
+scored map, which is how much of it is the model rather than the ground.
 
-Each input raster is fetched only when missing or stale. A sidecar beside every cached
-raster records the coverage, the acquisition date and the AOI cache key that produced
-it, so moving the target refetches rather than serving the previous extent's pixels; a
-fetched scene also carries its identifier, overpass time, cloud cover and mask codes.
-Caches are keyed per area of interest, so two clients surveying different ground never
-share a tile of evidence. A product's fields are downloaded three at a time, in
-batches cut from the product's own order, so six bands are two round-trip waits
-instead of six and the log reads the same on every run; a field that fails costs its
-own field rather than the batch.
-
-Every run emits a provenance record: the method and its version, the cell size, the
-weights, a summary per criterion, the constraints applied, what was resampled and what
-was masked, the inputs by path, the limitations, and the score summary with its absent
-and excluded counts. A method reads one grid. Fetched coverages rarely agree ---
-Sentinel-2 and WorldCover at 10\,m, the DEM at 30\,m --- so a run resamples every
-criterion onto the first criterion's grid, bilinearly for continuous surfaces and by
-nearest neighbour for classes and masks, and records that it did.
-
-NoData is contagion, not zero. A pixel missing from any criterion scores nothing at
-all, because a partly-evidenced score is a claim, and the scene's own mask is applied
-before the overlay, so a cell a cloud covered is absent rather than averaged into its
-neighbour. The sidecar counts that absence per criterion, and the number a reviewer
-should read first is not the mean score but how much of the area did not survive to
-have one.
-
-\subsection{The methods library}
-\label{sec:eo-methods}
-
-A method is data, not code. The roster declares each method's criteria, the function
-that turns a layer into a \(0\)--\(1\) surface, the weight the criterion carries, its
-direction (a cost criterion is \(1-\text{score}\), never a special case inside the
-arithmetic), the constraints that remove ground before any score is printed, and the
-evidence it needs. The roster is validated when it loads: an unknown criterion
-function, a weight set that does not sum to one, or a constraint naming a land-cover
-class the product does not carry is a load error rather than a degraded run. Ten
-functions span the vocabulary --- min--max and percentile stretches, linear,
-sigmoid and trapezoid ramps, class filters, and distance, density, relief and slope
-operators that read a neighbourhood.
-
-\paragraph{What the engine derives, and what it asks for.} The engine derives slope,
-aspect, hillshade and topographic position from the DEM, a local-relief and a density
-surface from any prepared raster, and NDVI, NDWI and NDBI from the fetched bands. It
-does not derive the three alteration ratios of the mineral screen, lineament geometry
-from radar, rainfall erosivity, or a regulatory floodway: each of those is a statement
-about mineralogy, structure, climate or regulation that no sensor arc in this
-deployment settles. A method that scores one declares it as required evidence, the
-method card names the file, \texttt{GET /methods/:id/plan} reports it absent, and a
-run that proceeds without it is refused with the missing key named rather than scored
-on a renormalised remainder. That is the discipline the predecessor pipeline applied
-to gravimetry, applied here to every layer.
-
-\paragraph{A worked criterion set.} The mineral method scores four criteria: iron
-oxide \(0.34\), hydroxyl/clay \(0.28\), ferrous/mafic \(0.20\) and relative relief
-\(0.18\), with open water and built-up land cover excluded before scoring. The three
-alteration criteria read rasters the operator prepares; the relief criterion is
-derived from the DEM over a 17-pixel neighbourhood; each is normalised by a sigmoid
-whose midpoint and steepness the roster declares, so the same raster scored twice
-yields the same surface. The weights are the method's own calibration over the
-criteria it scores, not the catalogue's analytic-hierarchy set \citep{saaty1980}: the
-catalogue keeps its AHP weights for the platform overlay, and the sidecar records
-which set a surface came from.
-
-\paragraph{The record a run leaves.} A run writes
-\texttt{outputs/<domain>-<slug>-<stamp>.tif} and a sibling \texttt{.json} sidecar in
-the shape described above. \texttt{GET /runs} lists those sidecars newest first, so two
-runs of one method over the same ground are compared by reading two files beside
-their two surfaces rather than by re-deriving either --- which is what makes the
-sensitivity band below checkable against the run it belongs to.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{assets/eo-mineral-evidence.png}
-\caption{Evidence layers of the predecessor mineral pipeline on the specimen area:
-lineament and intersection density from radar backscatter, the three
-vegetation-detrended alteration residuals, relative relief and endowment context. The
-alteration bump in the hydroxyl and ferrous residuals is the synthetic alteration halo
-of the specimen, not a measured anomaly. The shipping engine derives the relief layer
-and asks for the rest by name; the figure is retained as the record of the evaluation
-in Section~\ref{sec:eo-eval}.}
-\label{fig:eo-evidence}
-\end{figure*}
-
-\subsection{Weights sensitivity}
-\label{sec:eo-spread}
-
-A weighted overlay answers where the ground is good and hides a second question: how
-much of that answer is the calibration. A run asks for the second with
-\texttt{\{"spread": true\}}. The engine re-normalises the score under a fixed family of
-perturbations --- each criterion's weight multiplied by \(1.1\) and then by \(0.9\) in
-turn, then every weight by \(1.05\) and by \(0.95\), fourteen sets for a six-criterion
-method --- and writes, per pixel, the population standard deviation of the weighted
-mean across that family to \texttt{outputs/<stem>\_spread.tif}, on the same grid and
-with the same georeferencing as the surface.
-
-Four properties make that band readable rather than decorative, and each is pinned by
-a test. A single criterion cannot move under its own perturbation: the weighted mean
-of one surface is that surface, whatever the weight in front of it. A calibration
-resting on one criterion therefore has no band, and two equal criteria on equal
-weights do not move under a uniform nudge. Rescaling the whole calibration leaves the
-band unchanged, because each perturbed set carries its own sum, so the number
-describes the shape of the weights and not their units. A pixel missing any criterion
-is NoData there as everywhere else, because a spread over absent evidence is not a
-spread.
-
-The band is a sensitivity, not a confidence interval. It carries no probability, it
-does not know whether the weights were right, and a calibration wrong in a way no
-tenth-nudge reaches still has a narrow band. The constraints are deliberately not
-applied to it: it describes the weights, so ground excluded from the score still has
-an answer to how far this calibration would move it. A plain run is unchanged --- no
-band, and no key added to the sidecar --- so the band can be asked for per run without
-splitting a series of runs into two kinds of file.
-
-\subsection{A point in time}
-\label{sec:eo-series}
-
-One survey is a snapshot of a place with a history. \texttt{GET
-/timeseries?lat\&lon\&band} reads one point through every overpass the workspace holds,
-oldest first --- NDVI by default, or any fetched band --- samples it through the scene's
-own classification mask, and reports for each date either a value or the reason there
-is none. A masked date is not a zero: a zero NDVI is a reading and a cloud is not one,
-so the two never share a number. A point outside every scene says so instead of
-returning a flat line, and the reply carries the sentence a panel reprints verbatim
-rather than paraphrases.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{assets/eo-mineral-prospectivity.png}
-\caption{Mineral systems map of the specimen run, from the predecessor pipeline:
-dominant system per cell above threshold, with ranked field targets, cover estimate and
-first test-hole depth. Retained for the evaluation below; the current engine writes a
-weighted surface and its provenance, and no longer prints a commodity screen.}
-\label{fig:eo-map}
-\end{figure*}
-
-\subsection{Evaluation on synthetic ground truth}
-\label{sec:eo-eval}
-
-The measurements below were made on the pipeline that preceded this engine: a Python
-mineral worker over DEM, land-cover, radar backscatter and Sentinel-2 rasters. We keep
-them, labelled as such, because they are the design's evidence and omitting them would
-lose it; they are not measurements of the engine this section describes, and
-Section~\ref{sec:eo-now} says what has and has not been re-measured.
-
-That predecessor was deterministic given its inputs, so we interrogated it directly
-instead of only showing maps. We wrote a synthetic area generator that emits DEM,
-land-cover, ALOS backscatter and Sentinel-2 rasters for an arbitrary extent, with
-optional ground-truth anomalies: an elongated backscatter ridge (the feature the Hough
-detector locked onto), a modest hill, and an alteration halo in the optical bands.
-Every number below is produced by that pipeline's own evidence layers and scorer, not
-a re-implementation.
-
-\paragraph{Weight sensitivity.} Each overlay weight was perturbed one at a time by
-$\pm 50\%$ on a fixed synthetic area (seed 11, half-extent 0.04\textdegree), and we
-measured the Jaccard overlap of the resulting 8-cell target set with the baseline;
-Table~\ref{tab:eo-sensitivity} carries the weights, the perturbations and the
-overlaps together. The ranking is
-most sensitive to relative relief (Jaccard 0.07 at 0.5$\times$) and the iron-oxide
-residual (0.14), and least to lineament intersections (0.78 at 1.5$\times$). The
-gravity-gradient and endowment terms are inert on this area (Jaccard 1.00) because
-the synthetic cover declares no measured gravity survey and lies outside 50\,km of
-a known district, so their weights renormalise away --- the designed behaviour, and
-a reminder that the two context layers only bite when their data exist.
-
-\begin{table}[t]
-\centering
-\caption{One-at-a-time weight sensitivity of the predecessor mineral target set
-(synthetic AOI, seed 11; baseline 8 targets, target-cell index 32.9/100). Jaccard is
-the overlap of the perturbed target set with the baseline; shift is the movement of the
-target cell in cells. Class labels are that pipeline's, not the roster's.}
-\label{tab:eo-sensitivity}
-\footnotesize
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{lcccr}
-\toprule
-Weight & Base & Perturbation & Jaccard & Shift (cells) \\
-\midrule
-relative\_relief & 0.07 & 0.5$\times$ & 0.07 & +1.36 \\
-iron\_oxide & 0.12 & 0.5$\times$ & 0.14 & $-$4.67 \\
-iron\_oxide & 0.12 & 1.5$\times$ & 0.14 & +4.04 \\
-lineament\_density & 0.24 & 0.5$\times$ & 0.23 & +4.12 \\
-ferrous\_mafic & 0.12 & 0.5$\times$ & 0.23 & $-$1.40 \\
-lineament\_density & 0.24 & 1.5$\times$ & 0.33 & $-$3.09 \\
-hydroxyl\_clay & 0.12 & 0.5$\times$ & 0.46 & $-$2.73 \\
-hydroxyl\_clay & 0.12 & 1.5$\times$ & 0.46 & +2.36 \\
-ferrous\_mafic & 0.12 & 1.5$\times$ & 0.46 & +1.21 \\
-relative\_relief & 0.07 & 1.5$\times$ & 0.46 & $-$1.25 \\
-lineament\_intersections & 0.17 & 0.5$\times$ & 0.60 & +3.70 \\
-lineament\_intersections & 0.17 & 1.5$\times$ & 0.78 & $-$3.02 \\
-gravity\_gradient & 0.10 & 0.5$\times$ / 1.5$\times$ & 1.00 & 0.00 \\
-endowment & 0.06 & 0.5$\times$ / 1.5$\times$ & 1.00 & 0.00 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\paragraph{Screening validation.} We then injected two known alteration/backscatter
-anomalies into each of eight independent synthetic areas (16 truth sites in total)
-and ran the full engine scoring. A truth site counts as a hit when a ranked
-candidate lies within 500\,m of it; a candidate farther than 1\,km from every truth
-site is a false positive. Across the eight runs the hit rate is 0.56, the top-class
-recovery (truth pixel in Jenks class $\geq 4$) is 0.69, and the mean distance from a
-truth site to its nearest candidate is 641\,m; 40 of the 64 ranked candidates
-(62\%) are false positives. We report the false-positive rate rather than hide it:
-on deliberately unstructured random background the top quintile of any Jenks split
-contains noise, and that is the price of classifying relative to the area's own
-evidence distribution. The synthetic ground is labelled as such throughout --- this
-measures whether the pipeline recovers known signal, not geological truth.
-
-\paragraph{Wall-clock benchmark.} Finally we ran the real engine end-to-end on two
-synthetic coverages with per-stage timing enabled (Table~\ref{tab:eo-benchmark}). A
-$\sim$10\,km-wide area (108,819 cells at 30\,m) completes in 6.4\,s and a
-$\sim$26.6\,km-wide area (770,355 cells) in 12.7\,s on a single worker, each
-producing the same 14 deliverable files and 8 ranked targets. Data loading
-dominates (2.9\,s and 6.4\,s), the evidence layers take 0.6\,s and 2.8\,s, and the
-overlay with target picking 0.2\,s and 0.4\,s, so the pipeline scales roughly
-linearly with cell count and the cost sits in I/O, not in scoring.
-
-\begin{table}[t]
-\centering
-\caption{Wall-clock benchmark of the predecessor mineral engine on synthetic
-coverages, single worker, per-stage timing enabled. Not repeated for the current
-engine, whose figures this paper does not claim.}
-\label{tab:eo-benchmark}
-\footnotesize
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{lrrrrrr}
-\toprule
-AOI half-extent & $\sim$width & Cells & Wall (s) & Outputs & Targets \\
-\midrule
-0.045\textdegree & $\sim$10.0\,km & 108,819 & 6.4 & 14 & 8 \\
-0.12\textdegree & $\sim$26.6\,km & 770,355 & 12.7 & 14 & 8 \\
-\bottomrule
-\end{tabular}
-
-\medskip
-\begin{tabular}{lrr}
-\toprule
-Stage & $\sim$10\,km AOI (s) & $\sim$26.6\,km AOI (s) \\
-\midrule
-Data load & 2.88 & 6.39 \\
-Evidence layers (steps 2--4) & 0.57 & 2.78 \\
-Overlay + target picking (step 5) & 0.20 & 0.35 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{What is measured now, and what is not}
-\label{sec:eo-now}
-
-The engine that ships is held to its own checks rather than to the numbers above. At
-this commit the Rust suite is 272 tests, covering the criterion vocabulary, the grid,
-mask and resampling rules, the sidecar, the sensitivity band and the point series; the
-band's four properties are asserted individually, including the two cases where it is
-exactly zero. The routes were then exercised against the published container image on
-synthetic scenes: a two-date series returning both dates through the mask and flagging
-a masked one, a method run whose band appears only when asked for and lands on the
-score's grid, and a six-band acquisition reported as six of six fields.
-
-What has not been done is the part that made the tables above worth printing. The
-current engine has not been run against injected synthetic truth, so this paper makes
-no hit-rate, false-positive or wall-clock claim for it, and the roster's four methods
-have no accuracy statement beyond their declared claim ceilings. Re-running the
-generator and the eight-area validation against these four methods is the obvious next
-evaluation; naming it here is more useful than letting older numbers stand in for it.
-
-\subsection{Publication and the map workbench}
-
-The engine runs one workspace per mount and one capped container per machine. A job is
-a row in its own registry, streamed to the client as an event feed, and it never
-touches authentication, sessions or wallets. Each job reports the files it actually
-wrote, so a skipped product advertises no download. What it publishes is the surface
-GeoTIFF, its sidecar, a printable PDF field report, the workspace or one folder of it
-as a ZIP that keeps the tree, and slippy tiles rendered from the file's own
-georeferencing; when there is no tile host at all, a shaded-relief basemap is rendered
-from the workspace DEM instead of a blank ground.
-
-As the predecessor pipeline fed it, the workbench renders a completed run in three
-registers. The analysis panel
-(Fig.~\ref{fig:eo-workbench}) shows the indicator score with its class, that
-pipeline's commodity screen with each system's top decile and owned area, and the
-classified drape over the map with target markers. The attribute dock
-(Fig.~\ref{fig:eo-targets}) lists the ranked targets with coordinates, scores and
-distance from the client cell. The publish ribbon and data panel
-(Fig.~\ref{fig:eo-publish}) expose a deliverable set beside the provenance ledger of
-chosen and engine-pinned sources; the figure shows the product surface the predecessor
-pipeline fed, so the set it lists is that run's, not this engine's. The Model Context Protocol surface exposes the workspace's records
-rather than the screening: schema inspection, site records, quotes and invoices, CAD
-layers and entities, and a memory pair. An MCP host therefore reaches the same rows the
-agent reaches, not the raster routes, and we state the difference rather than let the
-word ``exposed'' imply more.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{assets/eo-workbench-analysis.png}
-\caption{Earth-observation workbench, analysis view, on the specimen run of the
-predecessor pipeline: indicator
-score 42.9/100 (very high), the nine-system commodity screen with top deciles and
-owned areas, and the classified raster draped on the map with ranked target markers.
-Specimen data; basemap tiles omitted, so the drape sits on a neutral ground.}
-\label{fig:eo-workbench}
-\end{figure*}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{assets/eo-workbench-targets.png}
-\caption{Attribute dock of the same run: ranked candidate targets with score,
-distance from the client cell and WGS84 coordinates, the rows a field crew would
-load into a GPS. Specimen data.}
-\label{fig:eo-targets}
-\end{figure*}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{assets/eo-workbench-publish.png}
-\caption{Publish ribbon and provenance panel: the deliverable set written by this
-run, and the ledger of chosen sources (Copernicus DEM, ESA WorldCover, Sentinel-2
-annual composite) against engine-pinned inputs (radar backscatter, gravimetry). The
-gravimetry entry declares itself a modelled calibration field excluded from scoring.
-Specimen data.}
-\label{fig:eo-publish}
-\end{figure*}
-
-\subsection{Specimen reproduction of the figures}
-
-Figs.~\ref{fig:eo-evidence}--\ref{fig:eo-publish} were produced by the pipeline and
-product surface that preceded this engine, and cannot be regenerated from this
-repository: the seeded generator and the worker it drove were removed when the Rust
-engine replaced them. We keep the figures because they document the design the engine
-inherited, and we say plainly what they are. A seeded generator synthesised the input
-rasters (DEM, land cover, Sentinel-2 bands, ALOS backscatter) for an area centred on
-the Gweru greenstone belt, Zimbabwe, with source sidecars matching the selections then
-in force; the unmodified worker ran the mineral pipeline on them and built the tile
-set; the dashboard screenshots render the real workbench components against a fixture
-transport that serves exactly the rows and files that worker published. No live
-database, wallet or tile host is contacted, and basemap imagery is omitted for
-licensing clarity. The figures therefore demonstrate that pipeline and its interface
-end to end, on synthetic ground truth labelled as such in every caption and in the
-engine's own map titles. They are not an accuracy evaluation: no claim is made that the
-specimen scores predict mineralisation.
-
-The shipping engine's equivalent figures would come from the desktop workbench against
-synthetic scenes fetched or written for the purpose, and regenerating them is the
-figure work this manuscript leaves open rather than the reader's inference to make.
-
-This component analyses imagery; it does not store evidence. Anchoring and Earth
-observation are kept separate, because conflating ``we can compute a
-map'' with ``we can prove a file'' would overstate both.
+What the engine writes is then of the same kind as everything else here: a surface, a
+sidecar naming the method and its version, the weights, the per-criterion summaries, what
+was resampled and what was masked, the inputs and the limitations, a printable PDF field
+report, and optionally the workspace as a ZIP. Each of those files is anchorable, and the
+sidecar is what makes an anchor worth anything: a digest proves the file did not change,
+while the sidecar says what the file means. A practice that anchors a GeoTIFF and keeps
+the unreadable JSON beside it has proved the bytes, which is exactly as much as
+Section~\ref{sec:evidence} claims and no more.
 
 \onecolumn
 \section{Guided walkthrough of the working system}
 \label{sec:tour}
 
-Everything above is mechanism. This section is the interface, walked in the order a
-first working day would use it. The screenshots are the production web bundle rendered
-offline against a fixture transport. The fixtures live only in the offline tour harness; the
-production database ships empty. A fixture workspace, ``Moyo Geomatics'', a
-sole-practitioner account held by ``Tendai Moyo'', supplies the projects, files, anchor
-operations, chat history, listings and billing rows; the real repositories, parsers and
-components run against them unchanged. Nothing live is contacted: no database, no
-wallet, no payment gateway, no tile host. Names, hashes, transaction signatures, slots
-and amounts are synthetic, and the devnet signatures shown are placeholders that do not
-resolve on chain. Read this as a guide to behaviour, not a record of a live deployment.
-
-\subsection{Signing in}
-
-The entry surface (Fig.~\ref{fig:tour-signin}) offers email and password, or GitHub and
-Google OAuth. Wallet sign-in sits alongside these in the full flow. A wallet account
-that arrives without a name, email or account type is not admitted silently; it is
-routed to a finish-setup step (Section~\ref{sec:data}). Which workspace shell loads is
-decided by the session, not the URL, so a personal account and a business account see
-different navigation over the same underlying tables.
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{assets/tour-signin.png}
-  \caption{Sign-in surface of the production bundle, rendered offline. Password
-  and OAuth entry points; the isometric panel is the application's own animated
-  brand graphic. Specimen session: no credentials are transmitted.}
-  \label{fig:tour-signin}
-\end{figure}
-
-\subsection{The dashboard as a day plan}
-
-The personal dashboard (Fig.~\ref{fig:tour-dashboard}) opens on the day rather than on a
-data dump. Four headline numbers come first: active projects, outstanding billing,
-quotes awaiting a client decision, and days to the next instrument calibration. Below
-them sit today's schedule with start and end times, an equipment snapshot whose badges
-carry calibration and deployment state, and the recent-project table. The storage meter
-on the right reads the same usage figure the database trigger enforces, so the number a
-surveyor sees and the number that refuses an upload cannot drift apart. Billings and
-invoices roll up beneath for the financial half of the practice, and a notifications
-inbox with filters and mark-all-as-read sits alongside, so actionable alerts land where
-the day plan is read.
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{assets/tour-dashboard.png}
-  \caption{Personal dashboard on the dummy workspace: day plan, equipment
-  calibration state, project and invoice roll-ups, and the workspace storage
-  meter. All rows are fixtures.}
-  \label{fig:tour-dashboard}
-\end{figure}
-
-\subsection{File manager and the storage quota}
-
-The file manager (Fig.~\ref{fig:tour-files}) lists deliverables with folder, type and
-tag filters and a trash view. Anchoring state is inline on each row: no badge while
-unanchored, a confirming spinner while a transaction settles, a truncated signature
-once anchored, an explicit failure badge otherwise. The header states the quota
-position, here 7.6 MB of 1024 MB. When the trigger refuses further uploads, the same
-surface pauses new uploads but keeps existing files previewable, downloadable and
-shareable. The reason stays visible instead of hiding behind a generic retry message.
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{assets/tour-files.png}
-  \caption{File manager with per-file anchoring badges: unanchored, confirming,
-  anchored (truncated devnet signature) and failed. The quota meter reads the
-  same usage the database trigger enforces. Fixture rows.}
-  \label{fig:tour-files}
-\end{figure}
+Everything above is mechanism. This section shows the two behaviours a reader cannot
+infer from code: the ledger a client would be shown, and the agent working a record
+without being trusted with it. The screenshots are the production web bundle rendered
+offline against a fixture transport, with a fixture workspace (``Moyo Geomatics'', a
+sole practitioner) supplying the projects, files, anchor operations and chat history; the
+production database ships empty, the real repositories and components run unchanged, and
+nothing live is contacted. Names, hashes, signatures, slots and amounts are synthetic.
+Read this as a guide to behaviour, not a record of a deployment.
 
 \subsection{Reading the anchor ledger}
 
@@ -1473,85 +1003,32 @@ product.
 The assistant (Fig.~\ref{fig:tour-assistant}) answers from workspace rows, not from
 improvisation. Asked which files still need anchoring, it enumerates the ledger state
 file by file and offers a clarifying question with quick-reply options instead of
-guessing intent. Its summary of the mineral screen carries the specimen score of
-Section~\ref{sec:eo} with the percentile caveat attached, and a handoff button
-deep-links the exact run, job and project in the satellite workbench. Tool activity
-streams live during a turn. The persisted history keeps prose and structured blocks,
-and every metered operation debits the workspace credit account shown in the header.
+guessing intent. A summary of a scored run carries the method's caveat with the number,
+and a handoff button deep-links the exact job and project the answer is about. Tool
+activity streams live during a turn, the persisted history keeps prose and structured
+blocks, and a write is read back before success is reported
+(Section~\ref{sec:agent}).
 
 \begin{figure}[H]
   \centering
   \includegraphics[width=\textwidth]{assets/tour-assistant.png}
-  \caption{Assistant conversation on fixture history: a clarifying question with
-  quick replies, a ledger-grounded answer, and a workbench handoff button that
-  deep-links the exact survey run. The 42.9/100 score is the specimen run of
-  Section~\ref{sec:eo}, not an accuracy claim.}
+  \caption{Assistant conversation on fixture history: a clarifying question with quick
+  replies, an answer grounded in the ledger rows rather than in prose, and a handoff
+  button that deep-links the exact job the answer is about.}
   \label{fig:tour-assistant}
-\end{figure}
-
-\subsection{Marketplace: browse, inspect, request}
-
-The marketplace (Fig.~\ref{fig:tour-marketplace}) browses global listings from peer
-workspaces, with category chips, condition badges and an ``In Use'' badge for deployed
-assets. Opening a listing (Fig.~\ref{fig:tour-market-detail}) shows the hero
-photograph, the hire price per day or sale price once, specification badges, the seller
-card, and the Request Hire or Request Purchase action beside the cart. A deployed asset
-cannot be requested: the dialog substitutes a disabled ``Currently In Use'' state, so
-the interface never offers a hire the asset's own status forbids. Requests move through
-the same pending--accepted--paid state machine as other payments. Listings carry
-community reactions (likes), and saved searches can alert when a new listing matches.
-Browsing charges nothing.
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{assets/tour-marketplace.png}
-  \caption{Marketplace browse view on three fixture listings from peer
-  workspaces. Photographs: total station by Syced (CC0); GNSS rover by
-  SweetCanadianMullet (CC BY 4.0); UAV by Maritime Asia Heritage Survey
-  (CC BY-SA 4.0), all via Wikimedia Commons.}
-  \label{fig:tour-marketplace}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{assets/tour-market-detail.png}
-  \caption{Listing detail: hero photograph, hire price per day, specification
-  badges, seller card and the Request Hire / cart actions. Photograph: Syced,
-  CC0, via Wikimedia Commons.}
-  \label{fig:tour-market-detail}
-\end{figure}
-
-\subsection{Credits, packages and the payment ledger}
-
-The credits section (Fig.~\ref{fig:tour-credits}) closes the loop. Available balance is
-96, lifetime purchases 100, and the append-only ledger explains the difference: a +100
-card purchase and a $-4$ debit for the specimen screening run. Packages are priced per
-credit so a surveyor can compare tiers, and each offers pay-from-balance or pay-by-card.
-Storage packages are a separate kind with their own expiry, because compute credit and
-stored bytes are different obligations. Checkout runs through the payment state machine
-of Section~\ref{sec:payments}; the capture initiates no payment.
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{assets/tour-credits.png}
-  \caption{Credits section: available balance, lifetime purchases, two credit
-  packages with per-credit pricing, balance-versus-card checkout, and the
-  append-only credit ledger (+100 purchase, $-4$ specimen screening). No payment is
-  initiated in the capture.}
-  \label{fig:tour-credits}
 \end{figure}
 
 \subsection{What the walkthrough does not show}
 
 The fixtures stop at the edges of the offline transport, and those edges are worth
-naming. No wallet is connected, so nothing is signed or broadcast; the devnet
-signatures in the figures are placeholders. No fiat or stablecoin payment is initiated in the
-figures; on the live deployment fiat capture runs through the production gateway, while
-the on-chain figures remain devnet placeholders that do not resolve on mainnet. The business-account and mobile shells are not
-exercised here, and the product labels the mobile shell a placeholder
-(Section~\ref{sec:limits}). Basemap tiles are omitted throughout for licensing clarity.
-What the walkthrough does show is the behaviour of the real components against
-real-shaped rows. That is the claim this section makes, and no more.
+naming. No wallet is connected, so nothing is signed or broadcast and the devnet
+signatures in the figures are placeholders that do not resolve on mainnet. No payment is
+initiated: what the figures show of settlement is the labelled state machine, not a
+settled transfer. The mobile shell is a placeholder (Section~\ref{sec:limits}), and it is
+not exercised here. What the walkthrough does show is the behaviour of the real
+components against real-shaped rows --- a ledger that keeps its failures, and an agent
+whose answers are traceable to the rows it read. That is the claim this section makes, and
+no more.
 
 \twocolumn
 \section{Engineering evidence}
@@ -1574,8 +1051,7 @@ by continuous engineering checks:
         model-contract checks;
   \item the Rust engine's test suite (272 tests), covering the criterion vocabulary,
         the grid, mask and resampling rules, the run sidecar, the weights-sensitivity
-        band and the point series, alongside the offline harness of
-        Section~\ref{sec:eo-eval} that measured the pipeline it replaced;
+        band and the point series the workload of Section~\ref{sec:eo} relies on;
   \item workflow linting, and a secret scan over the entire commit history.
 
 \end{itemize}
@@ -1611,8 +1087,13 @@ Each claim above stops somewhere. These are the stopping points:
   \item \textbf{Policy is the perimeter.} Tenant isolation rests on row-level security.
         A missing or wrong policy is a vulnerability; the deployment checklist and
         tests target this class of error but cannot prove its absence.
-  \item \textbf{Incomplete surfaces.} The mobile shell is a placeholder, and some
-        marketplace data is synthetic. The interface labels each of these.
+  \item \textbf{Incomplete surfaces.} The mobile shell is a placeholder, and the
+        fixtures behind the walkthrough are synthetic. The interface labels each of these.
+  \item \textbf{Scope.} This paper claims nothing about the accuracy of the imagery
+        screening it uses as a workload: the engine's evaluation, its four methods and
+        their claim ceilings are a separate report. What is claimed here is that a
+        surface produced by that pipeline arrives with provenance a reviewer can read and
+        bytes a third party can verify, and no more than that.
   \item \textbf{Single-region demonstration.} The public deployment is a reference
         implementation, not a multi-region service with measured availability.
 \end{itemize}
@@ -1643,15 +1124,20 @@ and Section~\ref{sec:eo} says so where they appear.
 
 \section{Conclusion}
 
-Survey practices are not short of software. They are short of continuity. Keeping
-the operational record in one tenant-scoped workspace removes the re-entry boundaries
-that lose context, and reserving the chain for wallet identity, settlement and a
-minimal digest keeps confidential content where it belongs. The same architecture
-treats an AI agent as an actor with a narrow tool contract and verified writes, not as
-an oracle, and it puts its limitations where a user will actually read them. We have
-tried to make the claims match the checks. What remains is the evaluation we cannot do
-alone: the screening against field data, and a practitioner study of the workspace
-itself.
+Survey practices are not short of software. They are short of continuity, and of a way to
+prove what they handed over. Keeping the operational record in one tenant-scoped
+workspace removes the re-entry boundaries that lose context; reserving the chain for wallet
+identity, settlement and a minimal digest keeps confidential content where it belongs,
+while still letting a third party confirm that a delivered file is the file that was
+recorded. The same architecture treats an AI agent as an actor with a narrow tool contract
+and verified writes rather than as an oracle, and it puts its limitations where a user will
+read them.
+
+We have tried to make the claims match the checks, which is also why this paper is narrower
+than the system: a raster engine, a marketplace and a payment path all exist, but only the
+record, the anchor and the bounded agent are argued here. What remains is the evaluation we
+cannot do alone --- a practitioner study of whether this continuity is worth its
+constraints.
 
 \section*{Declarations}
 
@@ -1697,21 +1183,6 @@ European Space Agency (2021) \emph{Copernicus DEM GLO-30: Global 30 metre Digita
   Elevation Model}. Copernicus Space Data. Available at:
   \url{https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model}.
 
-\bibitem[Funk et al.(2015)]{funk2015}
-Funk, C., Peterson, P., Landsfeld, M., Pedreros, D., Verdin, J., Shukla, S.,
-  Husak, G., Rowland, J., Harrison, L., Hoell, A. and Michaelsen, J. (2015) `The
-  climate hazards infrared precipitation with stations---a new environmental
-  record for monitoring extremes', \emph{Scientific Data}, 2, p. 150066.
-
-\bibitem[JAXA(n.d.)]{jaxapalsar}
-Japan Aerospace Exploration Agency (n.d.) \emph{ALOS PALSAR: Phased Array type
-  L-band Synthetic Aperture Radar}. JAXA Earth Observation Research Center.
-  Available at: \url{https://www.eorc.jaxa.jp/ALOS/en/palsar_fnf/fnf_index.htm}.
-
-\bibitem[Jenks(1967)]{jenks1967}
-Jenks, G.F. (1967) `The Data Model Concept in Statistical Mapping', \emph{International
-  Yearbook of Cartography}, 7, pp. 186--190.
-
 \bibitem[Kalu et al.(2025)]{sigstore2025}
 Kalu, K.G., Okorafor, S., Singla, T., Chen, S., Torres-Arias, S. and Davis, J.C.
   (2025) `Why Johnny Adopts Identity-Based Software Signing: A Usability Case
@@ -1729,12 +1200,6 @@ Model Context Protocol Contributors (n.d.) \emph{Model Context Protocol
 Moriarty, K., Kaliski, B. and Rusch, A. (2017) \emph{PKCS \#5: Password-Based
   Cryptography Specification Version 2.1}, IETF RFC 8018.
 
-\bibitem[Mueller et al.(2016)]{mueller2016}
-Mueller, N., Lewis, A., Roberts, D., Ring, S., Melrose, R., Sixsmith, J.,
-  Lymburner, L., McIntyre, A., Tan, P., Curnow, S. and Ip, A. (2016) `Water
-  observations from space: Mapping surface water from 25 years of Landsat imagery
-  across Australia', \emph{Remote Sensing of Environment}, 174, pp. 341--352.
-
 \bibitem[NIST(2015)]{fips180}
 National Institute of Standards and Technology (2015) \emph{Secure Hash Standard
   (SHS)}, FIPS PUB 180-4. Gaithersburg, MD: NIST.
@@ -1743,10 +1208,6 @@ National Institute of Standards and Technology (2015) \emph{Secure Hash Standard
 PostgreSQL Global Development Group (n.d.) `PostgreSQL Documentation: Row
   Security Policies'. Available at:
   \url{https://www.postgresql.org/docs/current/ddl-rowsecurity.html}.
-
-\bibitem[Saaty(1980)]{saaty1980}
-Saaty, T.L. (1980) \emph{The Analytic Hierarchy Process: Planning, Priority
-  Setting, Resource Allocation}. New York: McGraw-Hill.
 
 \bibitem[Schick et al.(2023)]{toolformer2023}
 Schick, T., Dwivedi-Yu, J., Dessí, R., Raileanu, R., Lomeli, M., Zettlemoyer,
