@@ -197,7 +197,6 @@ supabase/               Postgres schema (100 migrations, RLS on every tenant tab
 packages/tsconfig       Shared config scaffolding (declared workspace; nothing extends it yet)
 scripts/ai-eval/        Four deterministic AI harnesses, plus run.ts (ai:eval), which calls the live model
 paper/                  Preprint source and build instructions; main.pdf is the build output
-cleanup/                Dated deletion audit of the tree, with the evidence for each removal
 .github/workflows/      CI, release, desktop release, secret scan, artifact cleanup
 ```
 
