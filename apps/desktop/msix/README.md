@@ -60,7 +60,63 @@ is rejected with `Invalid package identity name` or `Invalid package publisher`.
    travel with it). The copy is in `store/listing-en.md`, the artwork in `store/`.
 5. Submit. The Store signs and hosts the package.
 
+## Building it in CI, and where the file goes
+
+The release workflow packages the MSIX on every `v*` tag, in a job called
+`msix` that runs after the installer matrix. It calls this directory's
+`build-msix.ps1` with the same binary `tauri build` would have bundled, so the
+package and the installers never describe different builds.
+
+The four identity values are repository **variables**, not secrets — they are
+printed in the package and assigned by Partner Center, so there is nothing to
+hide:
+
+| Variable | Where it comes from |
+| --- | --- |
+| `MSIX_IDENTITY_NAME` | Product identity › Package/Identity/Name |
+| `MSIX_PUBLISHER` | Product identity › Package/Identity/Publisher (`CN=…`) |
+| `MSIX_PUBLISHER_DISPLAY_NAME` | Product identity › Publisher/Display name |
+| `MSIX_DISPLAY_NAME` | The listing name, e.g. `SiteSurveyor` |
+| `MSIX_DESCRIPTION` | Optional; falls back to the display name |
+
+The job skips itself when `MSIX_IDENTITY_NAME` is unset, so a fork builds
+installers and publishes nothing to a store it does not own. With the variables
+set, a tag produces `SiteSurveyor_<version>_x64.msix` and attaches it to the
+release, alongside the MSI and NSIS files the updater needs.
+
+Local check, 2026-12-16 on Windows 11 with SDK 10.0.26100: the script packaged
+the `2.3.0` binary with `makeappx` into a 10.4 MB `SiteSurveyor-dev-check.msix`
+at version `2.3.0.0`, identity `DevPlaceholder.SiteSurveyor`. The manifest
+passed `makeappx` validation; the identity is a placeholder, so that particular
+file must not be submitted anywhere.
+
+### The download link
+
+If the package is also published outside the Store, keep one shape for it:
+
+```text
+https://<project>.supabase.co/storage/v1/object/public/downloads/v<version>/SiteSurveyor_<version>_x64.msix
+```
+
+Two conditions decide whether that URL serves a file, and both are easy to get
+wrong:
+
+1. the `downloads` bucket must be **public** — a private bucket answers the
+   public URL with `{"statusCode":"404","error":"not_found",…,"code":"NoSuchKey"}`,
+   which reads like a missing file rather than a policy;
+2. the object path must match byte for byte, case included. `v02.2.1` and
+   `v2.2.1` are different prefixes, and the old MSI was published under the
+   first while the version is written without a leading zero everywhere else.
+
+Upload with the CLI (needs a service-role key or the dashboard):
+
+```bash
+supabase storage cp "apps/desktop/src-tauri/target/release/bundle/msix/SiteSurveyor_2.3.0_x64.msix" \
+  ss:///downloads/v2.3.0/SiteSurveyor_2.3.0_x64.msix --experimental
+```
+
 ## Things that change once the app is MSIX
+
 
 - **The Store owns updates.** The Tauri updater must not run inside the package:
   `WindowsApps` is immutable, so the download will fail or install nothing. The

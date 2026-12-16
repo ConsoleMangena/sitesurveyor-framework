@@ -119,6 +119,112 @@ jobs:
           releaseBody: "Signed desktop installers for Windows, macOS and Linux. In-app updates are verified against the bundled public key."
           releaseDraft: false
           prerelease: false
+  msix:
+    # The Microsoft Store rejected the MSI submission under policy 10.2.9: an
+    # installer has to be signed by a certificate that chains to the Microsoft
+    # Trusted Root Program, and that signing route is not open to this
+    # publisher. The Store signs an MSIX for you and hosts it, so the store
+    # package is what Windows users download.
+    #
+    # The four identity values are assigned by Partner Center, never chosen
+    # here, so they live in repository variables. A fork without them skips
+    # this job rather than publishing a package the Store would reject.
+    name: Package the Microsoft Store MSIX
+    needs: desktop
+    if: startsWith(github.ref, 'refs/tags/v') && vars.MSIX_IDENTITY_NAME != ''
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies (all workspaces, incl. the Tauri CLI)
+        run: npm ci
+
+      # Same refusal as the matrix job: a package built against an empty
+      # deployment installs cleanly and then cannot sign anyone in.
+      - name: Write frontend .env
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
+        run: |
+          set -euo pipefail
+          for name in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not set in this repository's secrets"
+              exit 1
+            fi
+          done
+          {
+            printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL"
+            printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY"
+            if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
+              printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
+            fi
+          } > apps/web/.env
+
+      # The binary only: makeappx assembles the package, so the MSI and NSIS
+      # bundles the matrix job already built would be wasted work here.
+      - name: Compile the desktop binary
+        run: npm --prefix apps/desktop run tauri -- build --no-bundle
+
+      - name: Fill the package identity
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
+          MSIX_DESCRIPTION: ${{ vars.MSIX_DESCRIPTION }}
+        run: |
+          $missing = @()
+          foreach ($name in 'MSIX_IDENTITY_NAME', 'MSIX_PUBLISHER', 'MSIX_PUBLISHER_DISPLAY_NAME', 'MSIX_DISPLAY_NAME') {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { $missing += $name }
+          }
+          if ($missing.Count -gt 0) {
+            throw "Missing repository variables: $($missing -join ', '). Copy the four values from Partner Center > Product management > Product identity."
+          }
+          @{
+            identityName         = $env:MSIX_IDENTITY_NAME
+            publisher            = $env:MSIX_PUBLISHER
+            publisherDisplayName = $env:MSIX_PUBLISHER_DISPLAY_NAME
+            displayName          = $env:MSIX_DISPLAY_NAME
+            description          = $(if ($env:MSIX_DESCRIPTION) { $env:MSIX_DESCRIPTION } else { $env:MSIX_DISPLAY_NAME })
+          } | ConvertTo-Json | Set-Content apps/desktop/msix/identity.json -Encoding utf8
+          "Identity written for $env:MSIX_IDENTITY_NAME"
+
+      - name: Package with makeappx
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $out = "apps/desktop/src-tauri/target/release/bundle/msix/SiteSurveyor_${version}_x64.msix"
+          ./apps/desktop/msix/build-msix.ps1 -Out $out
+          "MSIX_OUT=$out" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Attach the package to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" "$MSIX_OUT" --clobber
+
+      # Also kept as a workflow artifact, so a package can be recovered from a
+      # failed or re-run release without rebuilding the app.
+      - name: Upload the package as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sitesurveyor-msix
+          path: ${{ env.MSIX_OUT }}
+          if-no-files-found: error
+
   updater:
     name: Verify latest.json covers every target
     needs: desktop

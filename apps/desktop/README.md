@@ -180,7 +180,7 @@ compiled and packaged. Output lands in `apps/desktop/src-tauri/target/release/bu
 
 | Platform | Artifacts |
 | --- | --- |
-| Windows | `.msi` (MSI) and `-setup.exe` (NSIS) |
+| Windows | `.msi` (MSI) and `-setup.exe` (NSIS); `msix/build-msix.ps1` adds the Microsoft Store package |
 | macOS | `.app`, `.dmg` |
 | Linux | `.deb`, `.rpm`, `.AppImage` |
 
