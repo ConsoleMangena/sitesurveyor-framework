@@ -3,7 +3,6 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import SplashScreen from "./components/SplashScreen";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AppErrorPage from "./components/AppErrorPage";
-import SessionExpiredBanner from "./components/SessionExpiredBanner";
 import RecoveryRedirect from "./components/auth/RecoveryRedirect";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { PublicWebOnly } from "./components/shared/PublicWebOnly";
@@ -368,7 +367,6 @@ export default function App() {
         <RecoveryRedirect />
         <PendingOnboardingRedirect />
         <RouteRobots />
-        <SessionExpiredBanner />
         <Routes>
           {/* Unified sign-in: email, GitHub, or hand off to the wallet page. */}
           <Route

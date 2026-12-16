@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { useAuthStore } from "./lib/auth/auth-store";
@@ -148,7 +148,10 @@ describe("App session recovery", () => {
     expect(screen.queryByText("Workspace")).not.toBeInTheDocument();
     expect(screen.getByText("Sign in")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("link", { name: "Sign in again" }));
+    // The expired session leaves the reader on the sign-in route. The notice
+    // that explains why is drawn by the sign-in page itself, which this test
+    // replaces with a stub, so it is asserted where it lives:
+    // components/SessionExpiredBanner.test.tsx.
     expect(window.location.pathname).toBe("/login");
 
     await act(async () => {

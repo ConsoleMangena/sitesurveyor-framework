@@ -1,8 +1,28 @@
-import { Clock, X } from "lucide-react";
+import { Clock } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuthStore } from "../lib/auth/auth-store";
-import { Alert } from "./ui/alert";
+import ErrorNotice from "./errors/ErrorNotice";
+import { Button } from "./ui/button";
 
+/**
+ * Session-expiry notice, drawn where a notice belongs: in the workspace's own
+ * notice row, under the header, where it pushes the page down.
+ *
+ * It used to be a fixed pill centred in the viewport (`inset-0` plus
+ * `items-center`), which floated over whatever the reader was working on and
+ * hid the middle of the page — including the form they might have been typing
+ * into when the token went stale.
+ *
+ * `role="status"` rather than `alert`: nothing is lost and the reader is not
+ * mid-submit, so the notice waits its turn instead of interrupting a screen
+ * reader mid-sentence. Focus is never taken; the sign-in link is reachable by
+ * tab in document order.
+ *
+ * Rendered in two places, both in flow: the workspace chrome row under the
+ * header, and the top of the auth column, because a stale token is the
+ * commonest reason a reader lands on the sign-in page and the page should
+ * say so.
+ */
 export default function SessionExpiredBanner() {
   const sessionExpired = useAuthStore((s) => s.sessionExpired);
   const dismiss = useAuthStore((s) => s.dismissSessionExpired);
@@ -10,31 +30,21 @@ export default function SessionExpiredBanner() {
   if (!sessionExpired) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-4000 flex items-center justify-center px-3">
-      <Alert
-        variant="warning"
-        aria-live="assertive"
-        className="pointer-events-auto flex w-auto max-w-full items-center gap-2 rounded-full px-3 py-1.5 shadow-lg"
-      >
-        <span aria-hidden="true" className="shrink-0">
-          <Clock size={14} />
-        </span>
-        <span className="font-medium">Session expired</span>
-        <Link
-          to="/login"
-          className="underline underline-offset-4 hover:text-foreground"
-        >
-          Sign in again
-        </Link>
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label="Dismiss"
-          className="grid size-5 shrink-0 place-items-center rounded-full hover:bg-current/10"
-        >
-          <X size={12} aria-hidden="true" />
-        </button>
-      </Alert>
-    </div>
+    <ErrorNotice
+      tone="warning"
+      layout="panel"
+      role="status"
+      icon={<Clock size={16} />}
+      title="Session expired"
+      onDismiss={dismiss}
+      action={
+        <Button asChild size="sm" variant="outline">
+          <Link to="/login">Sign in again</Link>
+        </Button>
+      }
+    >
+      The workspace stopped accepting this session. Nothing you saved has been
+      lost — sign in again to carry on.
+    </ErrorNotice>
   );
 }

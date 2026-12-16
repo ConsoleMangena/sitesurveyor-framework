@@ -11,6 +11,7 @@ import { ProfileDropdown } from "@/components/profile-dropdown";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { WorkspaceNotifications } from "@/components/workspace/WorkspaceNotifications";
 import { WorkspaceCredits } from "@/components/workspace/WorkspaceCredits";
+import SessionExpiredBanner from "@/components/SessionExpiredBanner";
 import { LayoutProvider } from "@/context/layout-provider";
 import { SearchProvider } from "@/context/search-provider";
 import type {
@@ -100,9 +101,14 @@ export default function WorkspaceShell({
               </div>
             </Header>
 
-            {noticeBanner ? (
-              <div className="shrink-0 px-4 pt-2">{noticeBanner}</div>
-            ) : null}
+            {/* Chrome-level notices sit under the header and push the page
+                down, so a stale session never covers the page. Both render
+                null when they have nothing to say, which is why the row is
+                hidden when empty. */}
+            <div className="shrink-0 space-y-2 px-4 pt-2 empty:hidden">
+              <SessionExpiredBanner />
+              {noticeBanner}
+            </div>
 
             {/* The content column owns the page gutters, the scroll
                 containment and the mobile safe-area fallback — the same
