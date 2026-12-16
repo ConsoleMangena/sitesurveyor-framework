@@ -87,6 +87,54 @@ describe("ActivityBar", () => {
     expect(useWorkspaceLayout.getState().sidebarOpen).toBe(true);
   });
 
+  it("gives the two history views their own icons, not a borrowed one", () => {
+    render(<ActivityBar />);
+
+    const runs = screen.getByRole("button", { name: "Runs" });
+    const outcomes = screen.getByRole("button", { name: "Outcomes" });
+    expect(runs.querySelector("svg")?.getAttribute("class")).toContain("lucide-clipboard-list");
+    expect(outcomes.querySelector("svg")?.getAttribute("class")).toContain("lucide-target");
+  });
+
+  it("opens the runs and outcomes views", () => {
+    render(<ActivityBar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Runs" }));
+    expect(useWorkspaceLayout.getState().sidebarView).toBe("runs");
+    expect(useWorkspaceLayout.getState().sidebarOpen).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Outcomes" }));
+    expect(useWorkspaceLayout.getState().sidebarView).toBe("outcomes");
+  });
+
+  it("puts the time series view after Outcomes, with a chart of its own", () => {
+    render(<ActivityBar />);
+
+    // The bar's order is the app's order: history views read left to right, and
+    // Engine stays last.
+    const labels = screen
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(labels.indexOf("Time series")).toBe(labels.indexOf("Outcomes") + 1);
+    expect(labels.indexOf("Engine")).toBeGreaterThan(labels.indexOf("Time series"));
+
+    const series = screen.getByRole("button", { name: "Time series" });
+    expect(series.querySelector("svg")?.getAttribute("class")).toContain("lucide-chart-line");
+    expect(series.getAttribute("title")).toBe("Time series");
+  });
+
+  it("opens the time series view", () => {
+    render(<ActivityBar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Time series" }));
+
+    expect(useWorkspaceLayout.getState().sidebarView).toBe("timeseries");
+    expect(useWorkspaceLayout.getState().sidebarOpen).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Time series" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
   it("opens the Jobs tab from the foot's job badge", () => {
     render(<ActivityBar />);
 

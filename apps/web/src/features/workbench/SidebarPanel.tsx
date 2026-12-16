@@ -11,8 +11,12 @@ import EngineSettingsSection from "./EngineSettingsSection";
 import FilesSection from "./FilesSection";
 import LayerTree from "./LayerTree";
 import MethodsPanel from "./MethodsPanel";
+import OutcomesPanel from "./OutcomesPanel";
+import PreparePanel from "./PreparePanel";
 import RunPanel from "./RunPanel";
+import RunsPanel from "./RunsPanel";
 import ScriptExplorer from "./ScriptExplorer";
+import TimeSeriesPanel from "./TimeSeriesPanel";
 import { SIDEBAR_TITLES, useWorkspaceLayout, type SidebarView } from "./workspaceLayout";
 
 /** What each activity view shows. Extracted so the switch stays readable. */
@@ -30,6 +34,14 @@ function ViewBody({ view }: { view: SidebarView }) {
       );
     case "run":
       return <RunPanel />;
+    case "prepare":
+      return <PreparePanel />;
+    case "runs":
+      return <RunsPanel />;
+    case "outcomes":
+      return <OutcomesPanel />;
+    case "timeseries":
+      return <TimeSeriesPanel />;
     case "settings":
       return (
         <div className="min-h-0 flex-1 overflow-y-auto">

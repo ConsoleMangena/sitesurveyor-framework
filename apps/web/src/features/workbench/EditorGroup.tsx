@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import ScriptEditor from "./ScriptEditor";
 import DocumentTabs, { CANVAS_PANE_ID, EDITOR_PANE_ID } from "./DocumentTabs";
-import WorkbenchPanel from "./WorkbenchPanel";
+import WorkbenchPanel, { CollapsedPanelBar } from "./WorkbenchPanel";
 import {
   DOCUMENT_MIN_HEIGHT,
   PANEL_MIN_HEIGHT,
@@ -200,6 +200,9 @@ export default function EditorGroup({
       >
         <WorkbenchPanel />
       </div>
+      {/* The way back: a folded panel leaves a strip with its tabs on it, so a
+          fold made with the mouse can be undone with the mouse. */}
+      {panelOpen ? null : <CollapsedPanelBar />}
     </div>
   );
 }

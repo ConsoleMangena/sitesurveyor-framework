@@ -46,7 +46,6 @@ export interface EngineHealth {
   runtime: string;
   aoi: EngineAoi;
   client: string;
-  has_api_key: boolean;
   dirs: { raw: string; external: string; out: string };
   cache?: { raw_bytes: number; raw_files: number; out_bytes: number; out_files: number };
   sources?: Record<string, string>;
@@ -67,7 +66,6 @@ export interface EngineCapabilities {
   identify?: boolean;
   geodetic?: boolean;
   sites?: boolean;
-  timeseries?: boolean;
   dossier?: boolean;
   layer_upload?: boolean;
   layer_delete?: boolean;
@@ -121,7 +119,6 @@ export interface CategoryStatus {
 
 export interface EngineStatus {
   categories: CategoryStatus[];
-  has_api_key: boolean;
   outputs: string[];
 }
 
@@ -149,11 +146,221 @@ export interface SourceRegistry {
   composite_windows: Record<string, string>;
   active: { sources: Record<string, string>; composite: { year: number; window: string } };
   fixed: Record<string, string>;
+  /** What a fetch accepts, from the engine. Absent on an older build. */
+  fetch?: { layers: string[]; optical_fields: string[] };
 }
 
 export interface RunOptions {
   sources?: Record<string, string>;
   composite?: { year?: number; window?: string };
+}
+
+/**
+ * One fetch request.
+ *
+ * `layers` is not optional: the engine refuses a fetch that does not say what
+ * it wants, because the alternative is a job that downloads terrain and land
+ * cover when the operator asked for imagery.
+ */
+export interface FetchOptions extends RunOptions {
+  mode?: "missing" | "all";
+  force?: boolean;
+  /** One overpass, `YYYY-MM-DD`, instead of the clearest in the season. */
+  date?: string;
+  /** Cloud ceiling, in percent, for choosing that overpass. */
+  maxCloud?: number;
+  /** Which fields of the scene to keep; absent, all of them. */
+  bands?: string[];
+}
+
+/** The layers a fetch can name, as the engine serves them. */
+export const FETCH_LAYERS = ["optical", "dem", "landcover"] as const;
+export type FetchLayer = (typeof FETCH_LAYERS)[number];
+
+/** One overpass as `/scenes` reports it. */
+export interface SceneRow {
+  id: string;
+  datetime: string;
+  date: string;
+  cloud_cover_percent: number;
+}
+
+/** The overpasses an AOI has in a season, clearest first. */
+export interface SceneList {
+  year: number;
+  window: string;
+  aoi: { bbox_wgs84: [number, number, number, number]; cache_key: string };
+  scenes: SceneRow[];
+}
+
+/** What the operator has chosen to fetch, shared by every fetch button. */
+export interface FetchSelection {
+  layers: FetchLayer[];
+  bands: string[];
+  /** Null means "any cloud cover". */
+  maxCloud: number | null;
+  /** Empty means "choose the clearest overpass in the season". */
+  date: string;
+}
+
+/** Every field a Sentinel-2 scene can be narrowed to, in the engine's order. */
+export const OPTICAL_FIELDS = [
+  "blue",
+  "green",
+  "red",
+  "nir",
+  "swir_1",
+  "swir_2",
+  "mask",
+] as const;
+
+export const DEFAULT_FETCH_SELECTION: FetchSelection = {
+  // Imagery only: this is a remote-sensing workspace, and the other two
+  // coverages are context a method can ask for when it needs it.
+  layers: ["optical"],
+  bands: [...OPTICAL_FIELDS],
+  maxCloud: null,
+  date: "",
+};
+
+/**
+ * The workspace folder a preparation tool writes into.
+ *
+ * `external` is the folder methods read prepared evidence from, so it is the
+ * default for everything these tools produce; `raw` is where a fetch puts its
+ * own downloads, and `outputs` is what the operator delivers.
+ */
+export type TargetFolder = "raw" | "external" | "outputs";
+
+/** The terrain products and the index `POST /derive` computes. */
+export const DERIVE_PRODUCTS = [
+  "slope",
+  "aspect",
+  "hillshade",
+  "tpi",
+  "ndvi",
+] as const;
+
+export type DeriveProduct = (typeof DERIVE_PRODUCTS)[number];
+
+/**
+ * `POST /align` — resample one layer onto another's grid, or onto the AOI grid.
+ *
+ * `like` absent means the AOI grid at `cell_m` (the engine's own AOI cell size
+ * when `cell_m` is absent too). A categorical raster wants `nearest`; a
+ * continuous surface wants `bilinear`.
+ */
+export interface AlignRequest {
+  /** The layer to move, by its `/layers` id. */
+  id: string;
+  /** The layer whose grid it lands on; absent, the AOI grid. */
+  like?: string;
+  cell_m?: number;
+  knob?: "nearest" | "bilinear";
+  out?: string;
+  to?: TargetFolder;
+}
+
+/**
+ * `POST /mosaic` — merge tiles of one product onto a single grid.
+ *
+ * The grid is `like` when named, otherwise the union of the inputs, so a fetch
+ * that crossed a tile boundary lands as one raster.
+ */
+export interface MosaicRequest {
+  /** At least two tiles: one tile is already one raster. */
+  inputs: string[];
+  like?: string;
+  cell_m?: number;
+  knob?: "nearest" | "bilinear";
+  out?: string;
+  to?: TargetFolder;
+}
+
+/**
+ * `POST /derive` — the terrain products and NDVI a method reads as evidence.
+ *
+ * `from` names the DEM to read; absent, the engine finds the workspace DEM.
+ * `ndvi` ignores `from` and finds the red and near-infrared bands itself.
+ */
+export interface DeriveRequest {
+  product: DeriveProduct;
+  from?: string;
+  out?: string;
+  to?: TargetFolder;
+  radius_m?: number;
+  azimuth?: number;
+  altitude?: number;
+  cell_m?: number;
+  /** NDVI only: drop the pixels the scene classification marks as cloud. */
+  mask?: boolean;
+}
+
+/** One date's reading at a point, as `GET /timeseries` returns it. */
+export interface TimeSeriesSample {
+  label: string;
+  date: string;
+  value: number | null;
+  masked: boolean;
+}
+
+/** `GET /timeseries` — one point, every overpass the workspace holds. */
+export interface TimeSeries {
+  lat: number;
+  lon: number;
+  band: string;
+  samples: TimeSeriesSample[];
+  measured: number;
+  note: string;
+}
+
+/** `POST /delta` — two layers, and the surface between them (`a − b`). */
+export interface DeltaRequest {
+  a: string;
+  b: string;
+  out?: string;
+  to?: TargetFolder;
+}
+
+/**
+ * `POST /composite` — a median over the overpasses already on disk. `from`/`to`
+ * are folder labels (`YYYY-MM-DD`) and bound which scenes are read.
+ */
+export interface CompositeRequest {
+  bands?: string[];
+  from?: string;
+  to?: string;
+  out?: string;
+  min_scenes?: number;
+}
+
+/** One row of `GET /runs`: a sidecar the engine wrote beside an output. */
+export interface RunSummary {
+  method: string;
+  title?: string;
+  output: string;
+  sidecar: string;
+  created?: string;
+  scores?: {
+    min: number;
+    max: number;
+    mean: number;
+    scored: number;
+    excluded: number;
+    absent: number;
+  };
+  grid?: { width: number; height: number; cell_m: number };
+  resampled?: string[];
+  resampled_masks?: string[];
+  inputs?: Record<string, string>;
+  limitations?: string;
+}
+
+/** `POST /report` — the print-ready field report, written to `outputs/`. */
+export interface ReportRequest {
+  out?: string;
+  /** The layer to draw; absent, the newest output raster with pixels. */
+  map?: string;
 }
 
 export interface JobInfo {
@@ -181,8 +388,22 @@ export interface SiteTable {
   count: number;
 }
 
+/**
+ * One file in an engine folder, as `/files` lists it.
+ *
+ * The listing is recursive: a fetched product is filed under what it is and
+ * when it was taken (`data/raw/sentinel-2/2023-06-05/optical_red.tif`), so a
+ * file is named twice — by its basename, which is what the panel shows, and by
+ * the path below the folder, which is what a download or a console expression
+ * takes. The engine always sends both.
+ */
 export interface FileArtifact {
+  /** The basename, unchanged from the flat listing: `optical_red.tif`. */
   name: string;
+  /** The path below its folder, POSIX style: `sentinel-2/2023-06-05/optical_red.tif`. */
+  path: string;
+  /** The dirname of `path`: `sentinel-2/2023-06-05`; `""` at the top level. */
+  folder: string;
   kind: "document" | "image" | "table" | "gis" | "raster" | "other";
   size_bytes: number;
   mtime: number;
@@ -221,7 +442,7 @@ export interface ArchiveListing {
  * DEM, land cover, optical and rainfall a survey actually read. Both are worth
  * seeing without opening the file manager.
  */
-export type FileDirectory = "out" | "raw";
+export type FileDirectory = "out" | "raw" | "external";
 
 /** One row of the workspace file manager: a folder or a file the engine holds. */
 export interface WorkspaceEntry {

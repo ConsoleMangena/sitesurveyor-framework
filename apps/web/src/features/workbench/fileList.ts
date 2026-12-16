@@ -41,10 +41,108 @@ export function isRasterFileName(name: string): boolean {
   return lower.endsWith(".tif") || lower.endsWith(".tiff") || lower.endsWith(".geotiff");
 }
 
-/** The workspace path for a file in one of the engine's folders. */
-export function filePath(name: string, directory: FileDirectory = "out"): string {
-  // The workspace layout puts raw fetches under data/raw.
-  return `${directory === "raw" ? "data/raw" : "outputs"}/${name}`;
+/** The workspace folder an engine directory name stands for. */
+export function directoryFolder(directory: FileDirectory = "out"): string {
+  // The workspace layout: fetches under data/raw, prepared evidence under
+  // data/external, and everything a survey writes under outputs.
+  return directory === "raw" ? "data/raw" : directory === "external" ? "data/external" : "outputs";
+}
+
+/**
+ * The workspace path of a file in one of the engine's folders.
+ *
+ * Takes either the bare filename (a flat folder, and every call the panel made
+ * before the listing went recursive) or the artifact itself, whose `path` is
+ * the nested relative one: `data/raw/sentinel-2/2023-06-05/optical_red.tif`.
+ */
+export function filePath(file: string | FileArtifact, directory: FileDirectory = "out"): string {
+  const relative = typeof file === "string" ? file : artifactRelativePath(file);
+  return `${directoryFolder(directory)}/${relative}`;
+}
+
+/** The workspace path of an artifact, nested folders included. */
+export function artifactPath(artifact: FileArtifact, directory: FileDirectory = "out"): string {
+  return filePath(artifact, directory);
+}
+
+/** The workspace path of a folder itself: `data/raw/sentinel-2/2023-06-05`. */
+export function folderPath(folder: string, directory: FileDirectory = "out"): string {
+  const base = directoryFolder(directory);
+  const trimmed = normalizeFolder(folder);
+  return trimmed ? `${base}/${trimmed}` : base;
+}
+
+/** How the panel names a group: the folder, or `(top level)` at the root. */
+export function folderLabel(folder: string): string {
+  const trimmed = normalizeFolder(folder);
+  return trimmed ? trimmed : "(top level)";
+}
+
+/**
+ * A folder as `/files` reports it, with the separators and trailing slashes
+ * normalised so two spellings of one folder never make two headings.
+ */
+function normalizeFolder(folder: string): string {
+  return folder.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+}
+
+/** How many folders deep a folder is: `""` is 0, `sentinel-2/2023-06-05` is 2. */
+function folderDepth(folder: string): number {
+  const trimmed = normalizeFolder(folder);
+  return trimmed ? trimmed.split("/").length : 0;
+}
+
+/**
+ * The artifacts grouped by the folder they sit in.
+ *
+ * Groups come out parent-first — a folder above its own subfolders — then
+ * alphabetically, with the top-level group (`""`) leading because it has no
+ * parent. Within a group the artifacts are ordered by name, so a scene lists
+ * its bands in a stable order whether or not the engine already did.
+ */
+export function groupByFolder(files: FileArtifact[]): { folder: string; files: FileArtifact[] }[] {
+  const groups = new Map<string, FileArtifact[]>();
+  for (const file of files) {
+    const folder = normalizeFolder(file.folder);
+    const entries = groups.get(folder);
+    if (entries) entries.push(file);
+    else groups.set(folder, [file]);
+  }
+  return [...groups.entries()]
+    .map(([folder, entries]) => ({
+      folder,
+      files: [...entries].sort(
+        (left, right) =>
+          left.name.localeCompare(right.name) || left.path.localeCompare(right.path),
+      ),
+    }))
+    .sort(
+      (left, right) =>
+        folderDepth(left.folder) - folderDepth(right.folder) ||
+        left.folder.localeCompare(right.folder),
+    );
+}
+
+/**
+ * The artifacts a search box keeps.
+ *
+ * The query is matched against the basename *and* the relative path, so a
+ * folder segment finds a whole scene (`2023-06` → every band of that overpass)
+ * as readily as a filename finds one band.
+ */
+export function filterArtifacts(files: FileArtifact[], query: string): FileArtifact[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return files;
+  return files.filter(
+    (file) =>
+      file.name.toLowerCase().includes(needle) ||
+      artifactRelativePath(file).toLowerCase().includes(needle),
+  );
+}
+
+/** The path the engine gave an artifact, falling back to its name if it had none. */
+function artifactRelativePath(artifact: FileArtifact): string {
+  return artifact.path || artifact.name;
 }
 
 /** A modified time as the file manager shows it: sortable, unambiguous, compact. */

@@ -282,7 +282,7 @@ describe("ScriptEditor", () => {
     await user.selectOptions(screen.getByLabelText("Snippets"), name);
     expect(snippetByName(name)).toBeDefined();
     await waitFor(() =>
-      expect(editorContent(container).textContent).toContain('list("data/raw")'),
+      expect(editorContent(container).textContent).toContain('for dir in ["data/raw", "data/external", "outputs", "scripts/src/bin"]'),
     );
     // The menu resets so the same snippet can be inserted again.
     expect((screen.getByLabelText("Snippets") as HTMLSelectElement).value).toBe("");

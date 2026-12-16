@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
-  CheckCircle2,
   CreditCard,
   Database,
   Download,
@@ -11,7 +10,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "../../components/ui/button.tsx";
-import { Input } from "../../components/ui/input.tsx";
 import { Label } from "../../components/ui/label.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
 import { Card, CardContent } from "../../components/ui/card.tsx";
@@ -41,11 +39,8 @@ import EngineSettingsSection from "../../features/workbench/EngineSettingsSectio
 import { canOpenSandbox } from "../../features/workbench/openSandbox.ts";
 
 import {
-  clearWorkspaceDeafricaToken,
-  getWorkspaceDeafricaToken,
   getWorkspaceSettings,
   readPreference,
-  setWorkspaceDeafricaToken,
   setWorkspacePreference,
   updateWorkspaceSettings,
   type WorkspacePreferenceKey,
@@ -151,10 +146,6 @@ export default function WorkspaceSettingsPage({
   const [settingsRow, setSettingsRow] = useState<WorkspaceSettingsRow | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [deafricaTokenInput, setDeafricaTokenInput] = useState("");
-  const [deafricaConfigured, setDeafricaConfigured] = useState(false);
-  const [deafricaNotice, setDeafricaNotice] = useState<string | null>(null);
-  const [tokenSaving, setTokenSaving] = useState(false);
   const [prefSaving, setPrefSaving] = useState<WorkspacePreferenceKey | null>(null);
   const [fieldSaving, setFieldSaving] = useState(false);
   const [canManage, setCanManage] = useState(false);
@@ -171,15 +162,6 @@ export default function WorkspaceSettingsPage({
       setSettingsRow(row);
       setCanManage(membership?.role === "owner" || membership?.role === "admin");
       setSettingsError(null);
-      setDeafricaNotice(null);
-      try {
-        const token = await getWorkspaceDeafricaToken(workspaceId);
-        setDeafricaTokenInput(token ?? "");
-        setDeafricaConfigured(Boolean(token));
-      } catch {
-        setDeafricaTokenInput("");
-        setDeafricaConfigured(false);
-      }
     } catch (loadError) {
       setSettingsError(
         loadError instanceof Error ? loadError.message : "Unable to load workspace settings.",
@@ -192,54 +174,6 @@ export default function WorkspaceSettingsPage({
   useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
-
-  const saveDeafricaToken = async () => {
-    if (!canManage || tokenSaving) return;
-    setTokenSaving(true);
-    setSettingsError(null);
-    setDeafricaNotice(null);
-    try {
-      const saved = await setWorkspaceDeafricaToken(workspaceId, deafricaTokenInput);
-      // Read it back before claiming success: an upsert that the policies
-      // allowed to run but that stored nothing would otherwise look identical
-      // to a save in this screen, and the failure would surface on the next
-      // run instead.
-      const stored = await getWorkspaceDeafricaToken(workspaceId);
-      if (stored !== saved) {
-        throw new Error(
-          "The token was written but could not be read back — check the workspace_eo_tokens policies.",
-        );
-      }
-      setDeafricaTokenInput(saved);
-      setDeafricaConfigured(true);
-      setDeafricaNotice("Token saved — Earth Observation runs for this workspace will use it.");
-    } catch (saveError) {
-      setSettingsError(saveError instanceof Error ? saveError.message : "Unable to save the DE Africa token.");
-    } finally {
-      setTokenSaving(false);
-    }
-  };
-
-  const clearDeafricaToken = async () => {
-    if (!canManage || tokenSaving) return;
-    setTokenSaving(true);
-    setSettingsError(null);
-    setDeafricaNotice(null);
-    try {
-      await clearWorkspaceDeafricaToken(workspaceId);
-      const stored = await getWorkspaceDeafricaToken(workspaceId);
-      if (stored !== null) {
-        throw new Error("The token could not be removed — try again.");
-      }
-      setDeafricaTokenInput("");
-      setDeafricaConfigured(false);
-      setDeafricaNotice("Token removed — runs fall back to the server's environment key.");
-    } catch (saveError) {
-      setSettingsError(saveError instanceof Error ? saveError.message : "Unable to clear the DE Africa token.");
-    } finally {
-      setTokenSaving(false);
-    }
-  };
 
   const togglePreference = async (key: WorkspacePreferenceKey, value: boolean) => {
     if (!canManage || prefSaving) return;
@@ -531,59 +465,9 @@ export default function WorkspaceSettingsPage({
               <p className="text-xs text-muted-foreground">
                 Keys for the data sources that need one. They are stored per workspace, only
                 owners and admins can read or change them, and they are never shown again once
-                saved — paste a new value to replace one.
+                saved — paste a new value to replace one. DE Africa&apos;s imagery needs no key:
+                the engine fetches it anonymously, so there is nothing to paste before a survey.
               </p>
-              <div className="space-y-2">
-                <Label htmlFor="ws-deafrica-token">DE Africa token</Label>
-                <div className="flex gap-1.5">
-                  <Input
-                    id="ws-deafrica-token"
-                    type="password"
-                    autoComplete="off"
-                    placeholder={deafricaConfigured ? "Token saved" : "Paste token"}
-                    value={deafricaTokenInput}
-                    disabled={!settingsLoaded || !canManage || tokenSaving}
-                    onChange={(event) => {
-                      setDeafricaTokenInput(event.target.value);
-                      setDeafricaNotice(null);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void saveDeafricaToken();
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    aria-label="Save DE Africa token"
-                    disabled={!settingsLoaded || !canManage || tokenSaving || !deafricaTokenInput.trim()}
-                    onClick={() => void saveDeafricaToken()}
-                  >
-                    {tokenSaving ? <Loader2 className="animate-spin" size={14} /> : "Save"}
-                  </Button>
-                  {deafricaConfigured ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      aria-label="Clear DE Africa token"
-                      disabled={!settingsLoaded || !canManage || tokenSaving}
-                      onClick={() => void clearDeafricaToken()}
-                    >
-                      Clear
-                    </Button>
-                  ) : null}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Earth Observation runs and the desktop Sandbox use it.
-                </p>
-                {deafricaNotice ? (
-                  <p className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                    {deafricaNotice}
-                  </p>
-                ) : null}
-              </div>
-
               <SecretField
                 secretKey="sliderule_api_key"
                 label="SlideRule API key"

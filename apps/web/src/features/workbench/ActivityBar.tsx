@@ -8,7 +8,19 @@
  * is running, and the way to its list.
  */
 
-import { Cpu, FileCode2, FlaskConical, History, Layers, Loader2, Play } from "lucide-react";
+import {
+  ChartLine,
+  ClipboardList,
+  Cpu,
+  FileCode2,
+  FlaskConical,
+  History,
+  Layers,
+  Loader2,
+  Play,
+  Target,
+  Wrench,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
@@ -24,6 +36,10 @@ const VIEW_ICONS: Record<SidebarView, LucideIcon> = {
   methods: FlaskConical,
   layers: Layers,
   run: Play,
+  prepare: Wrench,
+  runs: ClipboardList,
+  outcomes: Target,
+  timeseries: ChartLine,
   settings: Cpu,
 };
 

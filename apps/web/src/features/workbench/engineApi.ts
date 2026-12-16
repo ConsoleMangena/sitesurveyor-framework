@@ -19,7 +19,11 @@
 import { engineWorkspaceId } from "@/lib/activeWorkspace";
 import { invokeShell, isTauri, loadEvent } from "@/lib/desktop/tauri";
 import type {
+  AlignRequest,
+  CompositeRequest,
   CoverageInfo,
+  DeltaRequest,
+  DeriveRequest,
   EngineHealth,
   FileDirectory,
   EngineStatus,
@@ -27,11 +31,16 @@ import type {
   JobInfo,
   LayerInfo,
   LayerStats,
+  MosaicRequest,
   OutcomeRecord,
   OutcomeSummary,
+  FetchOptions,
+  ReportRequest,
   RunOptions,
+  RunSummary,
   SiteTable,
   SourceRegistry,
+  TimeSeries,
   WeightPreset,
   WeightSets,
 } from "./types";
@@ -375,11 +384,19 @@ export interface MethodPlanConstraint {
   layer: string | null;
 }
 
-/** A requirement that is not a layer: an AOI, a cell size, a setting. */
+/**
+ * Evidence the engine cannot derive: a prepared raster (lineament density, a
+ * rainfall mean, an NDVI) or something that is not a layer at all.
+ *
+ * These are read from `data/external`, so `present` turns true once the operator
+ * has put the file there — or once the card has produced it and copied it across.
+ */
 export interface MethodPlanRequirement {
   label: string;
   key: string;
   present: boolean;
+  /** The `data/external` file that answers it, when one does. */
+  layer: string | null;
 }
 
 /**
@@ -433,6 +450,21 @@ export interface MethodRunResult {
   criteria: MethodCriterionScore[];
   constraints: string[];
   limitations: string;
+  /** Present when the run was asked for a weights-sensitivity band. */
+  spreadOutput?: string | null;
+  spread?: MethodSpreadSummary | null;
+}
+
+/**
+ * `POST /methods/{id}/run` with `spread: true` — how far the surface moves when
+ * the calibrated weights are nudged by a tenth, per pixel.
+ */
+export interface MethodSpreadSummary {
+  min: number;
+  max: number;
+  mean: number;
+  /** How many weight sets were compared. */
+  perturbed: number;
 }
 
 export class EngineApi {
@@ -624,12 +656,36 @@ export class EngineApi {
     return this.get<import("./types").IdentifyResult[]>(`/identify?${query}`);
   }
 
-  fetch(
-    mode: "missing" | "all",
-    force = false,
-    options?: RunOptions,
-  ): Promise<JobInfo> {
-    return this.post<JobInfo>("/fetch", { mode, force, ...options });
+  /**
+   * The overpasses this AOI has in a season, clearest first.
+   *
+   * The one route that makes a date picker honest: it returns dates that exist.
+   */
+  scenes(year: number, window: string): Promise<import("./types").SceneList> {
+    return this.get<import("./types").SceneList>(
+      `/scenes?year=${year}&window=${encodeURIComponent(window)}`,
+    );
+  }
+
+  /**
+   * Bring in exactly the layers named, and nothing else.
+   *
+   * The engine rejects a request that names no layer, so there is no "fetch
+   * everything" shape to fall into by accident.
+   */
+  fetch(layers: string[], options: FetchOptions = {}): Promise<JobInfo> {
+    return this.post<JobInfo>("/fetch", {
+      mode: options.mode ?? "missing",
+      force: options.force ?? false,
+      layers,
+      ...(options.sources ? { sources: options.sources } : {}),
+      ...(options.composite ? { composite: options.composite } : {}),
+      ...(options.date ? { date: options.date } : {}),
+      ...(options.maxCloud === undefined || options.maxCloud === null
+        ? {}
+        : { maxCloud: options.maxCloud }),
+      ...(options.bands && options.bands.length ? { bands: options.bands } : {}),
+    });
   }
 
   /** One prepared-raster weighted overlay (any catalogue category). */
@@ -653,22 +709,98 @@ export class EngineApi {
     return this.post<JobInfo>("/run", { categories, weights, ...options });
   }
 
-  timeseries(years?: number[]): Promise<JobInfo> {
-    return this.post<JobInfo>("/timeseries", { years: years ?? null });
-  }
-
   dossier(): Promise<JobInfo> {
     return this.post<JobInfo>("/dossier");
   }
 
   /** Compute a spectral index (NDVI, NDWI, NDBI) over the current AOI. */
-  indices(index: "ndvi" | "ndwi" | "ndbi", out?: string): Promise<JobInfo> {
-    return this.post<JobInfo>("/indices", { index, out: out ?? null });
+  /**
+   * Compute one index. `mask` (default true) drops the pixels the Sentinel-2
+   * scene classification marks as cloud, shadow or snow: an index through a
+   * cloud is a number about the cloud.
+   */
+  indices(index: "ndvi" | "ndwi" | "ndbi", out?: string, mask = true): Promise<JobInfo> {
+    return this.post<JobInfo>("/indices", { index, out: out ?? null, mask });
+  }
+
+  /**
+   * POST /delta — the difference between two layers, `a − b`, written as a
+   * GeoTIFF. The pixels either layer did not measure stay NoData.
+   */
+  delta(body: DeltaRequest): Promise<JobInfo> {
+    return this.post<JobInfo>("/delta", body);
+  }
+
+  /**
+   * POST /composite — a per-pixel median over the overpasses already fetched,
+   * written into `data/raw/sentinel-2/<label>/`.
+   */
+  composite(body: CompositeRequest): Promise<JobInfo> {
+    return this.post<JobInfo>("/composite", body);
+  }
+
+  /**
+   * GET /timeseries — one point, every overpass the workspace holds. `band` is
+   * `ndvi` (the default) or a fetched band file name.
+   */
+  timeseries(
+    lat: number,
+    lon: number,
+    band = "ndvi",
+  ): Promise<TimeSeries> {
+    const query = `lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&band=${encodeURIComponent(band)}`;
+    return this.get<TimeSeries>(`/timeseries?${query}`);
+  }
+
+  /** GET /runs — the runs this workspace has made, newest first. */
+  runs(): Promise<{ runs: RunSummary[] }> {
+    return this.get<{ runs: RunSummary[] }>("/runs");
+  }
+
+  /**
+   * GET /basemap.png — the workspace DEM as shaded relief, so the map still has
+   * a picture of the ground when the tile services are unreachable.
+   */
+  basemapUrl(id?: string): string {
+    const query = id ? `?id=${encodeURIComponent(id)}` : "";
+    return this.withUrlCredentials(`${this.baseUrl}/basemap.png${query}`);
   }
 
   /** Clip one layer to the current AOI; `out` names the output file. */
   clipLayer(id: string, out?: string): Promise<JobInfo> {
     return this.post<JobInfo>("/layers/clip", { id, out: out ?? null });
+  }
+
+  /**
+   * Put one layer on another's grid — or on the AOI grid.
+   *
+   * A fetch brings each coverage back at what it publishes at, so two rasters
+   * of one AOI are rarely the same grid. Everything else here reads one grid;
+   * this is how the operator makes that true, and the job log says exactly what
+   * was resampled and how.
+   */
+  align(body: AlignRequest): Promise<JobInfo> {
+    return this.post<JobInfo>("/align", body);
+  }
+
+  /** Merge at least two tiles of one product onto a single grid. */
+  mosaic(body: MosaicRequest): Promise<JobInfo> {
+    return this.post<JobInfo>("/mosaic", body);
+  }
+
+  /**
+   * Derive the evidence a method reads: slope, aspect, hillshade, TPI or NDVI.
+   *
+   * The engine's default target is `data/external`, which is the folder a
+   * method's plan looks in — that is the point of the tool.
+   */
+  derive(body: DeriveRequest): Promise<JobInfo> {
+    return this.post<JobInfo>("/derive", body);
+  }
+
+  /** Write the print-ready field report; the engine stamps its name. */
+  report(body: ReportRequest = {}): Promise<JobInfo> {
+    return this.post<JobInfo>("/report", body);
   }
 
   /** The engine's job history, newest first. */
@@ -739,18 +871,14 @@ export class EngineApi {
   runMethod(
     id: string,
     weights?: Record<string, number>,
+    spread = false,
   ): Promise<MethodRunResult> {
+    const body: Record<string, unknown> = {};
+    if (weights) body.weights = weights;
+    if (spread) body.spread = true;
     return this.post<MethodRunResult>(
       `/methods/${encodeURIComponent(id)}/run`,
-      weights ? { weights } : {},
-    );
-  }
-
-  /** Install the user-set DE Africa token on this engine (never echoed back). */
-  setToken(token: string): Promise<{ configured: boolean; source: string }> {
-    return this.post<{ configured: boolean; source: string }>(
-      "/settings/token",
-      { token },
+      body,
     );
   }
 
@@ -772,6 +900,19 @@ export class EngineApi {
     const workspace = engineWorkspaceId();
     if (workspace && workspace !== "default") query.set("workspace", workspace);
     return `${this.baseUrl}/ws/download?${query.toString()}`;
+  }
+
+  /**
+   * The whole workspace — or one folder of it — as a ZIP.
+   *
+   * Built the same way the other URLs something else fetches are: the
+   * credential travels in the query, because an `<a href>` cannot set a header,
+   * and the engine sets the file name with `Content-Disposition`.
+   */
+  archiveUrl(path = ""): string {
+    return this.withUrlCredentials(
+      `${this.baseUrl}/ws/archive?path=${encodeURIComponent(path)}`,
+    );
   }
 
   newWorkspaceFolder(path: string): Promise<unknown> {

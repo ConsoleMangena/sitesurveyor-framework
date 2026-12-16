@@ -16,8 +16,10 @@ import { EngineApi, connectEngine } from "./engineApi";
 import { readMirroredSecret } from "@/lib/secrets/mirror";
 import { finiteCoordinate, targetProblem } from "./aoiTarget";
 import { clampHalfDeg } from "./vectors";
+import { DEFAULT_FETCH_SELECTION } from "./types";
 import type {
   EngineHealth,
+  FetchSelection,
   FileArtifact,
   JobInfo,
   LayerInfo,
@@ -87,7 +89,6 @@ interface WorkbenchState {
   connectionError: string | null;
   api: EngineApi | null;
   health: EngineHealth | null;
-  hasApiKey: boolean;
   layers: LayerInfo[];
   /** Operator's layer stacking order (layer ids); unlisted layers keep inventory order at the end. */
   layerOrder: string[];
@@ -120,6 +121,8 @@ interface WorkbenchState {
   /** Layer-acquisition selections shared by the sandbox panel and promote-to-project. */
   runSources: Record<string, string>;
   runComposite: { year: number; window: string };
+  /** What every fetch button in the workbench will ask for. */
+  runFetch: FetchSelection;
   /** Drawn/uploaded AOI ring ([lon, lat] pairs), or null for a square AOI. */
   aoiPolygon: Array<[number, number]> | null;
   /**
@@ -150,6 +153,7 @@ interface WorkbenchState {
   closeFileManager: () => void;
   setRunSources: (sources: Record<string, string>) => void;
   setRunComposite: (composite: { year: number; window: string }) => void;
+  setRunFetch: (selection: FetchSelection) => void;
   setAoiPolygon: (polygon: Array<[number, number]> | null) => void;
   addVector: (vector: UploadedVector) => void;
   removeVector: (id: string) => void;
@@ -163,11 +167,16 @@ interface WorkbenchState {
   resetSandbox: () => Promise<void>;
   /** True while a job submit is in flight, so overlapping calls cannot double-start. */
   startingJob: boolean;
+  /**
+   * Start a job and stream it into the log. Resolves to the job that was
+   * started, or null when nothing was (no engine, one already running, no AOI):
+   * a caller that has to act on the finish needs the id, not just the fact.
+   */
   startJob: (
     submit: (api: EngineApi) => Promise<JobInfo>,
     title: string,
     options?: { needsAoi?: boolean },
-  ) => Promise<void>;
+  ) => Promise<JobInfo | null>;
   applyTarget: (payload: {
     lat: number;
     lon: number;
@@ -195,13 +204,6 @@ export type LogSource = "engine" | "script" | "ui";
  * environment-only key on the server, still works.
  */
 async function pushStoredSecrets(api: EngineApi): Promise<void> {
-  try {
-    const token = readMirroredSecret("deafrica_token");
-    if (token) await api.setToken(token);
-  } catch {
-    /* best-effort: the sidecar's env key still applies */
-  }
-
   const sliderule = readMirroredSecret("sliderule_api_key");
   const earthdata = readMirroredSecret("earthdata_token");
   if (!sliderule && !earthdata) return;
@@ -221,7 +223,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   projectId: null,
   api: null,
   health: null,
-  hasApiKey: false,
   layers: [],
   layerOrder: [],
   styles: {},
@@ -240,6 +241,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   sources: null,
   runSources: {},
   runComposite: { year: 2023, window: "annual" },
+  runFetch: DEFAULT_FETCH_SELECTION,
   aoiPolygon: null,
   aoiDefined: false,
   startingJob: false,
@@ -345,6 +347,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   clearFlyTo: () => set({ flyTo: null }),
   setRunSources: (sources) => set({ runSources: sources }),
   setRunComposite: (composite) => set({ runComposite: composite }),
+  setRunFetch: (selection) => set({ runFetch: selection }),
   setAoiPolygon: (polygon) => set({ aoiPolygon: polygon }),
   addVector: (vector) =>
     set((state) => ({ vectors: [...state.vectors, vector] })),
@@ -599,9 +602,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       Promise.resolve().then(() =>
         fn ? fn() : Promise.reject(new Error("this engine build does not serve it")),
       );
-    const [layersR, statusR, weightsR, sitesR, filesR, sourcesR] = await Promise.allSettled([
+    const [layersR, weightsR, sitesR, filesR, sourcesR] = await Promise.allSettled([
       attempt(() => api.layers()),
-      attempt(() => api.status()),
       attempt(() => api.weights()),
       // An engine advertising capabilities saves the round-trip (and the
       // log line) for routes it does not serve; an older one without the
@@ -628,7 +630,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     };
     const state = get();
     const layers = keep(layersR, "/layers", state.layers);
-    const status = keep(statusR, "/status", null);
     const weights = keep(weightsR, "/weights", state.weights);
     const sites = keep(sitesR, "/sites", state.sites);
     const files = keep(filesR, "/files", state.files);
@@ -664,7 +665,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         health,
         layers,
         layerOrder,
-        hasApiKey: status?.has_api_key ?? prev.hasApiKey,
         weights,
         sites,
         files,
@@ -692,13 +692,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       currentStatus === "running" ||
       currentStatus === "queued"
     )
-      return;
+      return null;
     // Fetching, surveying and dossiers all read the AOI. With none set they
     // would ask the provider about the engine's default place (or, worse, about
     // 0,0), and report its "no data" as a failure. Say the real thing instead.
     if (options.needsAoi && !get().aoiDefined) {
       get().appendLog(`!! could not start ${title}: ${NO_AOI_MESSAGE}`);
-      return;
+      return null;
     }
     set({ startingJob: true });
     try {
@@ -741,9 +741,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           });
         },
       });
+      return job;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       get().appendLog(`!! could not start ${title}: ${message}`);
+      return null;
     } finally {
       set({ startingJob: false });
     }

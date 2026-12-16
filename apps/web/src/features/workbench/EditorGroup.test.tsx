@@ -151,6 +151,23 @@ function paneOf(text: string): HTMLElement {
     renderGroup();
     expect(screen.getByRole("separator", { name: "Resize the panel" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Output" })).toBeTruthy();
+    // Open, the panel carries its own fold control; the strip would be a second.
+    expect(screen.queryByRole("toolbar", { name: "Panel, folded" })).toBeNull();
+  });
+
+  it("leaves a control to unfold the panel when it is folded", () => {
+    useWorkspaceLayout.getState().setPanelOpen(false);
+    renderGroup();
+
+    // The strip is the mouse's way back: it names the panel's tabs, and
+    // clicking one both unfolds the panel and selects that tab.
+    expect(screen.getByRole("toolbar", { name: "Panel, folded" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show the Jobs panel" }));
+
+    const layoutState = useWorkspaceLayout.getState();
+    expect(layoutState.panelOpen).toBe(true);
+    expect(layoutState.panelTab).toBe("jobs");
+    expect(screen.getByRole("separator", { name: "Resize the panel" })).toBeTruthy();
   });
 
   it("drags the panel open taller", () => {

@@ -4,6 +4,8 @@ import {
   DOCUMENT_MIN_HEIGHT,
   PANEL_INITIAL_HEIGHT,
   PANEL_MIN_HEIGHT,
+  SIDEBAR_TITLES,
+  SIDEBAR_VIEWS,
   clampPanelHeight,
   useWorkspaceLayout,
 } from "./workspaceLayout";
@@ -76,6 +78,39 @@ describe("the sandbox's window layout", () => {
     useWorkspaceLayout.getState().showView("layers");
     expect(useWorkspaceLayout.getState().sidebarView).toBe("layers");
     expect(useWorkspaceLayout.getState().sidebarOpen).toBe(true);
+  });
+
+  it("keeps the history views after Prepare and leaves every other view where it was", () => {
+    // The views that were there before history arrived keep their places: a
+    // renumbered bar moves an icon an operator has learned.
+    expect(SIDEBAR_VIEWS.slice(0, 5)).toEqual(["explorer", "methods", "layers", "run", "prepare"]);
+    expect(SIDEBAR_VIEWS.slice(5)).toEqual(["runs", "outcomes", "timeseries", "settings"]);
+    expect(SIDEBAR_TITLES.runs).toBe("Runs");
+    expect(SIDEBAR_TITLES.outcomes).toBe("Outcomes");
+    // Time series reads the same kind of history, so it sits with the other two
+    // rather than above Prepare.
+    expect(SIDEBAR_VIEWS.indexOf("timeseries")).toBe(SIDEBAR_VIEWS.indexOf("outcomes") + 1);
+    expect(SIDEBAR_TITLES.timeseries).toBe("Time series");
+  });
+
+  it("reopens on the time series view it was left in", async () => {
+    const { useWorkspaceLayout: fresh } = await boot({
+      "wb:layout:sidebar-view": "timeseries",
+      "wb:layout:sidebar-open": "1",
+    });
+
+    expect(fresh.getState().sidebarView).toBe("timeseries");
+    expect(fresh.getState().sidebarOpen).toBe(true);
+  });
+
+  it("reopens on the runs view it was left in", async () => {
+    const { useWorkspaceLayout: fresh } = await boot({
+      "wb:layout:sidebar-view": "runs",
+      "wb:layout:sidebar-open": "1",
+    });
+
+    expect(fresh.getState().sidebarView).toBe("runs");
+    expect(fresh.getState().sidebarOpen).toBe(true);
   });
 
   it("folds the sidebar when the icon of the view already showing is clicked", () => {

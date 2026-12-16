@@ -1,5 +1,5 @@
 import { supabase } from "../supabase/client.ts";
-import { mirrorSecret, SECRET_MIRROR_KEYS, type SecretKey } from "../secrets/mirror.ts";
+import { mirrorSecret, type SecretKey } from "../secrets/mirror.ts";
 import type { Json, Tables, TablesInsert, TablesUpdate } from "../supabase/types.ts";
 
 export type WorkspaceSettingsRow = Tables<"workspace_settings">;
@@ -9,20 +9,17 @@ export type WorkspaceEoTokenRow = Tables<"workspace_eo_tokens">;
  * localStorage mirror of the workspace's Secrets keys, so the local Sandbox
  * sidecar (which has no Supabase session of its own) receives the same key the
  * Settings page saved. Written by the setters below; read by the workbench
- * store on connect. `deafrica_token` keeps its original storage key.
+ * store on connect.
  */
-export const DEAFRICA_TOKEN_MIRROR_KEY = SECRET_MIRROR_KEYS.deafrica_token;
 
 /** Human names, used in errors that appear next to a field. */
 const SECRET_LABELS: Record<SecretKey, string> = {
-  deafrica_token: "DE Africa token",
   sliderule_api_key: "SlideRule API key",
   earthdata_token: "NASA Earthdata token",
 };
 
 /** The engine refuses over-long values (src/secrets_store.py). */
 const SECRET_MAX_CHARS: Record<SecretKey, number> = {
-  deafrica_token: 512,
   sliderule_api_key: 4096,
   earthdata_token: 4096,
 };
@@ -102,21 +99,6 @@ export async function clearWorkspaceSecret(workspaceId: string, key: SecretKey):
     if (updateError) throw updateError;
   }
   mirrorSecret(key, null);
-}
-
-/** The workspace's DE Africa token (manager-readable only), or null when unset. */
-export async function getWorkspaceDeafricaToken(workspaceId: string): Promise<string | null> {
-  return getWorkspaceSecret(workspaceId, "deafrica_token");
-}
-
-/** Save (or replace) the workspace DE Africa token. Managers only (RLS). */
-export async function setWorkspaceDeafricaToken(workspaceId: string, token: string): Promise<string> {
-  return setWorkspaceSecret(workspaceId, "deafrica_token", token);
-}
-
-/** Remove the workspace DE Africa token (worker falls back to its env key). */
-export async function clearWorkspaceDeafricaToken(workspaceId: string): Promise<void> {
-  return clearWorkspaceSecret(workspaceId, "deafrica_token");
 }
 
 /** Boolean preference keys stored inside workspace_settings.settings (jsonb). */

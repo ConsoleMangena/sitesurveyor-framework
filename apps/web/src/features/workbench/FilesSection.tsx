@@ -13,8 +13,12 @@ import { cn } from "@/lib/utils";
 import { canSaveNatively, saveBlobNatively } from "@/lib/desktop/saveFile";
 import {
   KIND_LABELS,
-  filePath,
+  artifactPath,
+  filterArtifacts,
+  folderLabel,
+  folderPath,
   formatBytes,
+  groupByFolder,
   groupFiles,
   isRasterFileName,
 } from "./fileList";
@@ -44,8 +48,16 @@ export default function FilesSection() {
   // only through the file manager — the analyst had to hunt for the inputs a
   // survey just used.
   const [fetched, setFetched] = useState<FileArtifact[]>([]);
+  // Evidence the operator prepared, which a method reads from
+  // `cfg.EXTERNAL`: a survey never writes there, so this folder was
+  // reachable only through the file manager.
+  const [prepared, setPrepared] = useState<FileArtifact[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the operator is looking for. Matched against the relative path as well
+  // as the basename, so a scene folder (`sentinel-2/2023-06-05`) is a query of
+  // its own now that a fetch files its bands in one.
+  const [query, setQuery] = useState("");
   // Folded like the layer groups: the sidebar opens as a table of contents.
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -62,12 +74,14 @@ export default function FilesSection() {
     setBusy(true);
     setError(null);
     try {
-      const [outputs, inputs] = await Promise.all([
+      const [outputs, inputs, external] = await Promise.all([
         api.files("out"),
         api.files("raw").catch(() => [] as FileArtifact[]),
+        api.files("external").catch(() => [] as FileArtifact[]),
       ]);
       setProduced(outputs);
       setFetched(inputs);
+      setPrepared(external);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
@@ -91,8 +105,20 @@ export default function FilesSection() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const totalBytes = [...produced, ...fetched].reduce(
+  const totalBytes = [...produced, ...fetched, ...prepared].reduce(
     (sum, file) => sum + Math.max(0, file.size_bytes),
+    0,
+  );
+  // The three folders the engine serves, in the order the panel shows them.
+  const folders = [
+    { directory: "out" as const, label: "Outputs", list: produced },
+    { directory: "raw" as const, label: "Fetched data", list: fetched },
+    { directory: "external" as const, label: "Prepared", list: prepared },
+  ];
+  const total = produced.length + fetched.length + prepared.length;
+  // Counted after the search, so an empty panel can say the query is why.
+  const matching = folders.reduce(
+    (sum, folder) => sum + filterArtifacts(folder.list, query).length,
     0,
   );
 
@@ -108,7 +134,7 @@ export default function FilesSection() {
   };
 
   /** The engine's {"detail": ...} sentence, not a bare status code. */
-  const fileError = async (response: Response, name: string): Promise<Error> => {
+  const fileError = async (response: Response, target: string): Promise<Error> => {
     let detail = "";
     try {
       const payload = (await response.json()) as { detail?: string };
@@ -116,15 +142,20 @@ export default function FilesSection() {
     } catch {
       detail = ` ${response.statusText}`;
     }
-    return new Error(`/files/${name} → HTTP ${response.status}${detail}`);
+    return new Error(`/files/${target} → HTTP ${response.status}${detail}`);
   };
 
-  const save = async (name: string, directory: FileDirectory, key: string) => {
+  /**
+   * Downloads read the artifact's relative path — a fetched band is filed under
+   * its scene now — while the file keeps its basename on this machine.
+   */
+  const save = async (file: FileArtifact, directory: FileDirectory, key: string) => {
     if (!api) return;
+    const name = file.name;
     setSaving(key);
     try {
-      const response = await fetch(api.fileUrl(name, directory));
-      if (!response.ok) throw await fileError(response, name);
+      const response = await fetch(api.fileUrl(file.path, directory));
+      if (!response.ok) throw await fileError(response, file.path);
       const blob = await response.blob();
       if (canSaveNatively()) {
         await saveBlobNatively(blob, name);
@@ -148,12 +179,13 @@ export default function FilesSection() {
    * layer the picker in Your vectors adds — the folder is a source of layers,
    * not only of files to copy into the console.
    */
-  const addToLayers = async (name: string, directory: FileDirectory, key: string) => {
+  const addToLayers = async (file: FileArtifact, directory: FileDirectory, key: string) => {
     if (!api) return;
+    const name = file.name;
     setAdding(key);
     try {
-      const response = await fetch(api.fileUrl(name, directory));
-      if (!response.ok) throw await fileError(response, name);
+      const response = await fetch(api.fileUrl(file.path, directory));
+      if (!response.ok) throw await fileError(response, file.path);
       const vector = parseVectorText(await response.text(), name);
       addVector(vector);
       appendLog(`vector layer added: ${vector.name} (${vector.featureCount} features)`);
@@ -203,16 +235,17 @@ export default function FilesSection() {
    * made on a laptop survives that laptop. The bytes go up with the user's own
    * token, under a path the bucket policy ties to their workspace.
    */
-  const keepInStorage = async (name: string, directory: FileDirectory, key: string) => {
+  const keepInStorage = async (file: FileArtifact, directory: FileDirectory, key: string) => {
     if (!api || !workspaceId) return;
     if (!aoi?.slug || !aoi.cache_key) {
       appendLog("!! set an AOI before keeping a file — the archive path is per site");
       return;
     }
+    const name = file.name;
     setKeeping(key);
     try {
-      const response = await fetch(api.fileUrl(name, directory));
-      if (!response.ok) throw await fileError(response, name);
+      const response = await fetch(api.fileUrl(file.path, directory));
+      if (!response.ok) throw await fileError(response, file.path);
       const blob = await response.blob();
       const stored = await pushArtifact({
         workspaceId,
@@ -245,16 +278,14 @@ export default function FilesSection() {
           <ChevronDown className={cn("h-3 w-3 shrink-0 transition-transform", !open && "-rotate-90")} />
           <span className="truncate">Files</span>
           <span className="ms-1 font-mono text-[9px] tabular-nums opacity-70">
-            {produced.length + fetched.length === 0
-              ? "empty"
-              : `${produced.length + fetched.length} · ${formatBytes(totalBytes)}`}
+            {total === 0 ? "empty" : `${total} · ${formatBytes(totalBytes)}`}
           </span>
         </button>
         <button
           type="button"
           aria-label="Browse workspace files"
           title="Open the workspace file manager — folders, upload, rename, delete"
-          onClick={() => openFileManager("outputs")}
+          onClick={() => openFileManager("")}
           className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <FolderOpen className="h-3 w-3" />
@@ -272,61 +303,95 @@ export default function FilesSection() {
 
       {open ? (
         <>
+          {total === 0 ? null : (
+            <div className="px-2 pb-1 pt-1.5">
+              <input
+                type="search"
+                value={query}
+                aria-label="Search files"
+                placeholder="Search folders and files"
+                onChange={(event) => setQuery(event.target.value)}
+                className="w-full rounded border border-border bg-background px-2 py-0.5 text-[10px] text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+            </div>
+          )}
           <div className="max-h-60 overflow-y-auto pb-2">
             {error ? (
               <p role="alert" className="px-3 py-1 text-[10px] text-red-600 dark:text-red-400">
                 {error}
               </p>
-            ) : produced.length + fetched.length === 0 ? null : (
-              [
-                { directory: "out" as const, label: "Outputs", list: produced },
-                { directory: "raw" as const, label: "Fetched data", list: fetched },
-              ].map(({ directory, label, list }) =>
-                list.length === 0 ? null : (
+            ) : total === 0 ? null : matching === 0 ? (
+              <p className="px-3 py-1 text-[10px] text-muted-foreground">
+                no file matches <span className="font-mono">{query}</span>
+              </p>
+            ) : (
+              folders.map(({ directory, label, list }) => {
+                const visible = filterArtifacts(list, query);
+                if (visible.length === 0) return null;
+                return (
                   <div key={directory}>
                     <p className="px-3 pb-0.5 pt-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
                       {label}
-                      <span className="ms-1 font-mono tabular-nums opacity-60">{list.length}</span>
+                      <span className="ms-1 font-mono tabular-nums opacity-60">
+                        {visible.length}
+                      </span>
                     </p>
-                    {groupFiles(list).map((group) => (
-                      <div key={`${directory}-${group.kind}`}>
-                        <p className="px-3 pb-0.5 text-[9px] uppercase tracking-wider text-muted-foreground/60">
-                          {KIND_LABELS[group.kind]}
+                    {/* A fetch files each product under what it is and when it
+                        was taken, so the panel is a tree of folders now: one
+                        heading per folder, deepest last, the top level first. */}
+                    {groupByFolder(visible).map((folder) => (
+                      <div key={`${directory}-${folder.folder}`}>
+                        <p
+                          title={folderPath(folder.folder, directory)}
+                          className="truncate px-3 pb-0.5 font-mono text-[9px] tracking-wide text-muted-foreground/90"
+                        >
+                          {folderLabel(folder.folder)}
+                          <span className="ms-1 tabular-nums opacity-60">
+                            {folder.files.length}
+                          </span>
                         </p>
-                        {group.files.map((file) => {
-                          const key = `${directory}:${file.name}`;
-                          return (
-                            <FileRow
-                              key={key}
-                              file={file}
-                              directory={directory}
-                              canKeep={Boolean(workspaceId && aoi?.cache_key)}
-                              canShowInLayers={directory === "out" && isRasterFileName(file.name)}
-                              canAddToLayers={isVectorFileName(file.name)}
-                              copied={copied === key}
-                              keeping={keeping === key}
-                              revealing={revealing === key}
-                              adding={adding === key}
-                              saving={saving === key}
-                              onCopy={() => {
-                                void copy(
-                                  filePath(file.name, directory),
-                                  key,
-                                  `copied ${filePath(file.name, directory)}`,
-                                );
-                              }}
-                              onKeep={() => void keepInStorage(file.name, directory, key)}
-                              onShowInLayers={() => void showInLayers(file.name, key)}
-                              onAddToLayers={() => void addToLayers(file.name, directory, key)}
-                              onSave={() => void save(file.name, directory, key)}
-                            />
-                          );
-                        })}
+                        {groupFiles(folder.files).map((group) => (
+                          <div key={`${directory}-${folder.folder}-${group.kind}`}>
+                            <p className="px-3 pb-0.5 text-[9px] uppercase tracking-wider text-muted-foreground/60">
+                              {KIND_LABELS[group.kind]}
+                            </p>
+                            {group.files.map((file) => {
+                              // Two folders can hold a file of the same name, so
+                              // the row is keyed by the path the engine sent.
+                              const key = `${directory}:${file.path}`;
+                              const reference = artifactPath(file, directory);
+                              return (
+                                <FileRow
+                                  key={key}
+                                  file={file}
+                                  directory={directory}
+                                  canKeep={Boolean(workspaceId && aoi?.cache_key)}
+                                  canShowInLayers={
+                                    directory === "out" && isRasterFileName(file.name)
+                                  }
+                                  canAddToLayers={isVectorFileName(file.name)}
+                                  copied={copied === key}
+                                  keeping={keeping === key}
+                                  revealing={revealing === key}
+                                  adding={adding === key}
+                                  saving={saving === key}
+                                  onCopy={() => {
+                                    void copy(reference, key, `copied ${reference}`);
+                                  }}
+                                  onKeep={() => void keepInStorage(file, directory, key)}
+                                  onShowInLayers={() => void showInLayers(file.name, key)}
+                                  onAddToLayers={() => void addToLayers(file, directory, key)}
+                                  onSave={() => void save(file, directory, key)}
+                                />
+                              );
+                            })}
+                          </div>
+                        ))}
                       </div>
                     ))}
                   </div>
-                ),
-              )
+                );
+              })
             )}
           </div>
 

@@ -285,6 +285,9 @@ describe("index, clip and job-history endpoints", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       index: "ndvi",
       out: "out/ndvi.tif",
+      // The scene mask is applied unless the caller says otherwise: an index
+      // through a cloud is a number about the cloud.
+      mask: true,
     });
     expect(job).toEqual({ id: "job-1" });
   });
@@ -297,7 +300,11 @@ describe("index, clip and job-history endpoints", () => {
     await api().indices("ndwi");
     const { url, init } = lastRequest();
     expect(url).toBe("http://engine.test/indices");
-    expect(JSON.parse(init.body as string)).toEqual({ index: "ndwi", out: null });
+    expect(JSON.parse(init.body as string)).toEqual({
+      index: "ndwi",
+      out: null,
+      mask: true,
+    });
   });
 
   it("accepts ndbi as an index too", async () => {
@@ -310,6 +317,7 @@ describe("index, clip and job-history endpoints", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       index: "ndbi",
       out: "out/ndbi.tif",
+      mask: true,
     });
   });
 
@@ -399,5 +407,115 @@ describe("layerStats query params", () => {
   it("encodes unsafe characters in the layer id", async () => {
     await api().layerStats("out__zone 1.tif");
     expect(lastUrl()).toContain("/layers/out__zone%201.tif/stats");
+  });
+});
+
+describe("the prepare tools", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setEngineWorkspace(null);
+  });
+
+  const api = () =>
+    new EngineApi(undefined, { baseUrl: "http://engine.test", token: "t o k" });
+
+  function lastRequest(): { url: string; init: RequestInit } {
+    const stub = vi.mocked(fetch);
+    const [url, init] = stub.mock.calls[stub.mock.calls.length - 1] as [
+      string,
+      RequestInit,
+    ];
+    return { url, init };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse(200, { id: "job-9", status: "queued" })),
+    );
+  });
+
+  it("posts an align body to /align unchanged", async () => {
+    const job = await api().align({
+      id: "data/raw/optical_red.tif",
+      like: "data/raw/dem.tif",
+      knob: "bilinear",
+      to: "external",
+    });
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/align");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      id: "data/raw/optical_red.tif",
+      like: "data/raw/dem.tif",
+      knob: "bilinear",
+      to: "external",
+    });
+    expect(job).toEqual({ id: "job-9", status: "queued" });
+  });
+
+  it("leaves an unnamed grid out of the align body rather than sending null", async () => {
+    await api().align({ id: "dem", knob: "nearest", to: "external" });
+    const { init } = lastRequest();
+    expect(JSON.parse(init.body as string)).toEqual({
+      id: "dem",
+      knob: "nearest",
+      to: "external",
+    });
+  });
+
+  it("posts a mosaic body to /mosaic", async () => {
+    await api().mosaic({
+      inputs: ["data/raw/dem_north.tif", "data/raw/dem_south.tif"],
+      out: "mosaic",
+      to: "external",
+    });
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/mosaic");
+    expect(JSON.parse(init.body as string)).toEqual({
+      inputs: ["data/raw/dem_north.tif", "data/raw/dem_south.tif"],
+      out: "mosaic",
+      to: "external",
+    });
+  });
+
+  it("posts a derive body to /derive", async () => {
+    await api().derive({
+      product: "hillshade",
+      to: "external",
+      azimuth: 315,
+      altitude: 45,
+    });
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/derive");
+    expect(JSON.parse(init.body as string)).toEqual({
+      product: "hillshade",
+      to: "external",
+      azimuth: 315,
+      altitude: 45,
+    });
+  });
+
+  it("posts an empty report body when nothing is named", async () => {
+    await api().report();
+    const { url, init } = lastRequest();
+    expect(url).toBe("http://engine.test/report");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({});
+  });
+
+  it("builds the workspace archive URL with the credential in the query", () => {
+    setEngineWorkspace("team-a");
+    const url = api().archiveUrl("");
+    expect(url).toContain("http://engine.test/ws/archive?path=");
+    expect(url).toContain("workspace=team-a");
+    // "t o k" survives as t%20o%20k, not t%2520o%2520k (double-encoded).
+    expect(url).toContain("token=t%20o%20k");
+    expect(url).not.toContain("%2520");
+  });
+
+  it("archives one folder when a path is named", () => {
+    setEngineWorkspace(null);
+    expect(api().archiveUrl("data/raw")).toContain("path=data%2Fraw");
   });
 });

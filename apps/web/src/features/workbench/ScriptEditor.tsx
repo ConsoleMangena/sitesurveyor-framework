@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useWorkbenchStore } from "./workbench-store";
 import { useScriptStore, lastScriptError } from "./scriptStore";
+import RustLogo from "./RustLogo";
 import { useWorkspaceLayout } from "./workspaceLayout";
 
 import { AOI_FILE, AOI_SNIPPET_RUST } from "./aoiVariable";
@@ -36,37 +37,6 @@ import {
   scriptPathFor,
   type EditorPrefs,
 } from "./scriptEditorModel";
-
-/**
- * The Rust gear mark as an inline SVG — lucide has no Rust icon, and the
- * editor's status bar brands the language with it.
- */
-function RustLogo({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={className}
-      role="img"
-      aria-label="Rust"
-      fill="currentColor"
-    >
-      <circle cx="12" cy="12" r="7.2" />
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
-        <rect
-          key={angle}
-          x="11"
-          y="0.8"
-          width="2"
-          height="3.8"
-          rx="0.7"
-          transform={`rotate(${angle} 12 12)`}
-        />
-      ))}
-      <circle cx="12" cy="12" r="4.7" fill="var(--background)" />
-      <path d="M9.5 8.5h2.7a1.95 1.95 0 0 1 .95 3.65l1.95 2.35h-2l-1.75-2.15h-.75v2.15h-1.1V8.5zm1.1 1v1.8h1.5a.9.9 0 0 0 0-1.8h-1.5z" />
-    </svg>
-  );
-}
 
 /** Light chrome that follows the app theme's tokens instead of CM white. */
 const lightTheme = EditorView.theme(

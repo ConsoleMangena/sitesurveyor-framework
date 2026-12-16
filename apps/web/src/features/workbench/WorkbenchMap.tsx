@@ -8,7 +8,7 @@
  * and per-layer band/stretch/RGB tile URLs from the layer tree.
  */
 
-import { ChevronsLeftRight, Download, X } from "lucide-react";
+import { ChevronsLeftRight, Download, Mountain, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -18,10 +18,12 @@ import {
   useState,
 } from "react";
 import L from "leaflet";
+import { fetchRequest, opticalSourceOf } from "./fetchSelection";
 import "leaflet/dist/leaflet.css";
 import {
   CircleMarker,
   GeoJSON,
+  ImageOverlay,
   MapContainer,
   Polygon,
   Polyline,
@@ -32,8 +34,15 @@ import {
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import { publicBasemapById } from "@/components/map/basemap";
+import {
+  LOCAL_RELIEF_ATTRIBUTION,
+  LOCAL_RELIEF_ID,
+  LOCAL_RELIEF_LABEL,
+  localReliefFor,
+  workbenchGround,
+} from "@/components/map/basemap";
 import BasemapSwitcher from "@/components/map/BasemapSwitcher";
+import { demLayer } from "./prepare";
 import { NO_AOI_MESSAGE, useWorkbenchStore } from "./workbench-store";
 import type { EngineApi } from "./engineApi";
 import type {
@@ -556,6 +565,17 @@ export default function WorkbenchMap({
   const api = useWorkbenchStore((s) => s.api);
   const runSources = useWorkbenchStore((s) => s.runSources);
   const runComposite = useWorkbenchStore((s) => s.runComposite);
+  const fetchSelection = useWorkbenchStore((s) => s.runFetch);
+  const fetchRegistry = useWorkbenchStore((s) => s.sources);
+  const mapFetchOptions = useMemo(
+    () =>
+      fetchRequest(fetchSelection, {
+        sources: runSources,
+        composite: runComposite,
+        opticalSource: opticalSourceOf(runSources, fetchRegistry),
+      }),
+    [fetchSelection, runSources, runComposite, fetchRegistry],
+  );
   const siteTables = useWorkbenchStore((s) => s.sites);
   const vectors = useWorkbenchStore((s) => s.vectors);
   const aoiPolygon = useWorkbenchStore((s) => s.aoiPolygon);
@@ -577,7 +597,13 @@ export default function WorkbenchMap({
       return "light";
     }
   });
-  const basemap = publicBasemapById(basemapId);
+  // The field option: the workspace's own DEM, drawn by the engine, over that
+  // layer's bounds. It is the same layer the terrain products read, so the
+  // relief under the survey is the ground the survey is about.
+  const reliefDem = useMemo(() => demLayer(layers), [layers]);
+  const relief = useMemo(() => localReliefFor(api, reliefDem), [api, reliefDem]);
+  const ground = workbenchGround(basemapId, relief);
+  const reliefChosen = basemapId === LOCAL_RELIEF_ID;
   const changeBasemap = (id: string) => {
     setBasemapId(id);
     try {
@@ -675,13 +701,15 @@ export default function WorkbenchMap({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     // Match the app theme's ground instead of a hardcoded light grey.
-    const ground = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
-    ctx.fillStyle = ground || "#f8f9fa";
+    const paper = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
+    ctx.fillStyle = paper || "#f8f9fa";
     ctx.fillRect(0, 0, width, height);
     const scale = width / (container.clientWidth || width);
     // Only raster tiles are stitched onto the canvas. Vector overlays (AOI
     // ring, uploaded GeoJSON, site markers) live as SVG in the overlay pane
-    // and are not captured by drawImage — the PNG is the raster view only.
+    // and are not captured by drawImage — the PNG is the raster view only. The
+    // local-relief image is left out for the same reason a tile host without
+    // CORS is: drawing it can taint the canvas and lose the whole export.
     const containerRect = container.getBoundingClientRect();
     let drawn = 0;
     root
@@ -767,22 +795,40 @@ export default function WorkbenchMap({
         attributionControl
         preferCanvas
       >
-        <TileLayer
-          key={basemap.id}
-          url={basemap.url}
-          attribution={basemap.attribution}
-          maxNativeZoom={basemap.maxNativeZoom}
-          maxZoom={19}
-          crossOrigin
-        />
-        {basemap.labelsUrl ? (
-          <TileLayer
-            key={`${basemap.id}-labels`}
-            url={basemap.labelsUrl}
-            maxNativeZoom={basemap.maxNativeZoom}
-            maxZoom={19}
-            crossOrigin
+        {ground.relief ? (
+          // One PNG across the DEM's own box: no tile service, no network, and
+          // the attribution line says whose ground it is. It is drawn in the
+          // tile pane, under the raster layers (which carry zIndex 100 and up)
+          // — it stands where the basemap stood, not on top of the survey.
+          <ImageOverlay
+            key={ground.relief.url}
+            url={ground.relief.url}
+            bounds={ground.relief.bounds}
+            attribution={LOCAL_RELIEF_ATTRIBUTION}
+            pane="tilePane"
+            zIndex={1}
           />
+        ) : null}
+        {ground.basemap ? (
+          <>
+            <TileLayer
+              key={ground.basemap.id}
+              url={ground.basemap.url}
+              attribution={ground.basemap.attribution}
+              maxNativeZoom={ground.basemap.maxNativeZoom}
+              maxZoom={19}
+              crossOrigin
+            />
+            {ground.basemap.labelsUrl ? (
+              <TileLayer
+                key={`${ground.basemap.id}-labels`}
+                url={ground.basemap.labelsUrl}
+                maxNativeZoom={ground.basemap.maxNativeZoom}
+                maxZoom={19}
+                crossOrigin
+              />
+            ) : null}
+          </>
         ) : null}
 
         {compareLayer ? <ComparePane position={dividerPos} /> : null}
@@ -961,8 +1007,40 @@ export default function WorkbenchMap({
             : "Click points along the line — the distance adds up as you go"}
         </div>
       ) : null}
-      <div className="absolute bottom-7 right-2 z-[500]">
-        <BasemapSwitcher value={basemap.id} onChange={changeBasemap} />
+      <div className="absolute bottom-7 right-2 z-[500] flex flex-col items-end gap-1">
+        {/* The field option says what it is doing, because a relief that could
+            not be drawn must not look like a relief that was. */}
+        {reliefChosen ? (
+          <p
+            role="status"
+            className="max-w-64 rounded border border-border bg-background/92 px-2 py-1 text-[10px] leading-snug text-muted-foreground shadow-sm backdrop-blur-md"
+          >
+            {ground.relief
+              ? "Local relief — this workspace's DEM, drawn from disk. No tiles, no network."
+              : "Local relief needs a DEM — fetch elevation first. Showing the light canvas."}
+          </p>
+        ) : null}
+        <div className="flex items-center gap-1">
+          {/* A sibling of the tile styles, in their own styling: one more ground
+              the map can stand on, and the only one that needs no network. */}
+          <div className="flex items-center gap-0.5 rounded-xl border border-border/80 bg-background/92 p-0.5 shadow-sm backdrop-blur-md">
+            <button
+              type="button"
+              aria-pressed={reliefChosen}
+              onClick={() => changeBasemap(reliefChosen ? "light" : LOCAL_RELIEF_ID)}
+              title="Draw this workspace's own DEM as shaded relief — no tiles, no network. Press again for the light canvas."
+              className={
+                reliefChosen
+                  ? "flex h-8 items-center gap-1.5 rounded-lg bg-primary/12 px-2 text-[11px] font-semibold text-primary transition-colors"
+                  : "flex h-8 items-center gap-1.5 rounded-lg px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              }
+            >
+              <Mountain className="h-3.5 w-3.5" aria-hidden="true" />
+              {LOCAL_RELIEF_LABEL}
+            </button>
+          </div>
+          <BasemapSwitcher value={ground.basemap?.id ?? ""} onChange={changeBasemap} />
+        </div>
       </div>
       <button
         type="button"
@@ -1003,7 +1081,7 @@ export default function WorkbenchMap({
                 if (!aoiDefined) return;
                 void startJob(
                   (client) =>
-                    client.fetch("missing", false, { sources: runSources, composite: runComposite }),
+                    client.fetch(fetchSelection.layers, mapFetchOptions),
                   "Fetch missing layers",
                   {
                     needsAoi: true,

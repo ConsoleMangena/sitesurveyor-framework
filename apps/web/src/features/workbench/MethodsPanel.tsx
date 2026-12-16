@@ -14,25 +14,31 @@
  */
 
 import {
-  AlertTriangle,
   Check,
   ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Copy,
+  Download,
   Loader2,
   Play,
   RotateCcw,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { fetchRequest, isFetchLayer, opticalSourceOf } from "./fetchSelection";
 import type {
   MethodCatalogue,
   MethodDetail,
   MethodNeeds,
   MethodPlan,
   MethodRunResult,
+  MethodSpreadSummary,
   MethodSummary,
 } from "./engineApi";
-import { useWorkbenchStore } from "./workbench-store";
+import { NO_AOI_MESSAGE, useWorkbenchStore } from "./workbench-store";
+import { keyWords, preparationFor, type RequirementPreparation } from "./requirementPrep";
 
 /**
  * How far a weight set may miss 1 before the run is refused.
@@ -72,6 +78,21 @@ function needValue(
 ): string {
   const value = needs[key];
   return Array.isArray(value) ? value.join(", ") : (value ?? "");
+}
+
+/** Keys whose words are acronyms, so a row does not read "Ndvi". */
+const ACRONYMS = new Set(["ndvi", "ndwi", "ndbi", "dem", "aoi", "s2", "chirps"]);
+
+/**
+ * A requirement's key as a heading: `lineament_density` is "Lineament density",
+ * `ndvi` is "NDVI". The label underneath says what the file is for; this says
+ * what it is.
+ */
+function requirementTitle(key: string | null | undefined): string {
+  const [first, ...rest] = keyWords(key ?? "");
+  if (!first) return "Prepared layer";
+  const head = ACRONYMS.has(first) ? first.toUpperCase() : first.charAt(0).toUpperCase() + first.slice(1);
+  return [head, ...rest].join(" ");
 }
 
 /**
@@ -114,6 +135,21 @@ function weightKeys(detail: MethodDetail): string[] {
     (key) => !fromCriteria.includes(key),
   );
   return [...fromCriteria, ...unexplained];
+}
+
+/**
+ * The sensitivity band, in one line.
+ *
+ * Three places, like the score line the band is read against: a standard
+ * deviation rounded to two would turn a small band into "0.00" and read as no
+ * sensitivity at all, which is the one answer this number must never give when
+ * the surface did move.
+ */
+function spreadLine(spread: MethodSpreadSummary): string {
+  return (
+    `spread ${spread.min.toFixed(3)}–${spread.max.toFixed(3)} · ` +
+    `mean ${spread.mean.toFixed(3)} over ${spread.perturbed} weight sets`
+  );
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -168,19 +204,27 @@ function MethodRow({
     <button
       type="button"
       onClick={() => onSelect(method.id)}
-      className="w-full rounded px-1.5 py-1 text-left hover:bg-accent"
+      className="group flex w-full items-start gap-1.5 px-2 py-1.5 text-left hover:bg-accent"
     >
-      <span className="flex items-baseline gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground">
-          {method.title}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground">
+            {method.title}
+          </span>
+          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+            {method.criterionCount} criteria
+          </span>
         </span>
-        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-          {method.criterionCount} criteria
+        <span className="line-clamp-2 block text-[10px] leading-snug text-muted-foreground">
+          {method.summary}
         </span>
       </span>
-      <span className="line-clamp-2 block text-[10px] leading-snug text-muted-foreground">
-        {method.summary}
-      </span>
+      {/* The row opens a card, and the chevron is what says so: without it a
+          row of text under a domain heading reads as a label. */}
+      <ChevronRight
+        className="mt-0.5 size-3 shrink-0 text-muted-foreground/60 group-hover:text-foreground"
+        aria-hidden="true"
+      />
     </button>
   );
 }
@@ -240,10 +284,18 @@ function CatalogueView({
     <div className="space-y-2.5">
       {catalogue.domains.map((group) => (
         <div key={group.domain}>
-          <h3 className="px-0.5 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <h3 className="flex items-baseline gap-1.5 px-0.5 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
             {group.label}
+            {/* Decorative: it counts the rows below, and folding it into the
+                heading's name would rename "Water" to "Water 2". */}
+            <span
+              aria-hidden="true"
+              className="font-mono text-[9px] font-normal tracking-normal text-muted-foreground/70"
+            >
+              {group.methods.length}
+            </span>
           </h3>
-          <ul className="space-y-0.5">
+          <ul className="divide-y divide-border overflow-hidden rounded border border-border">
             {group.methods.map((method) => (
               <li key={method.id}>
                 <MethodRow method={method} onSelect={onSelect} />
@@ -266,10 +318,31 @@ interface MethodCardProps {
   running: boolean;
   runError: string | null;
   result: MethodRunResult | null;
+  /** True when the operator asked this run for the weights-sensitivity band. */
+  spread: boolean;
+  /** True when the band's file is the path on the clipboard. */
+  spreadCopied: boolean;
+  /** The sources the plan says are absent and the engine can go and get. */
+  fetchTargets: string[];
+  fetching: boolean;
+  /** Why the fetch cannot be offered, when it cannot. */
+  fetchBlocked: string | null;
+  /** What the plan still said was absent after the last fetch. */
+  stillMissing: string[] | null;
+  /** True while a requirement is being computed and placed. */
+  preparing: boolean;
+  /** Why a preparation cannot be offered, when it cannot. */
+  prepareBlocked: string | null;
+  /** The last preparation's failure, in the engine's words. */
+  prepareError: string | null;
+  onFetch: () => void;
+  onPrepare: (preparation: RequirementPreparation) => void;
   onBack: () => void;
   onWeight: (key: string, value: number) => void;
   onResetWeights: () => void;
   onRun: () => void;
+  onSpreadChange: (asked: boolean) => void;
+  onCopySpread: () => void;
 }
 
 function MethodCard({
@@ -282,10 +355,23 @@ function MethodCard({
   running,
   runError,
   result,
+  spread,
+  spreadCopied,
+  fetchTargets,
+  fetching,
+  fetchBlocked,
+  stillMissing,
+  preparing,
+  prepareBlocked,
+  prepareError,
+  onFetch,
+  onPrepare,
   onBack,
   onWeight,
   onResetWeights,
   onRun,
+  onSpreadChange,
+  onCopySpread,
 }: MethodCardProps) {
   const needsRows = NEED_ROWS.map((row) => ({
     ...row,
@@ -304,212 +390,305 @@ function MethodCard({
       }));
   const weightsAddUp =
     Number.isFinite(total) && Math.abs(total - 1) <= WEIGHT_SUM_TOLERANCE;
+  const missingMasks = constraintRows.filter((row) => row.present === false).length;
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          aria-label="Back to the method catalogue"
-          title="Back to the method catalogue"
-          onClick={onBack}
-          className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <ChevronLeft className="size-3.5" aria-hidden="true" />
-        </button>
-        <h3
-          className="min-w-0 flex-1 truncate text-[11px] font-semibold text-foreground"
-          title={detail.title}
-        >
-          {detail.title}
-        </h3>
-        <span className="shrink-0 rounded bg-muted px-1 py-px font-mono text-[9px] text-muted-foreground">
-          v{detail.version}
-        </span>
-      </div>
-
-      <p className="text-[10px] leading-snug text-muted-foreground">{detail.summary}</p>
-
-      <section>
-        <SectionLabel>Needs</SectionLabel>
-        <ul className="space-y-0.5">
-          {needsRows.map((row) => {
-            const input = plan?.inputs.find((entry) => entry.key === row.key);
-            return (
-              <li
-                key={row.key}
-                className="flex items-start gap-1.5 rounded border border-border px-1.5 py-1"
-              >
-                <PresenceMark present={input?.present} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[10px] text-foreground">{row.label}</span>
-                  {/* The layer is where the plan found it — the answer to "but
-                      which file will it read?". */}
-                  <span
-                    className="block truncate font-mono text-[10px] text-muted-foreground"
-                    title={input?.layer ?? row.value}
-                  >
-                    {row.value}
-                    {input?.layer ? ` · ${input.layer}` : ""}
-                  </span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-
-        {requirements.map((entry) => (
-          <p
-            key={entry.key}
-            className={cn(
-              "mt-1 flex items-start gap-1 rounded px-1.5 py-1 text-[10px] leading-snug",
-              entry.present
-                ? "text-muted-foreground"
-                : "border border-amber-400/30 bg-amber-400/10 text-amber-700 dark:text-amber-400",
-            )}
-          >
-            {entry.present ? (
-              <Check className="mt-px size-3 shrink-0" aria-hidden="true" />
-            ) : (
-              <AlertTriangle className="mt-px size-3 shrink-0" aria-hidden="true" />
-            )}
-            <span>
-              {entry.label}
-              {entry.present ? "" : " — prepare it before running"}
-            </span>
-          </p>
-        ))}
-
-        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-          Fetch what is missing from the Run view — a method reads what the
-          workspace already holds, and this panel does not fetch.
-        </p>
-      </section>
-
-      <section>
-        <SectionLabel>Constraints</SectionLabel>
-        <ul className="space-y-0.5">
-          {constraintRows.map((row) => (
-            <li
-              key={row.name}
-              className="flex items-start gap-1.5 rounded border border-border px-1.5 py-1"
-            >
-              <PresenceMark present={row.present} />
-              <span className="min-w-0 flex-1">
-                <span
-                  className="block truncate text-[10px] text-foreground"
-                  title={row.name}
-                >
-                  {row.name}
-                </span>
-                <span
-                  className="block truncate font-mono text-[10px] text-muted-foreground"
-                  title={row.layer ?? row.source}
-                >
-                  {row.source}
-                </span>
-                {/* What the mask actually removes, when the method says: a
-                    class list is the only way to check an exclusion. */}
-                {(() => {
-                  const cut = detail.constraints.find(
-                    (constraint) => constraint.name === row.name,
-                  )?.exclude;
-                  if (!cut || cut.length === 0) return null;
-                  return (
-                    <span className="block truncate text-[10px] text-muted-foreground">
-                      cuts class {cut.join(", ")}
-                    </span>
-                  );
-                })()}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-          The method's own, not negotiable here: a run either satisfies them or
-          reports the pixels it had to cut.
-        </p>
-      </section>
-
-      <section>
-        <div className="flex items-center gap-1 pb-1">
-          <h4 className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-            Advanced
-          </h4>
-          <span
-            className={cn(
-              "ms-auto font-mono text-[10px]",
-              weightsAddUp
-                ? "text-muted-foreground"
-                : "text-amber-600 dark:text-amber-400",
-            )}
-          >
-            sum {Number.isFinite(total) ? total.toFixed(3) : "—"}
-          </span>
+    <>
+      {/* The card scrolls; the run bar below does not. A rail this narrow cannot
+          keep a Run button visible under five sections of prose, and the button
+          is the reason the card was opened. */}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            aria-label="Reset the weights to the method's own"
-            title="Reset the weights to the method's own"
-            onClick={onResetWeights}
-            disabled={edited.length === 0}
-            className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+            aria-label="Back to the method catalogue"
+            title="Back to the method catalogue"
+            onClick={onBack}
+            className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
           >
-            <RotateCcw className="size-3" aria-hidden="true" />
+            <ChevronLeft className="size-3.5" aria-hidden="true" />
           </button>
+          <h3
+            className="min-w-0 flex-1 truncate text-[11px] font-semibold text-foreground"
+            title={detail.title}
+          >
+            {detail.title}
+          </h3>
+          <span className="shrink-0 rounded bg-muted px-1 py-px font-mono text-[9px] text-muted-foreground">
+            v{detail.version}
+          </span>
         </div>
-        <ul className="space-y-0.5">
-          {weightKeys(detail).map((key) => {
-            const value = weights[key];
-            const changed = edited.includes(key);
-            return (
-              <li key={key}>
-                <label className="flex items-center gap-1.5">
-                  <span
-                    className="min-w-0 flex-1 truncate font-mono text-[10px] text-foreground"
-                    title={key}
-                  >
-                    {key}
-                  </span>
-                  {changed ? (
-                    <span className="shrink-0 text-[9px] tracking-wider text-primary uppercase">
-                      edited
+
+        <p className="text-[10px] leading-snug text-muted-foreground">{detail.summary}</p>
+
+        <section>
+          <SectionLabel>Needs</SectionLabel>
+          <ul className="divide-y divide-border overflow-hidden rounded border border-border">
+            {needsRows.map((row) => {
+              const input = plan?.inputs.find((entry) => entry.key === row.key);
+              return (
+                <li key={row.key} className="flex items-start gap-1.5 px-2 py-1.5">
+                  <PresenceMark present={input?.present} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[10px] text-foreground">{row.label}</span>
+                    {/* The layer is where the plan found it — the answer to
+                        "but which file will it read?". */}
+                    {/* Both halves matter: the product is what to fetch, the
+                        layer is what the plan actually found. */}
+                    <span
+                      className="block truncate font-mono text-[10px] text-muted-foreground"
+                      title={`${row.value}${input?.layer ? ` · ${input.layer}` : ""}`}
+                    >
+                      {row.value}
+                      {input?.layer ? ` · ${input.layer}` : ""}
                     </span>
-                  ) : null}
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="1"
-                    aria-label={`Weight for ${key}`}
-                    value={Number.isFinite(value) ? value : ""}
-                    onChange={(event) => onWeight(key, fieldNumber(event.target.value))}
-                    className={cn(
-                      "w-14 shrink-0 rounded border bg-background px-1 py-0.5 text-right font-mono text-[10px]",
-                      changed ? "border-primary/40" : "border-border",
-                    )}
-                  />
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-          The method's own calibration unless you change it, and it must sum to
-          1 — the engine refuses a set that does not.
-        </p>
-      </section>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
 
-      <section>
-        <SectionLabel>Limitations</SectionLabel>
-        {/* Last thing above Run on purpose: this is what the surface is not. */}
-        <p className="rounded border border-border bg-muted/40 px-2 py-1.5 text-[10px] leading-relaxed text-foreground">
-          {detail.limitations}
-        </p>
-      </section>
+          {/* The whole point of naming what is missing is being able to go and
+              get it: one button for everything this engine can fetch, which is
+              exactly the sources the plan resolved (dem, land cover, imagery).
+              A prepared layer no provider serves is not offered here -- the
+              limitations say so, and the note below says which one stayed. */}
+          {fetchTargets.length ? (
+            <div className="mt-1 space-y-1">
+              <button
+                type="button"
+                onClick={onFetch}
+                disabled={fetching || fetchBlocked !== null}
+                title={
+                  fetchBlocked ??
+                  `Fetch ${fetchTargets.join(", ")} from the engine's providers`
+                }
+                className="flex w-full items-center justify-center gap-1.5 rounded border border-border px-2 py-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
+              >
+                {fetching ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="size-3.5" aria-hidden="true" />
+                )}
+                {fetching ? "Fetching…" : `Fetch ${fetchTargets.join(", ")}`}
+              </button>
+              {fetchBlocked ? (
+                <p className="text-[10px] leading-snug text-muted-foreground">
+                  {fetchBlocked}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
-      <section className="border-t border-border pt-2">
+          {stillMissing && stillMissing.length ? (
+            <p className="mt-1 text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+              Fetched, and still missing: {stillMissing.join(", ")} — that one is a
+              layer the engine does not compute, so it has to be prepared.
+            </p>
+          ) : null}
+
+          {prepareError ? (
+            <p
+              role="alert"
+              className="mt-1 rounded bg-red-500/10 px-1.5 py-1 font-mono text-[10px] leading-snug break-words text-red-600 dark:text-red-400"
+            >
+              {prepareError}
+            </p>
+          ) : null}
+
+          {/* Evidence the engine cannot derive. It lives in `data/external`, so
+              the plan can now say whether it is there — and where the engine can
+              make the product itself (rainfall, NDVI), the row offers to. */}
+          {requirements.length ? (
+            <ul className="mt-1 divide-y divide-border overflow-hidden rounded border border-border">
+              {requirements.map((entry) => {
+                const preparation =
+                  entry.present || !entry.key ? null : preparationFor(entry.key);
+                return (
+                  <li key={entry.key || entry.label} className="px-2 py-1.5">
+                    <div className="flex items-start gap-1.5">
+                      <PresenceMark present={entry.present} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline gap-1">
+                          <span
+                            className="min-w-0 flex-1 truncate text-[10px] font-medium text-foreground"
+                            title={entry.key}
+                          >
+                            {requirementTitle(entry.key)}
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 text-[9px] tracking-wide uppercase",
+                              entry.present
+                                ? "text-muted-foreground"
+                                : "text-amber-600 dark:text-amber-400",
+                            )}
+                          >
+                            {entry.present ? "prepared" : "not prepared"}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block text-[10px] leading-snug text-muted-foreground">
+                          {entry.label}
+                        </span>
+                        {entry.layer ? (
+                          <span
+                            className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground"
+                            title={entry.layer}
+                          >
+                            {entry.layer}
+                          </span>
+                        ) : null}
+                        {preparation ? (
+                          <button
+                            type="button"
+                            onClick={() => onPrepare(preparation)}
+                            disabled={preparing || prepareBlocked !== null}
+                            title={
+                              prepareBlocked ??
+                              `${preparation.action}, then copy it into ${preparation.into}`
+                            }
+                            className="mt-1 flex w-full items-center justify-center gap-1.5 rounded border border-border px-2 py-1 text-[11px] hover:bg-accent disabled:opacity-50"
+                          >
+                            {preparing ? (
+                              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Download className="size-3.5" aria-hidden="true" />
+                            )}
+                            {preparing ? "Preparing…" : preparation.action}
+                          </button>
+                        ) : null}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </section>
+
+        <section>
+          <div className="flex items-baseline gap-1.5 pb-1">
+            <SectionLabel>Constraints</SectionLabel>
+            {/* A count, not a paragraph: the row already names the mask and what
+                it cuts, and a missing one is the only thing to shout about. */}
+            {missingMasks ? (
+              <span className="ms-auto text-[9px] tracking-wider text-amber-600 uppercase dark:text-amber-400">
+                {missingMasks} missing
+              </span>
+            ) : null}
+          </div>
+          <ul className="divide-y divide-border overflow-hidden rounded border border-border">
+            {constraintRows.map((row) => {
+              const cut = detail.constraints.find(
+                (constraint) => constraint.name === row.name,
+              )?.exclude;
+              return (
+                <li key={row.name} className="flex items-start gap-1.5 px-2 py-1.5">
+                  <PresenceMark present={row.present} />
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className="block truncate text-[10px] text-foreground"
+                      title={row.name}
+                    >
+                      {row.name}
+                    </span>
+                    <span
+                      className="block truncate font-mono text-[10px] text-muted-foreground"
+                      title={row.layer ?? row.source}
+                    >
+                      {row.layer ?? row.source}
+                    </span>
+                    {/* What the mask actually removes, when the method says: a
+                        class list is the only way to check an exclusion. */}
+                    {cut && cut.length ? (
+                      <span className="block truncate text-[10px] text-muted-foreground">
+                        cuts class {cut.join(", ")}
+                      </span>
+                    ) : null}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section>
+          <div className="flex items-center gap-1 pb-1">
+            <h4 className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Advanced
+            </h4>
+            <span
+              className={cn(
+                "ms-auto font-mono text-[10px]",
+                weightsAddUp
+                  ? "text-muted-foreground"
+                  : "text-amber-600 dark:text-amber-400",
+              )}
+              title="A method's weights must sum to 1; the engine refuses a set that does not."
+            >
+              sum {Number.isFinite(total) ? total.toFixed(3) : "—"}
+            </span>
+            <button
+              type="button"
+              aria-label="Reset the weights to the method's own"
+              title="Reset the weights to the method's own"
+              onClick={onResetWeights}
+              disabled={edited.length === 0}
+              className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              <RotateCcw className="size-3" aria-hidden="true" />
+            </button>
+          </div>
+          <ul className="divide-y divide-border overflow-hidden rounded border border-border">
+            {weightKeys(detail).map((key) => {
+              const value = weights[key];
+              const changed = edited.includes(key);
+              return (
+                <li key={key}>
+                  <label className="flex items-center gap-1.5 px-2 py-1">
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-[10px] text-foreground"
+                      title={key}
+                    >
+                      {key}
+                    </span>
+                    {changed ? (
+                      <span className="shrink-0 text-[9px] tracking-wider text-primary uppercase">
+                        edited
+                      </span>
+                    ) : null}
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="1"
+                      aria-label={`Weight for ${key}`}
+                      value={Number.isFinite(value) ? value : ""}
+                      onChange={(event) => onWeight(key, fieldNumber(event.target.value))}
+                      className={cn(
+                        "w-14 shrink-0 rounded border bg-background px-1 py-0.5 text-right font-mono text-[10px]",
+                        changed ? "border-primary/40" : "border-border",
+                      )}
+                    />
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section>
+          <SectionLabel>Limitations</SectionLabel>
+          {/* Last thing above Run on purpose: this is what the surface is not. */}
+          <p className="rounded border border-border bg-muted/40 px-2 py-1.5 text-[10px] leading-relaxed text-foreground">
+            {detail.limitations}
+          </p>
+        </section>
+      </div>
+
+      <div className="shrink-0 space-y-1.5 border-t border-border bg-background p-2">
         {blockers.length ? (
-          <ul className="space-y-0.5 pb-1.5">
+          <ul className="space-y-0.5">
             {blockers.map((blocker) => (
               <li
                 key={blocker}
@@ -524,11 +703,30 @@ function MethodCard({
         {runError ? (
           <p
             role="alert"
-            className="mb-1.5 rounded bg-red-500/10 px-2 py-1 font-mono text-[10px] leading-snug break-words text-red-600 dark:text-red-400"
+            className="rounded bg-red-500/10 px-2 py-1 font-mono text-[10px] leading-snug break-words text-red-600 dark:text-red-400"
           >
             {runError}
           </p>
         ) : null}
+
+        {/* Asked for, never assumed: the band is a second pass over the grid and
+            a second file, and a run that does not ask for it writes exactly what
+            it wrote before this option existed. */}
+        <div className="space-y-0.5">
+          <label className="flex items-center gap-1.5 text-[11px] text-foreground">
+            <input
+              type="checkbox"
+              checked={spread}
+              onChange={(event) => onSpreadChange(event.target.checked)}
+              className="size-3 shrink-0 accent-primary"
+            />
+            Weights sensitivity
+          </label>
+          <p className="text-[10px] leading-snug text-muted-foreground">
+            Nudges each weight by a tenth and reports how far the surface moves — a
+            sensitivity band, not a confidence interval.
+          </p>
+        </div>
 
         <button
           type="button"
@@ -548,7 +746,7 @@ function MethodCard({
         </button>
 
         {result ? (
-          <div className="mt-1.5 space-y-0.5 rounded border border-border bg-muted/30 px-2 py-1.5">
+          <div className="space-y-0.5 rounded border border-border bg-muted/30 px-2 py-1.5">
             <p className="font-mono text-[10px] break-all text-foreground">
               {result.output}
             </p>
@@ -570,11 +768,63 @@ function MethodCard({
             >
               {result.sidecar}
             </p>
+            {/* Only when the engine answered with a band. An engine that
+                predates the option says nothing about one, and an empty box
+                would read as a band of no spread — which is a claim, not a
+                blank. */}
+            {result.spread ? (
+              <div className="space-y-0.5 border-t border-border pt-1">
+                <p className="font-mono text-[10px] text-foreground">
+                  {spreadLine(result.spread)}
+                </p>
+                {result.spreadOutput ? (
+                  <>
+                    <p className="text-[10px] leading-snug text-muted-foreground">
+                      The standard deviation of the surface across those weight sets,
+                      written to{" "}
+                      <span className="font-mono break-all text-foreground/80">
+                        {result.spreadOutput}
+                      </span>
+                      .
+                    </p>
+                    <button
+                      type="button"
+                      aria-label="Copy the spread path"
+                      title={`Copy ${result.spreadOutput}`}
+                      onClick={onCopySpread}
+                      className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:bg-accent"
+                    >
+                      {spreadCopied ? (
+                        <ClipboardCheck className="size-3" aria-hidden="true" />
+                      ) : (
+                        <Copy className="size-3" aria-hidden="true" />
+                      )}
+                      {spreadCopied ? "Copied" : "Copy path"}
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
-      </section>
-    </div>
+      </div>
+    </>
   );
+}
+
+/**
+ * A job this card started, and what has to happen when it lands.
+ *
+ * A fetch only needs the plan re-read. A preparation also has to move the
+ * product the job wrote — into `data/external`, where a method reads prepared
+ * evidence — before the plan is worth reading again.
+ */
+interface PendingJob {
+  jobId: string;
+  /** The product to copy once the job has written it. */
+  product?: { path: string; into: string };
+  /** The button that started it, for a failure the operator has to recognise. */
+  action: string;
 }
 
 export default function MethodsPanel() {
@@ -583,6 +833,30 @@ export default function MethodsPanel() {
   const connectionError = useWorkbenchStore((s) => s.connectionError);
   const appendLog = useWorkbenchStore((s) => s.appendLog);
   const reloadLayers = useWorkbenchStore((s) => s.reloadLayers);
+  const startJob = useWorkbenchStore((s) => s.startJob);
+  const job = useWorkbenchStore((s) => s.job);
+  const health = useWorkbenchStore((s) => s.health);
+  const aoiDefined = useWorkbenchStore((s) => s.aoiDefined);
+  // The sources the operator configured in the Run view, so a method fetches
+  // the products this workspace asks for instead of inventing its own.
+  const runSources = useWorkbenchStore((s) => s.runSources);
+  const runComposite = useWorkbenchStore((s) => s.runComposite);
+  const runFetch = useWorkbenchStore((s) => s.runFetch);
+  const sourceRegistry = useWorkbenchStore((s) => s.sources);
+  // The operator's field/overpass choices apply to a method's fetch too, so
+  // pressing "fetch what this method needs" downloads the same shape of scene.
+  const methodFetchOptions = useMemo(
+    () =>
+      fetchRequest(
+        { ...runFetch, layers: runFetch.layers },
+        {
+          sources: runSources,
+          composite: runComposite,
+          opticalSource: opticalSourceOf(runSources, sourceRegistry),
+        },
+      ),
+    [runFetch, runSources, runComposite, sourceRegistry],
+  );
 
   const [catalogue, setCatalogue] = useState<MethodCatalogue | null>(null);
   const [catalogueError, setCatalogueError] = useState<string | null>(null);
@@ -596,6 +870,18 @@ export default function MethodsPanel() {
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [result, setResult] = useState<MethodRunResult | null>(null);
+  // Off for every card until the operator asks: a sensitivity band is a second
+  // pass over the grid and a second file, and it is never what a plain run meant.
+  const [spread, setSpread] = useState(false);
+  /** The band's file, while it is the path on the clipboard. */
+  const [copiedSpread, setCopiedSpread] = useState<string | null>(null);
+
+  // The job this card started, by id, so the plan is re-read when *that* job
+  // finishes rather than whenever any job does. A preparation also carries the
+  // product it has to copy into `data/external` once the job has written it.
+  const [pending, setPending] = useState<PendingJob | null>(null);
+  const [stillMissing, setStillMissing] = useState<string[] | null>(null);
+  const [prepareError, setPrepareError] = useState<string | null>(null);
 
   // The last selection the operator asked for. Two selects in quick succession
   // must not let the slower answer paint the card the faster one replaced.
@@ -626,6 +912,58 @@ export default function MethodsPanel() {
     return () => window.clearTimeout(timer);
   }, [loadCatalogue]);
 
+  // When the job this card started finishes, the workspace has new files and
+  // the plan on screen describes the old one: place a prepared product where the
+  // method reads it, then re-read the plan, and say which sources are still
+  // absent so a pressed button does not look like a silent no-op. Every state
+  // change here happens after an await (or on a task), never in the effect body.
+  useEffect(() => {
+    if (!pending || !job || job.id !== pending.jobId) return;
+    if (job.status !== "done" && job.status !== "error") return;
+    const id = selectedId;
+    if (!api || !id) {
+      const release = setTimeout(() => setPending(null), 0);
+      return () => clearTimeout(release);
+    }
+    const failed = job.status === "error";
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (failed) {
+          setPrepareError(
+            pending.product
+              ? `${pending.action} failed — ${job.error ?? "the engine gave no reason"}`
+              : null,
+          );
+        } else if (pending.product) {
+          setPrepareError(null);
+          // A copy that fails is not this card's to guess at: the plan read
+          // below is what decides whether the evidence is there.
+          try {
+            await api.copyWorkspaceEntry(pending.product.path, pending.product.into);
+            await reloadLayers().catch(() => undefined);
+          } catch (failure) {
+            appendLog(
+              `!! cannot place ${pending.product.path} in ${pending.product.into}: ${reasonOf(failure)}`,
+            );
+          }
+        }
+        const next = await api.planMethod(id);
+        if (cancelled) return;
+        setPlan(next);
+        setStillMissing(failed ? null : next.missing);
+      } catch (failure) {
+        if (cancelled) return;
+        setMethodError(reasonOf(failure));
+      } finally {
+        if (!cancelled) setPending(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pending, job, api, selectedId, reloadLayers, appendLog]);
+
   const closeMethod = () => {
     // Bump the ticket so a selection still in flight cannot reopen the card the
     // operator just closed.
@@ -637,6 +975,11 @@ export default function MethodsPanel() {
     setMethodError(null);
     setRunError(null);
     setResult(null);
+    setSpread(false);
+    setCopiedSpread(null);
+    setPending(null);
+    setStillMissing(null);
+    setPrepareError(null);
   };
 
   const openMethod = async (id: string) => {
@@ -649,6 +992,11 @@ export default function MethodsPanel() {
     setMethodError(null);
     setRunError(null);
     setResult(null);
+    setSpread(false);
+    setCopiedSpread(null);
+    setPending(null);
+    setStillMissing(null);
+    setPrepareError(null);
     try {
       // The card and the plan are one question — "what is this, and can it run
       // here?" — so they travel together and either one failing fails the card.
@@ -671,13 +1019,17 @@ export default function MethodsPanel() {
     setRunning(true);
     setRunError(null);
     setResult(null);
+    setCopiedSpread(null);
     try {
       // The method's own calibration needs no body; only the operator's edits
-      // travel, so an untouched run is exactly what the engine calibrated.
+      // travel, so an untouched run is exactly what the engine calibrated. The
+      // sensitivity flag travels either way: it is a question about the weights
+      // the run uses, not about the weights the operator changed.
       const changed = editedKeys(weights, detail.weights);
       const outcome = await api.runMethod(
         detail.id,
         changed.length ? weights : undefined,
+        spread,
       );
       appendLog(
         `${outcome.methodId} ${outcome.methodVersion} — ${outcome.output}`,
@@ -689,6 +1041,16 @@ export default function MethodsPanel() {
           (outcome.scores.absent ? ` · ${outcome.scores.absent} with no evidence` : ""),
         "engine",
       );
+      // The band is a second surface and a second file, so it is logged with
+      // its own path: the engine pane is where a run stays readable after the
+      // card has been closed.
+      if (outcome.spread) {
+        const band = spreadLine(outcome.spread);
+        appendLog(
+          outcome.spreadOutput ? `${band} — ${outcome.spreadOutput}` : band,
+          "engine",
+        );
+      }
       // The surface is a new file in the workspace, so the layer tree has to see
       // it; a tree that fails to reload must not cost the operator this report.
       await reloadLayers().catch(() => undefined);
@@ -702,12 +1064,106 @@ export default function MethodsPanel() {
     }
   };
 
+  /**
+   * Put the sensitivity band's path on the clipboard.
+   *
+   * The same affordance the run list offers for an output — the button says
+   * "Copied" and then goes quiet — and a log line either way, because a
+   * clipboard the page cannot write to must never fail in silence.
+   */
+  const copySpread = async () => {
+    const path = result?.spreadOutput;
+    if (!path) return;
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopiedSpread(path);
+      window.setTimeout(
+        () => setCopiedSpread((current) => (current === path ? null : current)),
+        1500,
+      );
+      appendLog(`copied ${path}`);
+    } catch (failure) {
+      appendLog(`!! could not copy ${path}: ${reasonOf(failure)}`);
+    }
+  };
+
   const edited = detail && weights ? editedKeys(weights, detail.weights) : [];
   const total = weights ? weightTotal(weights) : Number.NaN;
 
   // Everything standing between the operator and a run, in the order they would
   // meet it. The button is disabled by these same lines, so a greyed-out Run
   // always has its reason written above it.
+  // What the engine can go and get for this method: every source the plan
+  // resolved to nothing. `composite` is not a source the fetch takes (it is how
+  // the optical source is composed), so it is never offered as one.
+  const missingSources = plan ? plan.inputs.filter((entry) => !entry.present).map((entry) => entry.key) : [];
+  // Only what the engine can actually fetch, and only what this method is
+  // missing: a fetch is never a way to bring in data nobody asked for.
+  const fetchTargets = missingSources.filter(isFetchLayer);
+  const jobRunning = job?.status === "running" || job?.status === "queued";
+  const fetchBlocked = !fetchTargets.length
+    ? null
+    : health?.capabilities?.fetch === false
+      ? "This engine build does not serve fetch — restart the app to reload the engine it starts."
+      : !aoiDefined
+        ? NO_AOI_MESSAGE
+        : jobRunning
+          ? "A job is running — the fetch can start when it finishes."
+          : null;
+
+  /**
+   * Fetch every source this method is missing, then re-read the plan.
+   *
+   * `mode: "missing"` is what makes it safe to press: the engine skips what the
+   * workspace already holds, so the button cannot re-download a coverage. The
+   * plan is re-read on the job's finish (below) rather than here — a fetch that
+   * has been accepted has not delivered anything yet.
+   */
+  const fetchMissing = async () => {
+    if (!detail || !fetchTargets.length) return;
+    setStillMissing(null);
+    const started = await startJob(
+      (engine) => engine.fetch(fetchTargets, methodFetchOptions),
+      `Fetch ${fetchTargets.join(", ")} for ${detail.title}`,
+      { needsAoi: true },
+    );
+    if (started) setPending({ jobId: started.id, action: `Fetch ${fetchTargets.join(", ")}` });
+  };
+
+  /**
+   * Compute one requirement and put it where the method reads it.
+   *
+   * Two steps, and the second is the point: the engine's NDVI lands in
+   * `outputs/` and its rainfall mean in `data/raw/`, and a method reads neither.
+   * So the product is copied into `data/external` on the job's finish (below)
+   * and the plan is re-read there — the row turns from "not prepared" to the
+   * file that answers it only once the file is really there.
+   */
+  const prepareRequirement = async (preparation: RequirementPreparation) => {
+    if (!detail) return;
+    setPrepareError(null);
+    setStillMissing(null);
+    const started = await startJob(
+      (engine) => engine.indices("ndvi", "ndvi"),
+      `${preparation.action} for ${detail.title}`,
+      { needsAoi: true },
+    );
+    if (started)
+      setPending({
+        jobId: started.id,
+        product: { path: preparation.product, into: preparation.into },
+        action: preparation.action,
+      });
+  };
+
+  // The same two conditions the fetch has, and for the same reasons: both read
+  // the AOI, and the store runs one job at a time.
+  const prepareBlocked = !aoiDefined
+    ? NO_AOI_MESSAGE
+    : jobRunning
+      ? "A job is running — this can start when it finishes."
+      : null;
+
   const blockers: string[] = [];
   if (!plan) {
     blockers.push("The engine has not planned this method for the workspace yet.");
@@ -718,10 +1174,11 @@ export default function MethodsPanel() {
         : "The workspace does not hold everything this method reads.",
     );
   }
-  // A `requires` entry is advisory on purpose: the engine reports it as unmet
-  // by definition (nothing it computes answers one), so treating it as a
-  // blocker would disable every shipped method forever. The needs list names
-  // it in amber; the limitations say what a run without it cannot tell you.
+  // A `requires` entry stays advisory: the run reads none of them, so treating
+  // one as a blocker would disable every shipped method until the operator had
+  // gathered evidence the method only mentions. The list says which are prepared
+  // and which are not; the limitations say what a run without them cannot tell
+  // you.
   if (weights) {
     if (!Number.isFinite(total)) {
       blockers.push("One weight is empty — every criterion needs a number.");
@@ -757,56 +1214,68 @@ export default function MethodsPanel() {
     );
   }
 
+  // The card and the catalogue get different shells on purpose: the card needs a
+  // fixed run bar under a scrolling body, which means the card owns its scroll.
+  // The catalogue is one long list and scrolls as a whole.
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        {/*
-          The card replaces the list rather than sitting under it. At 300 px the
-          catalogue is already taller than the sidebar, so a card below a dozen
-          rows is a card nobody scrolls to find; the back control above the title
-          is one click, and it keeps the whole card readable in the space there is.
-        */}
-        {selectedId ? (
-          methodError ? (
-            <div role="alert" className="space-y-1.5 rounded bg-red-500/10 px-2 py-1.5">
-              <p className="font-mono text-[10px] leading-snug break-words text-red-600 dark:text-red-400">
-                {methodError}
-              </p>
-              <button
-                type="button"
-                onClick={closeMethod}
-                className="rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
-              >
-                Back to the catalogue
-              </button>
-            </div>
-          ) : !detail || !weights ? (
-            <p className="flex items-center gap-1.5 px-0.5 py-1 text-[10px] text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-              Reading {selectedId}…
+      {selectedId ? (
+        methodError ? (
+          <div role="alert" className="m-2 space-y-1.5 rounded bg-red-500/10 px-2 py-1.5">
+            <p className="font-mono text-[10px] leading-snug break-words text-red-600 dark:text-red-400">
+              {methodError}
             </p>
-          ) : (
-            <MethodCard
-              detail={detail}
-              plan={plan}
-              weights={weights}
-              edited={edited}
-              total={total}
-              blockers={blockers}
-              running={running}
-              runError={runError}
-              result={result}
-              onBack={closeMethod}
-              onWeight={(key, value) =>
-                setWeights((current) =>
-                  current ? { ...current, [key]: value } : current,
-                )
-              }
-              onResetWeights={() => setWeights({ ...detail.weights })}
-              onRun={() => void run()}
-            />
-          )
+            <button
+              type="button"
+              onClick={closeMethod}
+              className="rounded border border-border px-2 py-1 text-[11px] hover:bg-accent"
+            >
+              Back to the catalogue
+            </button>
+          </div>
+        ) : !detail || !weights ? (
+          <p className="flex items-center gap-1.5 px-2 py-2 text-[10px] text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+            Reading {selectedId}…
+          </p>
         ) : (
+          <MethodCard
+            detail={detail}
+            plan={plan}
+            weights={weights}
+            edited={edited}
+            total={total}
+            blockers={blockers}
+            running={running}
+            runError={runError}
+            result={result}
+            spread={spread}
+            spreadCopied={
+              !!result?.spreadOutput && copiedSpread === result.spreadOutput
+            }
+            fetchTargets={fetchTargets}
+            fetching={pending !== null}
+            fetchBlocked={fetchBlocked}
+            stillMissing={stillMissing}
+            preparing={pending?.product !== undefined}
+            prepareBlocked={prepareBlocked}
+            prepareError={prepareError}
+            onFetch={() => void fetchMissing()}
+            onPrepare={(preparation) => void prepareRequirement(preparation)}
+            onBack={closeMethod}
+            onWeight={(key, value) =>
+              setWeights((current) =>
+                current ? { ...current, [key]: value } : current,
+              )
+            }
+            onResetWeights={() => setWeights({ ...detail.weights })}
+            onRun={() => void run()}
+            onSpreadChange={setSpread}
+            onCopySpread={() => void copySpread()}
+          />
+        )
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
           <CatalogueView
             catalogue={catalogue}
             error={catalogueError}
@@ -819,8 +1288,8 @@ export default function MethodsPanel() {
             }}
             onSelect={(id) => void openMethod(id)}
           />
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

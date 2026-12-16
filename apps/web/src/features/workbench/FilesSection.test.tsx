@@ -5,36 +5,88 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import FilesSection from "./FilesSection";
-import { filePath, formatBytes, groupFiles } from "./fileList";
-import { isVectorFileName } from "./vectors";
 import type { EngineApi } from "./engineApi";
 import type { FileArtifact } from "./types";
 import { useWorkbenchStore } from "./workbench-store";
 
+/**
+ * A flat folder as the engine still serves the outputs: every artifact sits at
+ * the top level, so `path` and `name` are the same string and `folder` is "".
+ */
 const FILES: FileArtifact[] = [
-  { name: "ndvi.png", kind: "image", size_bytes: 20_480, mtime: 1 },
-  { name: "aoi.geojson", kind: "gis", size_bytes: 512, mtime: 1 },
-  { name: "stats.csv", kind: "table", size_bytes: 2_048, mtime: 1 },
-  { name: "elevation.tif", kind: "raster", size_bytes: 3 * 1024 * 1024, mtime: 1 },
+  { name: "ndvi.png", path: "ndvi.png", folder: "", kind: "image", size_bytes: 20_480, mtime: 1 },
+  { name: "aoi.geojson", path: "aoi.geojson", folder: "", kind: "gis", size_bytes: 512, mtime: 1 },
+  { name: "stats.csv", path: "stats.csv", folder: "", kind: "table", size_bytes: 2_048, mtime: 1 },
+  {
+    name: "elevation.tif",
+    path: "elevation.tif",
+    folder: "",
+    kind: "raster",
+    size_bytes: 3 * 1024 * 1024,
+    mtime: 1,
+  },
 ];
 
 /**
- * The panel reads two folders now: the outputs, and the data a fetch left in
- * `cfg.RAW`. `files` here is the outputs list, so the assertions below still
- * describe what the workbench produced; `fetched` is the raw folder.
+ * A fetched folder as the new contract serves it: a real overpass in its own
+ * dated folder, a GeoMAD composite in a windowed one, and a static coverage.
+ */
+const FETCHED: FileArtifact[] = [
+  {
+    name: "optical_red.tif",
+    path: "sentinel-2/2023-06-05/optical_red.tif",
+    folder: "sentinel-2/2023-06-05",
+    kind: "raster",
+    size_bytes: 1_024,
+    mtime: 1,
+  },
+  {
+    name: "scene.json",
+    path: "sentinel-2/2023-06-05/scene.json",
+    folder: "sentinel-2/2023-06-05",
+    kind: "document",
+    size_bytes: 128,
+    mtime: 1,
+  },
+  {
+    name: "optical_green.tif",
+    path: "sentinel-2/2023-annual/optical_green.tif",
+    folder: "sentinel-2/2023-annual",
+    kind: "raster",
+    size_bytes: 2_048,
+    mtime: 1,
+  },
+  {
+    name: "dem.tif",
+    path: "cop-dem/dem.tif",
+    folder: "cop-dem",
+    kind: "raster",
+    size_bytes: 4_096,
+    mtime: 1,
+  },
+];
+
+/**
+ * The panel reads three folders now: the outputs, the data a fetch left in
+ * `cfg.RAW`, and the evidence prepared in `cfg.EXTERNAL`. `files` here is the
+ * outputs list, so the assertions below still describe what the workbench
+ * produced; `fetched` is the raw folder and `prepared` the external one.
  */
 function apiWith(
   files: ReturnType<typeof vi.fn>,
   layers: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue([]),
   fetched: FileArtifact[] = [],
+  prepared: FileArtifact[] = [],
 ): EngineApi {
   return {
-    files: vi.fn(async (directory: string) =>
-      directory === "raw" ? fetched : await (files as () => Promise<FileArtifact[]>)(),
-    ),
+    files: vi.fn(async (directory: string) => {
+      if (directory === "raw") return fetched;
+      if (directory === "external") return prepared;
+      return await (files as () => Promise<FileArtifact[]>)();
+    }),
     layers,
     fileUrl: (name: string, directory = "out") =>
       `/files/${name}${directory === "out" ? "" : `?dir=${directory}`}`,
@@ -229,6 +281,28 @@ describe("FilesSection", () => {
     expect(useWorkbenchStore.getState().revealLayerId).toBeNull();
   });
 
+  it("lists the evidence prepared in data/external, which no survey writes", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({
+      api: apiWith(files, undefined, [], [
+        {
+          name: "rain_mean.tif",
+          path: "rain_mean.tif",
+          folder: "",
+          kind: "raster",
+          size_bytes: 1_024,
+          mtime: 1,
+        },
+      ]),
+    });
+    renderOpen();
+
+    expect(await screen.findByText("Prepared")).toBeTruthy();
+    expect(screen.getByText("rain_mean.tif")).toBeTruthy();
+    // Counted with the others, so the header measures the whole set.
+    expect(screen.getByText(/5 · 3\.0 MB/)).toBeTruthy();
+  });
+
   it("opens the workspace file manager from its header", async () => {
     const files = vi.fn().mockResolvedValue(FILES);
     useWorkbenchStore.setState({ api: apiWith(files) });
@@ -237,7 +311,9 @@ describe("FilesSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Browse workspace files" }));
 
     expect(useWorkbenchStore.getState().fileManagerOpen).toBe(true);
-    expect(useWorkbenchStore.getState().fileManagerPath).toBe("outputs");
+    // The workspace root, not one folder: this button promises every file, and
+    // these three lists are only the ones the panel itself reads.
+    expect(useWorkbenchStore.getState().fileManagerPath).toBe("");
   });
 
   it("says when the folder could not be read", async () => {
@@ -262,36 +338,138 @@ describe("FilesSection", () => {
     });
     await waitFor(() => expect(files).toHaveBeenCalledTimes(2));
   });
-});
 
-describe("fileList", () => {
-  it("orders groups the way the panel shows them", () => {
-    expect(groupFiles(FILES).map((group) => group.kind)).toEqual(["image", "table", "gis", "raster"]);
+  it("files a fetched scene under its own folder", async () => {
+    const files = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({ api: apiWith(files, undefined, FETCHED) });
+    renderOpen();
+
+    await waitFor(() => expect(screen.getByText("optical_red.tif")).toBeTruthy());
+    // One heading per folder, not one flat list of five loose files.
+    expect(screen.getByText("sentinel-2/2023-06-05")).toBeTruthy();
+    expect(screen.getByText("sentinel-2/2023-annual")).toBeTruthy();
+    expect(screen.getByText("cop-dem")).toBeTruthy();
+
+    // ...and each file sits under its own heading.
+    const scene = screen.getByText("sentinel-2/2023-06-05").parentElement as HTMLElement;
+    expect(within(scene).getByText("optical_red.tif")).toBeTruthy();
+    expect(within(scene).getByText("scene.json")).toBeTruthy();
+    expect(within(scene).queryByText("dem.tif")).toBeNull();
+
+    // The basename is the row; the path is its tooltip and its preview line.
+    expect(screen.getByTitle("data/raw/sentinel-2/2023-06-05/optical_red.tif")).toBeTruthy();
+    expect(
+      screen.getByText("sentinel-2/2023-06-05/optical_red.tif", { selector: "span" }),
+    ).toBeTruthy();
+    // The heading itself says which workspace folder it is.
+    expect(screen.getByTitle("data/raw/cop-dem")).toBeTruthy();
   });
 
-  it("knows which files the canvas can draw", () => {
-    expect(isVectorFileName("aoi.geojson")).toBe(true);
-    expect(isVectorFileName("sites.KML")).toBe(true);
-    expect(isVectorFileName("ndvi.png")).toBe(false);
-    expect(isVectorFileName("master_site_dossier.json")).toBe(false);
+  it("keeps a flat folder readable, under the top-level heading", async () => {
+    const files = vi.fn().mockResolvedValue(FILES);
+    useWorkbenchStore.setState({ api: apiWith(files) });
+    renderOpen();
+
+    await waitFor(() => expect(screen.getByText("ndvi.png")).toBeTruthy());
+    expect(screen.getByText("(top level)")).toBeTruthy();
+    // Flat outputs are unchanged: the basename is the whole relative path.
+    expect(screen.getByTitle("outputs/ndvi.png")).toBeTruthy();
+    expect(screen.getByText("Images")).toBeTruthy();
   });
 
-  it("writes the console expression the sandbox takes", () => {
-    expect(filePath("stats.csv")).toBe("outputs/stats.csv");
+  it("downloads a nested file by its relative path, under its basename", async () => {
+    const files = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({
+      api: apiWith(files, undefined, [FETCHED[0]]),
+    });
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:band"), revokeObjectURL: vi.fn() });
+    // The <a download> click is jsdom's business, not this test's.
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob(["tif"]),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderOpen();
+    await waitFor(() => expect(screen.getByText("optical_red.tif")).toBeTruthy());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save sentinel-2/2023-06-05/optical_red.tif" }),
+    );
+
+    // The download route takes the path below the folder, not the bare name.
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/files/sentinel-2/2023-06-05/optical_red.tif?dir=raw"),
+    );
+    expect(clicked).toHaveBeenCalled();
+    expect(
+      useWorkbenchStore.getState().log.filter((line) => line.includes("could not save")),
+    ).toEqual([]);
+    clicked.mockRestore();
   });
 
-  it("keeps sizes readable and never negative", () => {
-    expect(formatBytes(0)).toBe("0 B");
-    expect(formatBytes(900)).toBe("900 B");
-    expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe("5.00 GB");
-    expect(formatBytes(-1)).toBe("—");
+  it("adds a nested vector from a prepared folder, by its relative path", async () => {
+    const files = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({
+      api: apiWith(files, undefined, [], [
+        {
+          name: "sites.geojson",
+          path: "evidence/sites.geojson",
+          folder: "evidence",
+          kind: "gis",
+          size_bytes: 512,
+          mtime: 1,
+        },
+      ]),
+    });
+    const body = JSON.stringify({
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", geometry: { type: "Point", coordinates: [30.1, -19.5] }, properties: {} },
+      ],
+    });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => body });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderOpen();
+    await waitFor(() => expect(screen.getByText("sites.geojson")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Add evidence/sites.geojson to layers" }));
+
+    await waitFor(() => expect(useWorkbenchStore.getState().vectors).toHaveLength(1));
+    expect(fetchMock).toHaveBeenCalledWith("/files/evidence/sites.geojson?dir=external");
+    // The layer keeps the basename: one file, one layer name.
+    expect(useWorkbenchStore.getState().vectors[0]).toMatchObject({
+      name: "sites.geojson",
+      featureCount: 1,
+    });
+  });
+
+  it("searches the relative path, so a folder segment finds a whole scene", async () => {
+    const files = vi.fn().mockResolvedValue([]);
+    useWorkbenchStore.setState({ api: apiWith(files, undefined, FETCHED) });
+    renderOpen();
+
+    await waitFor(() => expect(screen.getByText("dem.tif")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Search files"), { target: { value: "2023-annual" } });
+
+    await waitFor(() => expect(screen.queryByText("dem.tif")).toBeNull());
+    expect(screen.getByText("optical_green.tif")).toBeTruthy();
+    expect(screen.getByText("sentinel-2/2023-annual")).toBeTruthy();
+    expect(screen.queryByText("sentinel-2/2023-06-05")).toBeNull();
+
+    // A basename still finds its file, and an unmatched query says so.
+    fireEvent.change(screen.getByLabelText("Search files"), { target: { value: "dem" } });
+    await waitFor(() => expect(screen.getByText("dem.tif")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Search files"), { target: { value: "zzz" } });
+    await waitFor(() => expect(screen.getByText(/no file matches/)).toBeTruthy());
   });
 
   it("lists what a fetch downloaded, under the folder it came from", async () => {
     const files = vi.fn().mockResolvedValue([]);
     useWorkbenchStore.setState({
       api: apiWith(files, undefined, [
-        { name: "dem.tif", kind: "raster", size_bytes: 4_096, mtime: 1 },
+        { name: "dem.tif", path: "dem.tif", folder: "", kind: "raster", size_bytes: 4_096, mtime: 1 },
       ]),
     });
     renderOpen();

@@ -16,7 +16,16 @@
 import { create } from "zustand";
 
 /** The activity bar's views, in the order the bar shows them. */
-export type SidebarView = "explorer" | "methods" | "layers" | "run" | "settings";
+export type SidebarView =
+  | "explorer"
+  | "methods"
+  | "layers"
+  | "run"
+  | "prepare"
+  | "runs"
+  | "outcomes"
+  | "timeseries"
+  | "settings";
 
 /** The panel's tabs: the console, and the job history it narrates. */
 export type PanelTab = "output" | "jobs";
@@ -29,6 +38,19 @@ export const SIDEBAR_VIEWS: readonly SidebarView[] = [
   "methods",
   "layers",
   "run",
+  // Prepare sits after Run because that is the order the work happens in: a
+  // fetch brings the layers back, and they are aligned, mosaicked and derived
+  // before a method reads them.
+  "prepare",
+  // Runs and Outcomes sit after Prepare because they are what is left once the
+  // work is done: every method run wrote a sidecar beside its output, and the
+  // ledger is where the field came back and said what was actually there.
+  "runs",
+  "outcomes",
+  // Time series follows them because it is the third view that reads history
+  // instead of starting a job: one point's readings, one per overpass the
+  // workspace holds, in date order.
+  "timeseries",
   "settings",
 ];
 
@@ -37,6 +59,10 @@ export const SIDEBAR_TITLES: Record<SidebarView, string> = {
   methods: "Methods",
   layers: "Layers",
   run: "Run",
+  prepare: "Prepare",
+  runs: "Runs",
+  outcomes: "Outcomes",
+  timeseries: "Time series",
   settings: "Engine",
 };
 

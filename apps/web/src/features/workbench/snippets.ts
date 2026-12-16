@@ -33,7 +33,7 @@ export const SNIPPETS: Snippet[] = [
   {
     name: "DEM stats",
     description:
-      "Read every .tif under data/raw and write per-raster min/max/mean to outputs/dem_stats.csv. Cargo bin only (tiff crate).",
+      "Read every .tif under data/raw, product folders included, and write per-raster min/max/mean to outputs/dem_stats.csv. Cargo bin only (tiff crate).",
     cargoOnly: true,
     code: `// DEM stats — walk data/raw, decode each .tif with the tiff crate, and
 // write per-raster min/max/mean to outputs/dem_stats.csv. Cargo bin: tiff
@@ -68,17 +68,30 @@ fn samples_of(path: &str) -> Result<Vec<f64>, String> {
 
 fn main() -> Result<(), String> {
     fs::create_dir_all("outputs").map_err(|e| e.to_string())?;
-    let mut entries: Vec<_> = fs::read_dir("data/raw")
-        .map_err(|e| format!("cannot list data/raw (fetch rasters first): {e}"))?
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".tif"))
-        .collect();
+    // A fetch files its bands by product and acquisition
+    // (data/raw/sentinel-2/2023-06-05/optical_red.tif, data/raw/dem/dem.tif),
+    // so the walk descends into those folders rather than reading one level.
+    fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+        let Ok(read) = fs::read_dir(dir) else { return };
+        for item in read.filter_map(Result::ok) {
+            let path = item.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("tif") {
+                found.push(path.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
+            }
+        }
+    }
+    let mut entries: Vec<String> = Vec::new();
+    walk(std::path::Path::new("data/raw"), &mut entries);
     entries.sort();
+    if entries.is_empty() {
+        return Err("no .tif under data/raw — fetch rasters first".to_string());
+    }
 
     let mut csv = String::from("file,width_px,height_px,min,max,mean,count\\n");
     for name in &entries {
-        let samples = samples_of(&format!("data/raw/{name}"))?;
+        let samples = samples_of(name)?;
         let count = samples.len();
         let (mut min, mut max, mut sum) = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
         for &s in &samples {
@@ -110,13 +123,15 @@ fn main() -> Result<(), String> {
 // check raster summary to outputs/ndvi_check.csv. Cargo bin (tiff crate).
 //
 // NOTE: the engine's /indices button already computes NDVI server-side
-// into outputs/ — and it 400s unless data/raw holds optical_nir.tif and
-// optical_red.tif, so fetch the optical composite first. This script is
-// the from-scratch check against those same raw bands.
+// into outputs/ — and it 400s unless it can find optical_nir.tif and
+// optical_red.tif (data/raw, or the scene folder a fetch writes), so fetch
+// the optical imagery first. This script is the from-scratch check against
+// those same raw bands.
 //
-// Reads data/raw/optical_nir.tif + data/raw/optical_red.tif (the engine's
-// canonical names), falling back to any *_nir.tif / *_red.tif under
-// data/raw or outputs. Identical dimensions expected; first band each.
+// Reads the last optical_nir.tif + optical_red.tif found under data/raw or
+// outputs (the engine's canonical names, newest acquisition wins), falling
+// back to any *_nir.tif / *_red.tif. Identical dimensions expected; first
+// band each.
 use std::fs::{self, File};
 use std::io::{BufReader, Write};
 
@@ -141,32 +156,42 @@ fn band_f32(path: &str) -> Result<Vec<f32>, String> {
 }
 
 fn main() -> Result<(), String> {
-    // The engine's /indices expects exactly optical_<band>.tif in data/raw;
-    // accept any *<pattern>*.tif under data/raw or outputs as a fallback.
-    let dirs = ["data/raw", "outputs"];
+    // The engine's /indices expects an optical_<band>.tif it can find in
+    // data/raw or in the product folder a fetch writes
+    // (data/raw/sentinel-2/2023-06-05/), so the search descends and the last
+    // match — the newest scene — wins. Anything *<pattern>*.tif is a fallback.
+    fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+        let Ok(read) = fs::read_dir(dir) else { return };
+        for item in read.filter_map(Result::ok) {
+            let path = item.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("tif") {
+                found.push(path.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"));
+            }
+        }
+    }
+    let mut paths: Vec<String> = Vec::new();
+    for dir in ["data/raw", "outputs"] {
+        walk(std::path::Path::new(dir), &mut paths);
+    }
+    let basename = |path: &String| path.rsplit('/').next().unwrap_or(path).to_string();
     let find_band = |canonical: &str, pattern: &str| -> Option<String> {
-        for dir in dirs {
-            let exact = format!("{dir}/{canonical}");
-            if std::path::Path::new(&exact).is_file() {
-                return Some(exact);
-            }
+        if let Some(exact) = paths
+            .iter()
+            .filter(|path| basename(path) == canonical)
+            .max()
+        {
+            return Some(exact.clone());
         }
-        for dir in dirs {
-            let Ok(entries) = fs::read_dir(dir) else { continue };
-            let mut names: Vec<String> = entries
-                .filter_map(Result::ok)
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.ends_with(".tif"))
-                .collect();
-            names.sort();
-            if let Some(found) = names
-                .into_iter()
-                .find(|n| n.contains(pattern) && !(pattern == "red" && n.contains("nir")))
-            {
-                return Some(format!("{dir}/{found}"));
-            }
-        }
-        None
+        paths
+            .iter()
+            .filter(|path| {
+                let name = basename(path);
+                name.contains(pattern) && !(pattern == "red" && name.contains("nir"))
+            })
+            .max()
+            .cloned()
     };
     let nir_path = find_band("optical_nir.tif", "nir")
         .ok_or("no optical_nir.tif (or *_nir.tif) in data/raw or outputs — fetch the optical composite first")?;
@@ -242,39 +267,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   },
   {
     name: "Workspace listing",
-    description: "List the workspace's data/raw inputs and outputs results (std-only).",
+    description:
+      "List the workspace's data/raw inputs (product folders walked) and outputs results (std-only).",
     code: `// Workspace listing — what raw inputs and outputs the workspace holds.
 // Scripts run with the workspace as cwd. std-only, so a bare rustc
-// single-file script compiles this too.
+// single-file script compiles this too. A fetch files its bands under
+// data/raw/<product>/<acquisition>/, so the walk descends into folders.
 use std::fs;
+use std::path::Path;
 
-fn list(dir: &str) {
-    println!("{dir}/");
-    match fs::read_dir(dir) {
+fn list(path: &Path, depth: usize) {
+    let pad = "  ".repeat(depth);
+    match fs::read_dir(path) {
         Ok(entries) => {
-            let mut names: Vec<String> = entries
+            let mut items: Vec<(bool, String)> = entries
                 .filter_map(Result::ok)
-                .map(|e| {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    if e.path().is_dir() { format!("{name}/") } else { name }
-                })
+                .map(|e| (e.path().is_dir(), e.file_name().to_string_lossy().into_owned()))
                 .collect();
-            names.sort();
-            if names.is_empty() {
-                println!("  (empty)");
+            items.sort();
+            if items.is_empty() {
+                println!("{pad}(empty)");
             }
-            for name in names {
-                println!("  {name}");
+            for (is_dir, name) in items {
+                if is_dir {
+                    println!("{pad}{name}/");
+                    list(&path.join(&name), depth + 1);
+                } else {
+                    println!("{pad}{name}");
+                }
             }
         }
-        Err(_) => println!("  (missing — nothing fetched yet)"),
+        Err(_) => println!("{pad}(missing — nothing fetched yet)"),
     }
 }
 
 fn main() {
-    list("data/raw");
-    list("outputs");
-    list("scripts/src/bin");
+    for dir in ["data/raw", "data/external", "outputs", "scripts/src/bin"] {
+        println!("{dir}/");
+        list(Path::new(dir), 1);
+    }
 }
 `,
   },

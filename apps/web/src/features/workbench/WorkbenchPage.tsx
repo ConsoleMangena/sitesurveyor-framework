@@ -11,7 +11,7 @@
  * panel under it for the log and the job list, and a status bar across the
  * foot. There is no second rail — the tools arrive one view at a time.
  */
-import { ArrowLeft, Crosshair, FilePlus2, FolderOpen, Loader2, PenTool, RefreshCw, Ruler, Satellite, Save, Search, SquareDashed, X } from "lucide-react";
+import { ArrowLeft, Crosshair, FilePlus2, FolderOpen, Loader2, PenTool, RefreshCw, Ruler, Save, Search, SquareDashed, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -23,6 +23,7 @@ import CommandPalette from "./CommandPalette";
 import EditorGroup from "./EditorGroup";
 import FileManager from "./FileManager";
 import { buildScriptCommands, buildViewCommands } from "./paletteCommands";
+import RustLogo from "./RustLogo";
 import SandboxStatusBar from "./SandboxStatusBar";
 import { useScriptStore } from "./scriptStore";
 import SidebarPanel from "./SidebarPanel";
@@ -99,7 +100,7 @@ function Offline({ refused = false }: { refused?: boolean }) {
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center">
-      <Satellite className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+      <RustLogo className="h-10 w-10 text-muted-foreground" label="The Sandbox engine is Rust" />
       <div className="flex max-w-md flex-col items-center gap-3">
         <h2 className="text-lg font-semibold">
           {refused
@@ -534,7 +535,9 @@ export default function WorkbenchPage() {
         commands={paletteCommands}
       />
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Satellite className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+        {/* The mark is the language the engine is written in, not a satellite:
+            nothing in this window talks to one. */}
+        <RustLogo className="size-4 shrink-0 text-primary" label="The Sandbox engine is Rust" />
         <h1 className="text-sm font-semibold">Sandbox</h1>
         {projectId ? (
           <button

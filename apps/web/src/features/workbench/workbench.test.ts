@@ -87,7 +87,6 @@ describe("workbench store", () => {
       connection: "connecting",
       api: null,
       health: null,
-      hasApiKey: false,
       layers: [],
       styles: {},
       weights: {},
@@ -145,7 +144,7 @@ describe("workbench store", () => {
       api: {
         health: async () => ({}) as EngineHealth,
         layers: async () => [layerA],
-        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        status: async () => ({ categories: [], outputs: [] }),
         weights: async () => ({}),
         sites: async () => [],
         files: async () => [],
@@ -159,7 +158,7 @@ describe("workbench store", () => {
       api: {
         health: async () => ({}) as EngineHealth,
         layers: async () => [layerA, layerB],
-        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        status: async () => ({ categories: [], outputs: [] }),
         weights: async () => ({}),
         sites: async () => [],
         files: async () => [],
@@ -186,7 +185,7 @@ describe("workbench store", () => {
       api: {
         health: async () => ({}) as EngineHealth,
         layers: async () => [],
-        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        status: async () => ({ categories: [], outputs: [] }),
         weights: async () => ({}),
         sites: async () => {
           throw new Error(
@@ -213,7 +212,7 @@ describe("workbench store", () => {
       api: {
         health: async () => ({ capabilities: { sites: false } }) as EngineHealth,
         layers: async () => [],
-        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        status: async () => ({ categories: [], outputs: [] }),
         weights: async () => ({}),
         sites,
         files: async () => [],
@@ -295,7 +294,7 @@ describe("workbench store", () => {
           client: "Farm 12", dirs: { raw: "", external: "", out: "" },
         }),
         layers: async () => [layerA, layerB],
-        status: async () => ({ categories: [], has_api_key: true, outputs: [] }),
+        status: async () => ({ categories: [], outputs: [] }),
         weights: async () => ({}),
         sites: async () => [],
         files: async () => [],
@@ -453,7 +452,7 @@ describe("workbench store", () => {
         // The engine answers /layers in its own order every time: this test
         // exists because that answer used to be the tree's order too.
         layers: async () => [layerC, layerB, layerA],
-        status: async () => ({ categories: [], has_api_key: true, outputs: [] }),
+        status: async () => ({ categories: [], outputs: [] }),
         weights: async () => ({}),
         sites: async () => [],
         files: async () => [],
@@ -493,7 +492,7 @@ describe("workbench store", () => {
       api: {
         health: async () => ({}) as EngineHealth,
         layers: async () => [],
-        status: async () => ({ categories: [], has_api_key: false, outputs: [] }),
+        status: async () => ({ categories: [], outputs: [] }),
         weights: async () => ({}),
         sites: async () => [],
         files: async () => [],
@@ -542,7 +541,7 @@ describe("workbench store", () => {
       if (url.includes("/health")) return jsonResponse(200, {});
       if (url.includes("/layers")) return jsonResponse(200, []);
       if (url.includes("/status"))
-        return jsonResponse(200, { categories: [], has_api_key: false, outputs: [] });
+        return jsonResponse(200, { categories: [], outputs: [] });
       if (url.includes("/weights")) return jsonResponse(200, {});
       if (url.includes("/sites")) return jsonResponse(200, []);
       if (url.includes("/files")) return jsonResponse(200, []);

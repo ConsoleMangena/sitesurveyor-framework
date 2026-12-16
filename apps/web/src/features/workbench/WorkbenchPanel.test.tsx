@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import WorkbenchPanel from "./WorkbenchPanel";
+import WorkbenchPanel, { CollapsedPanelBar } from "./WorkbenchPanel";
 import { useWorkbenchStore } from "./workbench-store";
 import { useWorkspaceLayout } from "./workspaceLayout";
 
@@ -90,5 +90,51 @@ describe("WorkbenchPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide output" }));
 
     expect(useWorkspaceLayout.getState().panelOpen).toBe(false);
+  });
+});
+
+/**
+ * The strip left behind by a folded panel. Without it the only way back was
+ * Ctrl+J or the command palette, which an operator who folded the panel with
+ * the mouse has no reason to know.
+ */
+describe("the folded panel's strip", () => {
+  beforeEach(() => {
+    useWorkspaceLayout.setState({ panelOpen: false, panelTab: "output" });
+    useWorkbenchStore.setState({ jobs: [], loadJobs: vi.fn(async () => undefined) });
+  });
+
+  it("unfolds the panel from its own control", () => {
+    render(<CollapsedPanelBar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the panel" }));
+
+    expect(useWorkspaceLayout.getState().panelOpen).toBe(true);
+  });
+
+  it("unfolds on the tab that was clicked", () => {
+    render(<CollapsedPanelBar />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the Jobs panel" }));
+
+    expect(useWorkspaceLayout.getState().panelOpen).toBe(true);
+    expect(useWorkspaceLayout.getState().panelTab).toBe("jobs");
+  });
+
+  it("says how many jobs are still going, and nothing when none are", () => {
+    useWorkbenchStore.setState({
+      jobs: [
+        { id: "run-1", title: "Slope", kind: "method", status: "running", started: 1, finished: null, error: null },
+        { id: "fetch-1", title: "Optical", kind: "fetch", status: "queued", started: 2, finished: null, error: null },
+        { id: "run-0", title: "Older", kind: "method", status: "done", started: 3, finished: 4, error: null },
+      ] as never,
+    });
+    const { unmount } = render(<CollapsedPanelBar />);
+    expect(screen.getByText("2")).toBeInTheDocument();
+    unmount();
+
+    useWorkbenchStore.setState({ jobs: [] });
+    render(<CollapsedPanelBar />);
+    expect(screen.queryByText("2")).toBeNull();
   });
 });

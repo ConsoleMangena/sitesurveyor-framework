@@ -24,7 +24,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { filePath, formatBytes } from "./fileList";
+import { artifactPath, formatBytes } from "./fileList";
 import type { FileArtifact, FileDirectory } from "./types";
 
 function KindIcon({ kind }: { kind: FileArtifact["kind"] }) {
@@ -71,20 +71,32 @@ export default function FileRow({
   onAddToLayers: () => void;
   onSave: () => void;
 }) {
-  const reference = filePath(file.name, directory);
+  const reference = artifactPath(file, directory);
+  // A file at the top of its folder is named by its basename alone; one filed
+  // under a scene spells its path out, so the row can be read without the
+  // folder heading above it.
+  const nested = file.path !== "" && file.path !== file.name;
+  // Read out loud a file is named by the path that tells it apart; a flat one
+  // by its basename, which is all it has.
+  const label = nested ? file.path : file.name;
 
   return (
     <div className="group flex items-center gap-1 px-3 py-0.5 hover:bg-accent/40">
       <KindIcon kind={file.kind} />
-      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground" title={reference}>
-        {file.name}
+      <span className="min-w-0 flex-1" title={reference}>
+        <span className="block truncate font-mono text-[11px] text-foreground">{file.name}</span>
+        {nested ? (
+          <span className="block truncate font-mono text-[9px] text-muted-foreground">
+            {file.path}
+          </span>
+        ) : null}
       </span>
       <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
         {formatBytes(file.size_bytes)}
       </span>
       <button
         type="button"
-        aria-label={`Copy the path of ${file.name}`}
+        aria-label={`Copy the path of ${label}`}
         title={`Copy ${reference}`}
         onClick={onCopy}
         className={cn(
@@ -97,7 +109,7 @@ export default function FileRow({
       {canKeep ? (
         <button
           type="button"
-          aria-label={`Keep ${file.name} in Storage`}
+          aria-label={`Keep ${label} in Storage`}
           title="Upload this file to the workspace's archive — it outlives this machine"
           disabled={keeping}
           onClick={onKeep}
@@ -109,8 +121,8 @@ export default function FileRow({
       {canShowInLayers ? (
         <button
           type="button"
-          aria-label={`Show ${file.name} in layers`}
-          title={`Show ${file.name} in the layer tree — it is already a layer`}
+          aria-label={`Show ${label} in layers`}
+          title={`Show ${label} in the layer tree — it is already a layer`}
           onClick={onShowInLayers}
           className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
@@ -120,8 +132,8 @@ export default function FileRow({
       {canAddToLayers ? (
         <button
           type="button"
-          aria-label={`Add ${file.name} to layers`}
-          title={`Add ${file.name} to the layers on the map`}
+          aria-label={`Add ${label} to layers`}
+          title={`Add ${label} to the layers on the map`}
           onClick={onAddToLayers}
           className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
@@ -130,8 +142,8 @@ export default function FileRow({
       ) : null}
       <button
         type="button"
-        aria-label={`Save ${file.name}`}
-        title={`Save ${file.name} to this machine`}
+        aria-label={`Save ${label}`}
+        title={`Save ${label} to this machine`}
         onClick={onSave}
         className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
       >

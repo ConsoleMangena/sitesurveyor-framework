@@ -64,6 +64,23 @@ export function sandboxUrl(handoff?: SandboxHandoff): string {
 }
 
 /**
+ * Whether the Sandbox window is up, or `null` when this host cannot say.
+ *
+ * `null` is a real answer: a browser has no Sandbox window, and an older shell
+ * has no `workbench_is_open` command at all, so a caller that gets `null` keeps
+ * its button rather than hiding the only way in.
+ */
+export async function sandboxIsOpen(): Promise<boolean | null> {
+  if (!canOpenSandbox()) return null;
+  try {
+    return await invokeShell<boolean>("workbench_is_open");
+  } catch {
+    // A shell from before this command existed: unknown, not closed.
+    return null;
+  }
+}
+
+/**
  * Open the Sandbox in the desktop shell's own window.
  *
  * Returns the path a caller should navigate to, which is nothing: the Sandbox

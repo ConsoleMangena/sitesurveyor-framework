@@ -73,6 +73,7 @@ describe("the sandbox window", () => {
     expect(screen.getByRole("button", { name: "Scripts" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Layers" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Prepare" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Engine" })).toBeTruthy();
 
     // The editor group: a tab row holding the pinned canvas, the canvas itself,
@@ -89,6 +90,19 @@ describe("the sandbox window", () => {
     // it is paying for width yet.
     expect(useWorkspaceLayout.getState().sidebarOpen).toBe(false);
     expect(screen.queryByRole("heading", { name: "Scripts" })).toBeNull();
+  });
+
+  it("marks itself with the Rust gear, not a satellite", () => {
+    readyEngine();
+    render(<WorkbenchPage />);
+
+    // The engine this window drives is Rust; the mark says so, and it is the
+    // shared component the editor's status bar uses rather than a second copy.
+    const heading = screen.getByRole("heading", { name: "Sandbox" });
+    const mark = heading.parentElement?.querySelector('svg[aria-label="The Sandbox engine is Rust"]');
+    expect(mark).toBeTruthy();
+    // It sits before the title, where a window mark belongs.
+    expect(heading.previousElementSibling).toBe(mark);
   });
 
   it("gives the sidebar to the view whose icon was clicked", async () => {

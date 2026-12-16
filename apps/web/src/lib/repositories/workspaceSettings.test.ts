@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  clearWorkspaceDeafricaToken,
-  DEAFRICA_TOKEN_MIRROR_KEY,
-  getWorkspaceDeafricaToken,
+  clearWorkspaceSecret,
+  getWorkspaceSecret,
   readPreference,
-  setWorkspaceDeafricaToken,
   setWorkspaceSecret,
   WORKSPACE_PREFERENCE_DEFAULTS,
   type WorkspacePreferenceKey,
@@ -42,101 +40,100 @@ describe("readPreference", () => {
   });
 });
 
-describe("workspace DE Africa token", () => {
+describe("workspace secrets", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
   });
 
-  it("rejects an empty token without touching the database", async () => {
-    await expect(setWorkspaceDeafricaToken("ws-1", "   ")).rejects.toThrow(
-      /Enter the DE Africa token/,
+  it("rejects an empty value without touching the database", async () => {
+    await expect(setWorkspaceSecret("ws-1", "sliderule_api_key", "   ")).rejects.toThrow(
+      /Enter the SlideRule API key/,
     );
     expect(fromMock).not.toHaveBeenCalled();
   });
 
-  it("rejects a token the engine would refuse, without touching the database", async () => {
-    // The engine caps tokens at 512 characters, so the field must not accept
-    // one that the next run would reject.
-    await expect(setWorkspaceDeafricaToken("ws-1", "x".repeat(513))).rejects.toThrow(
-      /longer than 512 characters/,
-    );
+  it("rejects a value the engine would refuse, without touching the database", async () => {
+    // The engine caps a secret at 4096 characters, so the field must not
+    // accept one that the next run would reject.
+    await expect(
+      setWorkspaceSecret("ws-1", "earthdata_token", "x".repeat(4097)),
+    ).rejects.toThrow(/longer than 4096 characters/);
     expect(fromMock).not.toHaveBeenCalled();
   });
 
-  it("trims, stamps and mirrors a saved token", async () => {
+  it("trims, stamps and mirrors a saved key", async () => {
     getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null } as never);
     const upsert = vi.fn(async () => ({ error: null }));
     fromMock.mockReturnValue({ upsert } as never);
 
-    const saved = await setWorkspaceDeafricaToken("ws-1", "  token-abc  ");
+    const saved = await setWorkspaceSecret("ws-1", "sliderule_api_key", "  sr-key-123  ");
 
-    expect(saved).toBe("token-abc");
+    expect(saved).toBe("sr-key-123");
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         workspace_id: "ws-1",
-        deafrica_token: "token-abc",
+        sliderule_api_key: "sr-key-123",
         source: "settings_page",
         updated_by: "user-1",
         updated_at: expect.any(String),
       }),
       { onConflict: "workspace_id" },
     );
-    expect(localStorage.getItem(DEAFRICA_TOKEN_MIRROR_KEY)).toBe("token-abc");
+    expect(localStorage.getItem("wb:sliderule-key")).toBe("sr-key-123");
+    expect(localStorage.getItem("wb:earthdata-token")).toBeNull();
   });
 
-  it("returns null when the workspace has no token", async () => {
+  it("returns null when the workspace has no secret", async () => {
     fromMock.mockReturnValue({
       select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
     } as never);
 
-    await expect(getWorkspaceDeafricaToken("ws-1")).resolves.toBeNull();
+    await expect(getWorkspaceSecret("ws-1", "sliderule_api_key")).resolves.toBeNull();
   });
 
   it("clears both the row and the local mirror", async () => {
-    localStorage.setItem(DEAFRICA_TOKEN_MIRROR_KEY, "old-token");
+    localStorage.setItem("wb:sliderule-key", "old-key");
     const eq = vi.fn(async () => ({ error: null }));
     fromMock.mockReturnValue({
       // The row holds every secret, so clearing reads it first; with nothing
       // else stored the row itself goes.
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { deafrica_token: "old-token", sliderule_api_key: null, earthdata_token: null }, error: null }) }) }),
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { sliderule_api_key: "old-key", earthdata_token: null },
+            error: null,
+          }),
+        }),
+      }),
       delete: () => ({ eq }),
     } as never);
 
-    await clearWorkspaceDeafricaToken("ws-1");
+    await clearWorkspaceSecret("ws-1", "sliderule_api_key");
 
     expect(eq).toHaveBeenCalledWith("workspace_id", "ws-1");
-    expect(localStorage.getItem(DEAFRICA_TOKEN_MIRROR_KEY)).toBeNull();
+    expect(localStorage.getItem("wb:sliderule-key")).toBeNull();
   });
 
   it("keeps the row when another secret is still stored", async () => {
-    localStorage.setItem(DEAFRICA_TOKEN_MIRROR_KEY, "old-token");
+    localStorage.setItem("wb:sliderule-key", "old-key");
     const eq = vi.fn(async () => ({ error: null }));
     const update = vi.fn(() => ({ eq }));
     fromMock.mockReturnValue({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { deafrica_token: "old-token", sliderule_api_key: "sr-key", earthdata_token: null }, error: null }) }) }),
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { sliderule_api_key: "old-key", earthdata_token: "ed-token" },
+            error: null,
+          }),
+        }),
+      }),
       update,
     } as never);
 
-    await clearWorkspaceDeafricaToken("ws-1");
+    await clearWorkspaceSecret("ws-1", "sliderule_api_key");
 
-    expect(update).toHaveBeenCalledWith({ deafrica_token: null });
-    expect(localStorage.getItem(DEAFRICA_TOKEN_MIRROR_KEY)).toBeNull();
-  });
-
-  it("saves a geodetic key in its own column and mirror", async () => {
-    const upsert = vi.fn(async () => ({ error: null }));
-    getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null } as never);
-    fromMock.mockReturnValue({ upsert } as never);
-
-    await setWorkspaceSecret("ws-1", "sliderule_api_key", "  sr-key-123  ");
-
-    expect(upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ workspace_id: "ws-1", sliderule_api_key: "sr-key-123" }),
-      { onConflict: "workspace_id" },
-    );
-    expect(localStorage.getItem("wb:sliderule-key")).toBe("sr-key-123");
-    // The DE Africa mirror is untouched by a different secret.
-    expect(localStorage.getItem(DEAFRICA_TOKEN_MIRROR_KEY)).toBeNull();
+    expect(update).toHaveBeenCalledWith({ sliderule_api_key: null });
+    expect(localStorage.getItem("wb:sliderule-key")).toBeNull();
   });
 });

@@ -12,20 +12,16 @@
  * Supabase client into the sidecar's bundle.
  */
 
-export type SecretKey = "deafrica_token" | "sliderule_api_key" | "earthdata_token";
+export type SecretKey = "sliderule_api_key" | "earthdata_token";
 
-/** localStorage key per secret. `deafrica_token` keeps its original name. */
+/** localStorage key per secret. */
 export const SECRET_MIRROR_KEYS: Record<SecretKey, string> = {
-  deafrica_token: "wb:deafrica-token",
   sliderule_api_key: "wb:sliderule-key",
   earthdata_token: "wb:earthdata-token",
 };
 
-/** Which secrets travel to the engine's /settings/secrets (the DE Africa one has its own route). */
-export const ENGINE_SECRET_KEYS: Exclude<SecretKey, "deafrica_token">[] = [
-  "sliderule_api_key",
-  "earthdata_token",
-];
+/** Which secrets travel to the engine's /settings/secrets. */
+export const ENGINE_SECRET_KEYS: SecretKey[] = ["sliderule_api_key", "earthdata_token"];
 
 export function mirrorSecret(key: SecretKey, value: string | null): void {
   try {
