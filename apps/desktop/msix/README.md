@@ -58,7 +58,10 @@ is rejected with `Invalid package identity name` or `Invalid package publisher`.
    The package lands in `apps/desktop/src-tauri/target/release/bundle/msix/`.
 4. In Partner Center, add the package, then fill the same listing fields again
    (the submission is a new product, so the listing from the Win32 app does not
-   travel with it). The copy is in `store/listing-en.md`, the artwork in `store/`.
+   travel with it). There is no checked-in listing copy — this README used to
+   point at `store/listing-en.md` and `store/`, and neither has ever existed in
+   this repository. Take the description and screenshots from the live Win32
+   listing before it is deleted, or write them again.
 5. Submit. The Store signs and hosts the package.
 
 ## Building it in CI, and where the file goes
