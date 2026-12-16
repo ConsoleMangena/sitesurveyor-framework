@@ -85,11 +85,30 @@ installers and publishes nothing to a store it does not own. With the variables
 set, a tag produces `SiteSurveyor_<version>_x64.msix` and attaches it to the
 release, alongside the MSI and NSIS files the updater needs.
 
+Two entry points, because a release and a "show me the package" are different
+requests:
+
+| You want | Run |
+| --- | --- |
+| the package as part of a release | push a `v*` tag — job `msix` in `desktop-release.yml` |
+| the package now, without a tag | Actions ▸ *Microsoft Store MSIX (on demand)* ▸ Run workflow, or `gh workflow run desktop-msix.yml` |
+
+The on-demand workflow (`.github/workflows/desktop-msix.yml`) compiles only the
+Windows binary, keeps the file as the `sitesurveyor-msix` artifact, and attaches
+it to a release only when given a tag through its input. It fails loudly when the
+identity variables are missing, because a dispatch is a person asking for a file
+and a skipped job answers nothing.
+
 Local check, 2026-12-16 on Windows 11 with SDK 10.0.26100: the script packaged
-the `2.3.0` binary with `makeappx` into a 10.4 MB `SiteSurveyor-dev-check.msix`
-at version `2.3.0.0`, identity `DevPlaceholder.SiteSurveyor`. The manifest
-passed `makeappx` validation; the identity is a placeholder, so that particular
-file must not be submitted anywhere.
+the `2.3.0` binary into a 10.4 MB package at version `2.3.0.0`, signed it with a
+self-signed certificate, installed it with `Add-AppxPackage`, and the shell
+launched. Two things that check settled, both now fixed in the manifest and the
+script's documentation:
+
+- the certificate must be trusted in `LocalMachine\TrustedPeople`; the per-user
+  store is not enough, and deployment stops at `0x800B0109`;
+- the WebView2 `PackageDependency` had to go — with it, installation failed at
+  `0x80073CF3` on a machine whose runtime came from Edge the ordinary way.
 
 ### The download link
 

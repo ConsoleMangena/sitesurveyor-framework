@@ -1,0 +1,117 @@
+name: Microsoft Store MSIX (on demand)
+
+# The tag-driven path in desktop-release.yml builds the MSIX as part of a
+# release. This one exists for the other case: producing the package to look at,
+# to hand to Partner Center, or to re-build after a rejection, without cutting a
+# tag or waiting for four platform builds first.
+#
+# The package is always kept as a workflow artifact. Attaching it to an existing
+# release is opt-in through the input, because a package built from an untagged
+# commit is not the thing a release promises.
+
+on:
+  workflow_dispatch:
+    inputs:
+      attach_to_release:
+        description: "Tag of an existing release to attach the package to (empty: keep the artifact only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  msix:
+    name: Package the Microsoft Store MSIX
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies (all workspaces, incl. the Tauri CLI)
+        run: npm ci
+
+      # A package built against an empty deployment installs cleanly and then
+      # cannot sign anyone in, so the same refusal as the release workflow.
+      - name: Write frontend .env
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_PUBLIC_APP_URL: ${{ secrets.VITE_PUBLIC_APP_URL }}
+        run: |
+          set -euo pipefail
+          for name in VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not set in this repository's secrets"
+              exit 1
+            fi
+          done
+          {
+            printf 'VITE_SUPABASE_URL=%s\n' "$VITE_SUPABASE_URL"
+            printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY"
+            if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
+              printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
+            fi
+          } > apps/web/.env
+
+      # Only the binary: makeappx assembles the package.
+      - name: Compile the desktop binary
+        run: npm --prefix apps/desktop run tauri -- build --no-bundle
+
+      # Fails loudly rather than skipping: a dispatch is a person asking for a
+      # package, and a silent no-op is the worst possible answer.
+      - name: Fill the package identity
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
+          MSIX_DESCRIPTION: ${{ vars.MSIX_DESCRIPTION }}
+        run: |
+          $missing = @()
+          foreach ($name in 'MSIX_IDENTITY_NAME', 'MSIX_PUBLISHER', 'MSIX_PUBLISHER_DISPLAY_NAME', 'MSIX_DISPLAY_NAME') {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { $missing += $name }
+          }
+          if ($missing.Count -gt 0) {
+            throw "Missing repository variables: $($missing -join ', '). Copy the four values from Partner Center > Product management > Product identity, then re-run."
+          }
+          @{
+            identityName         = $env:MSIX_IDENTITY_NAME
+            publisher            = $env:MSIX_PUBLISHER
+            publisherDisplayName = $env:MSIX_PUBLISHER_DISPLAY_NAME
+            displayName          = $env:MSIX_DISPLAY_NAME
+            description          = $(if ($env:MSIX_DESCRIPTION) { $env:MSIX_DESCRIPTION } else { $env:MSIX_DISPLAY_NAME })
+          } | ConvertTo-Json | Set-Content apps/desktop/msix/identity.json -Encoding utf8
+          "Identity written for $env:MSIX_IDENTITY_NAME"
+
+      - name: Package with makeappx
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $out = "apps/desktop/src-tauri/target/release/bundle/msix/SiteSurveyor_${version}_x64.msix"
+          ./apps/desktop/msix/build-msix.ps1 -Out $out
+          "MSIX_OUT=$out" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload the package as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sitesurveyor-msix
+          path: ${{ env.MSIX_OUT }}
+          if-no-files-found: error
+
+      - name: Attach the package to a release
+        if: inputs.attach_to_release != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ inputs.attach_to_release }}" "$MSIX_OUT" --clobber
