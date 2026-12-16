@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Loader2, LogIn } from "lucide-react";
+import { AlertCircle, Loader2, LogIn } from "lucide-react";
 import AuthShell, { AuthRule } from "../../components/auth/AuthShell";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -13,9 +13,9 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "../../components/ui/form";
-import { PasswordInput } from "../../components/password-input";
+import { PasswordInput } from "../../components/auth/PasswordInput";
+import FieldError from "../../components/errors/FieldError.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { GitHubButton } from "../../components/auth/GitHubButton";
 import { signInWithEmail, type EmailSignInInput } from "../../lib/auth/email-auth.ts";
@@ -39,6 +39,47 @@ const signInSchema = z.object({
 
 type SignInValues = z.infer<typeof signInSchema>;
 
+/** The order the eye reads the form, which is the order the summary lists. */
+const FIELD_ORDER = ["email", "password"] as const;
+
+type SignInFieldName = (typeof FIELD_ORDER)[number];
+
+const FIELD_LABELS: Record<SignInFieldName, string> = {
+  email: "Email",
+  password: "Password",
+};
+
+/**
+ * Stable ids for the inline messages. `aria-describedby` names these, so the
+ * message is read out with the field it belongs to, and the summary can point
+ * at the same text without a second copy of it.
+ */
+const ERROR_MESSAGE_IDS: Record<SignInFieldName, string> = {
+  email: "signin-email-error",
+  password: "signin-password-error",
+};
+
+const ERROR_SUMMARY_ID = "signin-error-summary";
+
+/**
+ * Prefix the tab title while the form is showing errors, then put the original
+ * back when they clear or the page unmounts. The title is the first thing a
+ * screen-reader user hears on returning to a tab; "Error: " says the failed
+ * submit is still on screen.
+ */
+function useErrorTitle(hasErrors: boolean) {
+  useEffect(() => {
+    if (!hasErrors) return;
+    const previous = document.title;
+    document.title = previous.startsWith("Error: ")
+      ? previous
+      : `Error: ${previous}`;
+    return () => {
+      document.title = previous;
+    };
+  }, [hasErrors]);
+}
+
 export default function SignInPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,6 +93,27 @@ export default function SignInPage() {
   });
 
   const submitting = form.formState.isSubmitting;
+  const { errors } = form.formState;
+
+  const summaryItems = FIELD_ORDER.filter((name) => Boolean(errors[name])).map(
+    (name) => ({
+      name,
+      label: FIELD_LABELS[name],
+      message: errors[name]?.message ?? "",
+    }),
+  );
+  const hasFieldErrors = summaryItems.length > 0;
+
+  useErrorTitle(hasFieldErrors);
+
+  /**
+   * Move focus to an offending field. Going through react-hook-form keeps the
+   * target the control the form itself registered, rather than one guessed
+   * from the DOM.
+   */
+  function focusField(name: SignInFieldName) {
+    form.setFocus(name, { shouldSelect: true });
+  }
 
   async function onSubmit(values: SignInValues) {
     setError(null);
@@ -107,13 +169,50 @@ export default function SignInPage() {
             className="space-y-3"
             noValidate
           >
+            {/* The summary lists every offending field. react-hook-form has
+                already put focus on the first of them, so this reports the
+                state and takes focus only when one of its items is chosen. */}
+            {hasFieldErrors ? (
+              <div
+                role="alert"
+                aria-labelledby={ERROR_SUMMARY_ID}
+                className="rounded-md border border-destructive/40 bg-destructive/5 p-3"
+              >
+                <h2
+                  id={ERROR_SUMMARY_ID}
+                  className="flex items-center gap-1.5 text-sm font-medium text-destructive"
+                >
+                  <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                  Check the form
+                </h2>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {summaryItems.map((item) => (
+                    <li key={item.name}>
+                      <button
+                        type="button"
+                        onClick={() => focusField(item.name)}
+                        className="text-left text-destructive underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        {item.label}: {item.message}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
             <FormField
               control={form.control}
               name="email"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Email</FormLabel>
-                  <FormControl>
+                  <FormControl
+                    aria-invalid={errors.email ? true : undefined}
+                    aria-describedby={
+                      errors.email ? ERROR_MESSAGE_IDS.email : undefined
+                    }
+                  >
                     <Input
                       type="email"
                       placeholder="name@example.com"
@@ -123,7 +222,11 @@ export default function SignInPage() {
                       {...field}
                     />
                   </FormControl>
-                  <FormMessage />
+                  {errors.email ? (
+                    <FieldError id={ERROR_MESSAGE_IDS.email}>
+                      {errors.email.message}
+                    </FieldError>
+                  ) : null}
                 </FormItem>
               )}
             />
@@ -142,7 +245,12 @@ export default function SignInPage() {
                       Forgot password?
                     </Link>
                   </div>
-                  <FormControl>
+                  <FormControl
+                    aria-invalid={errors.password ? true : undefined}
+                    aria-describedby={
+                      errors.password ? ERROR_MESSAGE_IDS.password : undefined
+                    }
+                  >
                     <PasswordInput
                       placeholder="••••••••"
                       autoComplete="current-password"
@@ -150,7 +258,11 @@ export default function SignInPage() {
                       {...field}
                     />
                   </FormControl>
-                  <FormMessage />
+                  {errors.password ? (
+                    <FieldError id={ERROR_MESSAGE_IDS.password}>
+                      {errors.password.message}
+                    </FieldError>
+                  ) : null}
                 </FormItem>
               )}
             />

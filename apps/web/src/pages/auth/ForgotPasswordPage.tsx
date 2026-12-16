@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Loader2, Mail } from "lucide-react";
 import AuthShell, { AuthMark } from "../../components/auth/AuthShell";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -13,8 +13,8 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "../../components/ui/form";
+import FieldError from "../../components/errors/FieldError.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { sendPasswordReset } from "../../lib/auth/email-auth.ts";
 import { formatAuthUserFacingError } from "../../lib/auth/auth-errors.ts";
@@ -27,6 +27,35 @@ const forgotSchema = z.object({
 });
 
 type ForgotValues = z.infer<typeof forgotSchema>;
+
+const EMAIL_LABEL = "Email";
+
+/**
+ * Stable id for the inline message. `aria-describedby` names it, so the
+ * message is read out with the field it belongs to, and the summary points at
+ * the same text without a second copy of it.
+ */
+const EMAIL_ERROR_ID = "forgot-email-error";
+const ERROR_SUMMARY_ID = "forgot-error-summary";
+
+/**
+ * Prefix the tab title while the form is showing errors, then put the original
+ * back when they clear or the page unmounts. The title is the first thing a
+ * screen-reader user hears on returning to a tab; "Error: " says the failed
+ * submit is still on screen.
+ */
+function useErrorTitle(hasErrors: boolean) {
+  useEffect(() => {
+    if (!hasErrors) return;
+    const previous = document.title;
+    document.title = previous.startsWith("Error: ")
+      ? previous
+      : `Error: ${previous}`;
+    return () => {
+      document.title = previous;
+    };
+  }, [hasErrors]);
+}
 
 /**
  * Step 1 of password recovery: request the link.
@@ -46,6 +75,12 @@ export default function ForgotPasswordPage() {
   });
 
   const submitting = form.formState.isSubmitting;
+  const { errors } = form.formState;
+
+  const emailError = errors.email?.message;
+  const hasFieldErrors = Boolean(emailError);
+
+  useErrorTitle(hasFieldErrors);
 
   async function onSubmit(values: ForgotValues) {
     setError(null);
@@ -132,13 +167,46 @@ export default function ForgotPasswordPage() {
             className="space-y-3"
             noValidate
           >
+            {/* The summary lists every offending field. react-hook-form has
+                already put focus on the first of them, so this reports the
+                state and takes focus only when one of its items is chosen. */}
+            {hasFieldErrors ? (
+              <div
+                role="alert"
+                aria-labelledby={ERROR_SUMMARY_ID}
+                className="rounded-md border border-destructive/40 bg-destructive/5 p-3"
+              >
+                <h2
+                  id={ERROR_SUMMARY_ID}
+                  className="flex items-center gap-1.5 text-sm font-medium text-destructive"
+                >
+                  <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                  Check the form
+                </h2>
+                <ul className="mt-2 space-y-1 text-sm">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => form.setFocus("email", { shouldSelect: true })}
+                      className="text-left text-destructive underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {EMAIL_LABEL}: {emailError}
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            ) : null}
+
             <FormField
               control={form.control}
               name="email"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Email</FormLabel>
-                  <FormControl>
+                  <FormControl
+                    aria-invalid={emailError ? true : undefined}
+                    aria-describedby={emailError ? EMAIL_ERROR_ID : undefined}
+                  >
                     <Input
                       type="email"
                       placeholder="name@example.com"
@@ -149,7 +217,9 @@ export default function ForgotPasswordPage() {
                       {...field}
                     />
                   </FormControl>
-                  <FormMessage />
+                  {emailError ? (
+                    <FieldError id={EMAIL_ERROR_ID}>{emailError}</FieldError>
+                  ) : null}
                 </FormItem>
               )}
             />

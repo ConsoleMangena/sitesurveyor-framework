@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import SignUpPage from "./SignUpPage";
@@ -57,5 +57,60 @@ describe("SignUpPage responsive structure", () => {
     ]);
     expect(within(form!).getByLabelText("Survey firm / organization")).toBeInTheDocument();
     expect(emailItem).toHaveClass("col-span-full");
+  });
+});
+
+describe("SignUpPage validation feedback", () => {
+  it("summarises a failed submit and points each field at its own message", async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    const summary = await screen.findByRole("alert", { name: "Check the form" });
+    expect(
+      within(summary).getByRole("button", { name: /^Email:/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(summary).getByRole("button", { name: /^Confirm password:/ }),
+    ).toBeInTheDocument();
+
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    expect(password).toHaveAttribute("aria-describedby", "signup-password-error");
+    expect(document.getElementById("signup-password-error")).toHaveTextContent(
+      "Password must be at least 8 characters.",
+    );
+
+    fireEvent.click(
+      within(summary).getByRole("button", { name: /^Confirm password:/ }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Confirm password")).toHaveFocus(),
+    );
+  });
+
+  it("marks the tab title while the form is invalid and restores it after", async () => {
+    document.title = "SiteSurveyor";
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    await waitFor(() => expect(document.title).toBe("Error: SiteSurveyor"));
+
+    fireEvent.change(screen.getByLabelText("Full name / surveyor title"), {
+      target: { value: "Samuel Vance, PLS" },
+    });
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "sam@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct horse" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm password"), {
+      target: { value: "correct horse" },
+    });
+
+    await waitFor(() => expect(document.title).toBe("SiteSurveyor"));
   });
 });

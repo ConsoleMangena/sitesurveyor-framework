@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowLeft, KeyRound, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, KeyRound, Loader2 } from "lucide-react";
 import AuthShell, { AuthMark } from "../../components/auth/AuthShell";
 import { Button } from "../../components/ui/button";
 import {
@@ -12,9 +12,9 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "../../components/ui/form";
-import { PasswordInput } from "../../components/password-input";
+import { PasswordInput } from "../../components/auth/PasswordInput";
+import FieldError from "../../components/errors/FieldError.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { setPassword } from "../../lib/auth/email-auth.ts";
 import {
@@ -53,6 +53,47 @@ const resetSchema = z
 
 type ResetValues = z.infer<typeof resetSchema>;
 
+/** The order the eye reads the form, which is the order the summary lists. */
+const FIELD_ORDER = ["password", "confirmPassword"] as const;
+
+type ResetFieldName = (typeof FIELD_ORDER)[number];
+
+const FIELD_LABELS: Record<ResetFieldName, string> = {
+  password: "New password",
+  confirmPassword: "Confirm new password",
+};
+
+/**
+ * Stable ids for the inline messages. `aria-describedby` names these, so the
+ * message is read out with the field it belongs to, and the summary can point
+ * at the same text without a second copy of it.
+ */
+const ERROR_MESSAGE_IDS: Record<ResetFieldName, string> = {
+  password: "reset-password-error",
+  confirmPassword: "reset-confirm-password-error",
+};
+
+const ERROR_SUMMARY_ID = "reset-error-summary";
+
+/**
+ * Prefix the tab title while the form is showing errors, then put the original
+ * back when they clear or the page unmounts. The title is the first thing a
+ * screen-reader user hears on returning to a tab; "Error: " says the failed
+ * submit is still on screen.
+ */
+function useErrorTitle(hasErrors: boolean) {
+  useEffect(() => {
+    if (!hasErrors) return;
+    const previous = document.title;
+    document.title = previous.startsWith("Error: ")
+      ? previous
+      : `Error: ${previous}`;
+    return () => {
+      document.title = previous;
+    };
+  }, [hasErrors]);
+}
+
 /**
  * Step 2 of password recovery: choose the new password.
  *
@@ -81,6 +122,27 @@ export default function ResetPasswordPage() {
   });
 
   const submitting = form.formState.isSubmitting;
+  const { errors } = form.formState;
+
+  const summaryItems = FIELD_ORDER.filter((name) => Boolean(errors[name])).map(
+    (name) => ({
+      name,
+      label: FIELD_LABELS[name],
+      message: errors[name]?.message ?? "",
+    }),
+  );
+  const hasFieldErrors = summaryItems.length > 0;
+
+  useErrorTitle(hasFieldErrors);
+
+  /**
+   * Move focus to an offending field. Going through react-hook-form keeps the
+   * target the control the form itself registered, rather than one guessed
+   * from the DOM.
+   */
+  function focusField(name: ResetFieldName) {
+    form.setFocus(name, { shouldSelect: true });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -247,13 +309,53 @@ export default function ResetPasswordPage() {
                   className="space-y-3"
                   noValidate
                 >
+                  {/* The summary lists every offending field. react-hook-form
+                      has already put focus on the first of them, so this
+                      reports the state and takes focus only when one of its
+                      items is chosen. */}
+                  {hasFieldErrors ? (
+                    <div
+                      role="alert"
+                      aria-labelledby={ERROR_SUMMARY_ID}
+                      className="rounded-md border border-destructive/40 bg-destructive/5 p-3"
+                    >
+                      <h2
+                        id={ERROR_SUMMARY_ID}
+                        className="flex items-center gap-1.5 text-sm font-medium text-destructive"
+                      >
+                        <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                        Check the form
+                      </h2>
+                      <ul className="mt-2 space-y-1 text-sm">
+                        {summaryItems.map((item) => (
+                          <li key={item.name}>
+                            <button
+                              type="button"
+                              onClick={() => focusField(item.name)}
+                              className="text-left text-destructive underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            >
+                              {item.label}: {item.message}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
                   <FormField
                     control={form.control}
                     name="password"
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>New password</FormLabel>
-                        <FormControl>
+                        <FormControl
+                          aria-invalid={errors.password ? true : undefined}
+                          aria-describedby={
+                            errors.password
+                              ? ERROR_MESSAGE_IDS.password
+                              : undefined
+                          }
+                        >
                           <PasswordInput
                             placeholder="At least 8 characters"
                             autoComplete="new-password"
@@ -262,7 +364,11 @@ export default function ResetPasswordPage() {
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        {errors.password ? (
+                          <FieldError id={ERROR_MESSAGE_IDS.password}>
+                            {errors.password.message}
+                          </FieldError>
+                        ) : null}
                       </FormItem>
                     )}
                   />
@@ -273,7 +379,14 @@ export default function ResetPasswordPage() {
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Confirm new password</FormLabel>
-                        <FormControl>
+                        <FormControl
+                          aria-invalid={errors.confirmPassword ? true : undefined}
+                          aria-describedby={
+                            errors.confirmPassword
+                              ? ERROR_MESSAGE_IDS.confirmPassword
+                              : undefined
+                          }
+                        >
                           <PasswordInput
                             placeholder="Repeat your new password"
                             autoComplete="new-password"
@@ -281,7 +394,11 @@ export default function ResetPasswordPage() {
                             {...field}
                           />
                         </FormControl>
-                        <FormMessage />
+                        {errors.confirmPassword ? (
+                          <FieldError id={ERROR_MESSAGE_IDS.confirmPassword}>
+                            {errors.confirmPassword.message}
+                          </FieldError>
+                        ) : null}
                       </FormItem>
                     )}
                   />

@@ -15,7 +15,7 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { PasswordInput } from "../password-input";
+import { PasswordInput } from "./PasswordInput";
 import ErrorNotice from "../errors/ErrorNotice";
 import { DialogTemplate } from "../templates/DialogTemplate";
 import {

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, follow" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>Page not found – SiteSurveyor</title>
+    <!--
+      Standalone fallback for a path the app does not own.
+
+      The single-page app answers unknown paths itself with
+      components/errors/ErrorState (kind="not-found"). This file exists for two
+      cases that route cannot cover: a host that serves 404.html for unmatched
+      paths, and any situation where the JavaScript bundle fails to load, which
+      is exactly when an in-app error screen cannot render.
+
+      It therefore carries no script, no font request and no stylesheet: one
+      inline block, the mark, the status, the sentence, and the two ways out.
+      Keep it that way.
+    -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f8fafc;
+        --fg: #0f172a;
+        --muted: #64748b;
+        --border: #e2e8f0;
+        --card: #ffffff;
+        --primary: #0f172a;
+        --primary-fg: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1220;
+          --fg: #e2e8f0;
+          --muted: #94a3b8;
+          --border: #1e293b;
+          --card: #0f172a;
+          --primary: #e2e8f0;
+          --primary-fg: #0b1220;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+        line-height: 1.5;
+      }
+      main {
+        width: 100%;
+        max-width: 32rem;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--card);
+        padding: 28px;
+      }
+      .mark {
+        display: block;
+        width: 44px;
+        height: 44px;
+        margin-bottom: 20px;
+      }
+      .status {
+        margin: 0 0 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 24px;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0 0 24px;
+        font-size: 15px;
+        color: var(--muted);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      a.button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0 18px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        background: var(--primary);
+        color: var(--primary-fg);
+        font-size: 15px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a.ghost {
+        background: transparent;
+        border-color: var(--border);
+        color: var(--fg);
+      }
+      a:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 2px;
+      }
+      footer {
+        margin-top: 24px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="mark" src="/logo.svg" alt="" width="44" height="44" />
+      <p class="status">404 &middot; Not found</p>
+      <h1>We cannot find that page</h1>
+      <p>
+        The address may be mistyped, or the page may have moved. Nothing you were
+        working on has been lost.
+      </p>
+      <div class="actions">
+        <a class="button" href="/">Go home</a>
+        <a class="button ghost" href="/workspace">Go to your workspace</a>
+      </div>
+      <footer>
+        Need a record from this page? Your workspace administrator can tell you
+        where it lives now.
+      </footer>
+    </main>
+  </body>
+</html>

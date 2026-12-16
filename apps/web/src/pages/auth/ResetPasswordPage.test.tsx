@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import ResetPasswordPage from "./ResetPasswordPage.tsx";
 
@@ -163,5 +163,33 @@ describe("ResetPasswordPage", () => {
 
     expect(screen.getByText(/invalid or has expired/)).toBeInTheDocument();
     expect(screen.queryByLabelText("New password")).not.toBeInTheDocument();
+  });
+
+  it("summarises a failed submit and moves focus to the field it names", async () => {
+    mockConsumePasswordRecoverySession.mockReturnValue({
+      user: { id: "user-1" },
+    });
+
+    renderReset();
+
+    fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+
+    const summary = await screen.findByRole("alert", { name: "Check the form" });
+    const input = screen.getByLabelText("New password");
+
+    // The inline message stays put and the field names it, so it is announced
+    // with the field and not only in the summary.
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", "reset-password-error");
+    expect(document.getElementById("reset-password-error")).toHaveTextContent(
+      "Password must be at least 8 characters.",
+    );
+    expect(
+      within(summary).getByRole("button", { name: /^Confirm new password:/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(summary).getByRole("button", { name: /^New password:/ }));
+
+    await waitFor(() => expect(input).toHaveFocus());
   });
 });

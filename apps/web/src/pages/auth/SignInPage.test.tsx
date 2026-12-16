@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import SignInPage from "./SignInPage.tsx";
 
@@ -43,6 +43,7 @@ describe("SignInPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockEnsureAccountProvisioned.mockResolvedValue(undefined);
+    document.title = "SiteSurveyor";
   });
 
   it("renders the email form plus GitHub option and no wallet option", () => {
@@ -159,5 +160,58 @@ describe("SignInPage", () => {
       await screen.findByText("Add your details to continue."),
     ).toBeInTheDocument();
     expect(screen.queryByText("App home")).not.toBeInTheDocument();
+  });
+
+  it("summarises a failed submit and moves focus to the field it names", async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    const summary = await screen.findByRole("alert", { name: "Check the form" });
+    const email = screen.getByLabelText("Email");
+    const password = screen.getByLabelText("Password");
+
+    // Both messages stay inline, and each field names the one that belongs to
+    // it so it is read out on the field rather than only in the summary.
+    expect(email).toHaveAttribute("aria-invalid", "true");
+    expect(email).toHaveAttribute("aria-describedby", "signin-email-error");
+    expect(document.getElementById("signin-email-error")).toHaveTextContent(
+      "Enter your email address.",
+    );
+    expect(password).toHaveAttribute("aria-invalid", "true");
+    expect(password).toHaveAttribute("aria-describedby", "signin-password-error");
+    expect(document.getElementById("signin-password-error")).toHaveTextContent(
+      "Enter your password.",
+    );
+    expect(
+      within(summary).getByRole("button", { name: /^Password:/ }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(summary).getByRole("button", { name: /^Email:/ }));
+
+    await waitFor(() => expect(email).toHaveFocus());
+  });
+
+  it("marks the tab title while the form is invalid and restores it after", async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await waitFor(() => expect(document.title).toBe("Error: SiteSurveyor"));
+
+    fillForm("sam@example.com", "correct horse");
+
+    await waitFor(() => expect(document.title).toBe("SiteSurveyor"));
+  });
+
+  it("restores the tab title when the page unmounts with errors showing", async () => {
+    const { unmount } = renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    await waitFor(() => expect(document.title).toBe("Error: SiteSurveyor"));
+
+    unmount();
+
+    expect(document.title).toBe("SiteSurveyor");
   });
 });
