@@ -14,19 +14,19 @@ deposit, only the reference count in this file changes; the descriptions do not 
 a bibliography size.
 
 The manuscript is now a security-engineering paper, not a geospatial one. It is
-titled *Proving What Was Delivered*, 16 pages as built, with 7 figures, 8 tables and
+titled *SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and
+Verifiable Surveying Systems*, 16 pages as built, with 7 figures, 8 tables and
 Appendix A for the earth-observation engine. The earlier records on the same concept
-DOI (v1–v6) carry the previous title and the broader scope; this file describes the
+DOI (v1–v6) carry the same title with the broader scope; this file describes the
 manuscript as it stands and must not be back-ported to them.
 
 ## Title
 
 ```
-Proving What Was Delivered: Evidence Anchoring and Bounded Agency for Professional Service Records — Surveying as the working case, and one reference implementation
+SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems
 ```
 
-The version actually typeset on the front page is the title followed by the
-subtitle line *Surveying as the working case, and one reference implementation*.
+This is the whole of the typeset title: there is no subtitle line on the front page.
 Paste the single line above into the form; it matches how the record title reads.
 
 ## Authors

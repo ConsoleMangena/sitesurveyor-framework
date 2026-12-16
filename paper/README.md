@@ -4,9 +4,8 @@ Source for the SiteSurveyor preprint, kept separate from the application so that
 reader can find the publication without wading through the monorepo, and so that a
 LaTeX build never touches the JS toolchain.
 
-The manuscript is **"Proving What Was Delivered: Evidence Anchoring and Bounded
-Agency for Professional Service Records"**, subtitled *Surveying as the working case,
-and one reference implementation*. It is written for a security-engineering audience:
+The manuscript is **"SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure
+and Verifiable Surveying Systems"**. It is written for a security-engineering audience:
 the record, the anchor and the bounded agent are argued, surveying is the working
 case, and the earth-observation engine is Appendix A. As built it is 16 pages, with
 7 figures, 8 tables and 26 references. Sections 1–14 run Introduction, Related work,
