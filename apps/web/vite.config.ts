@@ -76,6 +76,15 @@ const vendorChunkGroups = [
     // module, so primitives only a lazy route needs stop riding along with the
     // shell it never uses.
     entriesAware: true,
+    // Splitting by entry set also splits by *accident*: two routes that import
+    // the same one or two primitives get their own chunk, named after the whole
+    // entry set. Measured, that was 152 chunks with 51 of them under 1 KB — a
+    // request each on whatever path loads them. Merging subgroups below 4 KB
+    // into the nearest neighbour takes the build to 116 chunks (14 under 1 KB),
+    // one fewer request on first paint and ~0.1% fewer first-paint bytes, while
+    // the genuinely route-only blocks (the whole icon/primitive payload a
+    // single page pulls) keep their own chunk.
+    entriesAwareMergeThreshold: 4096,
   },
   {
     name: 'vendor-icons',
@@ -84,6 +93,10 @@ const vendorChunkGroups = [
     test: /[\\/]node_modules[\\/](?:@tabler[\\/]icons-react|lucide-react)[\\/]/,
     priority: 10,
     entriesAware: true,
+    // Same sub-1 KB fragment problem as `vendor-ui` — the icon set made up most
+    // of those 156 B - 800 B chunks. The threshold keeps a chunk only when it
+    // carries enough icons to be worth the request.
+    entriesAwareMergeThreshold: 4096,
   },
 ]
 

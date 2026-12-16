@@ -247,6 +247,31 @@ export default function App() {
   const isLoading = useAuthStore((s) => s.isLoading);
   const user = useAuthStore((s) => s.user);
 
+  /**
+   * Ends a session that resolved to nobody, and keeps the reason why.
+   *
+   * The store's `setUser` is `(user) => set({ user, error: null })`: writing a
+   * user retires the error. That is right when a user appears (their old error
+   * is stale) and wrong when one disappears — `setError(msg); setUser(null)`
+   * wipes `msg` in the same tick, so the reader is dropped on /login with a
+   * blank state instead of the explanation the branch just built. The message
+   * therefore has to be written *after* the user is cleared.
+   *
+   * Both writes live here rather than at each branch so the order cannot drift
+   * per branch. It is the closest the store allows to a single write: it
+   * exposes no combined `user + error` action, and auth-store.ts is outside
+   * this file's scope, so the ordering is what we can honestly control. The
+   * pairing is pinned by App.test.tsx ("keeps the workspace-not-ready
+   * explanation..."), which fails if it is ever reordered.
+   */
+  const clearUserWithError = useCallback(
+    (message: string | null) => {
+      setUser(null);
+      setError(message);
+    },
+    [setUser, setError],
+  );
+
   // Every engine call names the workspace it is about; the engine checks the
   // membership, so this only says where the work belongs.
   useEffect(() => {
@@ -288,18 +313,21 @@ export default function App() {
           // A GitHub signup that still owes the onboarding survey: not
           // an error. Route it to the survey (PendingOnboardingRedirect) and
           // keep the session; the survey allocates the workspace on submit.
-          setError(null);
-          setUser(null);
+          // `null` because there is nothing to report — the survey is the next
+          // screen, not a failure.
+          clearUserWithError(null);
           setPendingOnboarding(true);
         } else {
           setPendingOnboarding(false);
-          setError(workspaceNotReadyMessage(diagnostics));
-          setUser(null);
+          // The account is signed in but maps to no workspace: say so. This is
+          // the message that used to be built and then thrown away.
+          clearUserWithError(workspaceNotReadyMessage(diagnostics));
         }
       }
     } catch (err) {
-      setUser(null);
-      setError(
+      // Same pairing as the branches above, for the same reason: the user is
+      // cleared first so the message written after it is the one that stays.
+      clearUserWithError(
         err instanceof Error
           ? err.message
           : "Unexpected error while loading your workspace.",
@@ -307,7 +335,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [setUser, setLoading, setError, setPendingOnboarding]);
+  }, [setUser, setLoading, setPendingOnboarding, clearUserWithError]);
 
   useEffect(() => {
     // A modal that closes can leave <body> with pointer events disabled, which

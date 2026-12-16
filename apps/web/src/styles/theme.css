@@ -9,7 +9,18 @@
   /* Manrope is the default app face: the closest open proxy for Airbnb
      Cereal's round geometric voice (Airbnb Cereal itself is proprietary).
      Plex Sans stays available in the appearance drawer — it pairs with the
-     IBM Plex Mono plate lettering (--mono-plate) for the drafting voice. */
+     IBM Plex Mono plate lettering (--mono-plate) for the drafting voice.
+
+     Italics follow the same choice. Inter and Plex Sans each ship a true
+     italic latin face, so `italic` markup — the AI blockquotes, the chat
+     reply quote, the roster line, the portfolio bio placeholder — slants in
+     whichever family the reader picked. Manrope has no italic cut upstream,
+     so italic text set in it renders upright: font-synthesis: none in
+     src/index.css refuses to shear the roman, and a real face is the only
+     way to slant. The system stack needs nothing from us — the OS ships the
+     italic. The family lists below are unchanged by any of that: an italic
+     face is selected by the font-style descriptor on its @font-face, never
+     by a name in the list. */
   --font-plex: 'IBM Plex Sans', 'Inter', 'sans-serif';
   --font-inter: 'Inter', 'sans-serif';
   --font-manrope: 'Manrope', 'sans-serif';

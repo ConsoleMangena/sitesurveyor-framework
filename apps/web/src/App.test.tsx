@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   clearCachedUser: vi.fn(),
   saveCachedUser: vi.fn(),
   mapAppUserToUiUser: vi.fn(),
+  // A handle rather than an inline vi.fn so a test can make the session a
+  // provider signup that still owes the onboarding survey.
+  isProviderSignup: vi.fn(() => false),
 }));
 
 vi.mock("./lib/supabase/client.ts", () => ({
@@ -44,7 +47,7 @@ vi.mock("./features/workspace/account.ts", () => ({
   mapAppUserToUiUser: mocks.mapAppUserToUiUser,
 }));
 vi.mock("./lib/auth/provisioning.ts", () => ({
-  isProviderSignup: vi.fn(() => false),
+  isProviderSignup: mocks.isProviderSignup,
 }));
 vi.mock("./lib/ui/body-pointer-events.ts", () => ({
   installBodyPointerEventsGuard: vi.fn(() => vi.fn()),
@@ -119,6 +122,9 @@ describe("App session recovery", () => {
     });
     mocks.mapAppUserToUiUser.mockReturnValue(USER);
     mocks.loadCachedUser.mockReturnValue(null);
+    // clearAllMocks keeps implementations, so restore this default explicitly —
+    // a test that turns it on would otherwise leak into the next one.
+    mocks.isProviderSignup.mockReturnValue(false);
     useAuthStore.setState({
       user: USER,
       isLoading: false,
@@ -213,6 +219,65 @@ describe("App session recovery", () => {
     expect(mocks.loadCachedUser).not.toHaveBeenCalled();
     expect(useAuthStore.getState().user).toBeNull();
     expect(screen.getByText("Sign in")).toBeInTheDocument();
+  });
+
+  // The bug this pins: the "workspace not ready" branch built the explanation,
+  // called setError, and then called setUser(null) — whose store action is
+  // `(user) => set({ user, error: null })` — so the message was wiped in the
+  // same tick and the reader was left with a blank state and no reason for it.
+  // The fix writes the user first and the message second, and this test fails
+  // against the old order (error comes back null).
+  //
+  // A *clean* read that maps to nothing: profile and workspace both answered,
+  // so this is the "still being set up" branch rather than the connection-error
+  // one, and no retry runs (see the test above).
+  it("keeps the workspace-not-ready explanation when a clean read maps to no workspace", async () => {
+    mocks.mapAppUserToUiUser.mockReturnValue(null);
+
+    renderApp();
+    await settle();
+
+    expect(mocks.getCurrentAppUserWithDiagnostics).toHaveBeenCalledOnce();
+
+    const state = useAuthStore.getState();
+    expect(state.user).toBeNull();
+    expect(state.pendingOnboarding).toBe(false);
+    // Not null: the whole point. Matched by content because the string carries
+    // a dev-only suffix under `import.meta.env.DEV`.
+    expect(state.error).not.toBeNull();
+    expect(state.error).toContain("Your workspace is still being set up");
+  });
+
+  // The other end of the same pairing. A GitHub signup that still owes the
+  // survey has no workspace on purpose, so it must reach /onboarding with no
+  // error — and the reordered writes must still clear the previous one (the
+  // store is seeded with "Old error" above), because that branch used to clear
+  // the error *before* setUser, which happened to work and should keep working.
+  it("leaves no error for a provider signup that still owes onboarding", async () => {
+    mocks.mapAppUserToUiUser.mockReturnValue(null);
+    mocks.isProviderSignup.mockReturnValue(true);
+    mocks.getCurrentAppUserWithDiagnostics.mockResolvedValue({
+      context: {
+        session: SESSION,
+        profile: { auth_signup_account_type: null },
+        defaultWorkspace: null,
+        workspaces: [],
+      },
+      diagnostics: {
+        profileFetchFailed: false,
+        defaultWorkspaceFetchFailed: false,
+        workspacesFetchFailed: false,
+      },
+    });
+
+    renderApp();
+    await settle();
+
+    expect(useAuthStore.getState()).toMatchObject({
+      user: null,
+      pendingOnboarding: true,
+      error: null,
+    });
   });
 
   // The splash used to be a gate: App returned it *instead of* the router tree,

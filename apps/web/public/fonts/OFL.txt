@@ -1,12 +1,18 @@
 SiteSurveyor — self-hosted webfonts and their licences
 ======================================================
 
-All five files in this directory are the LATIN SUBSET of a family published on
+All seven files in this directory are the LATIN SUBSET of a family published on
 Google Fonts, downloaded as woff2 and shipped byte for byte. Nothing was
 re-cut, re-subset, renamed inside the binary or otherwise altered here, so each
 file is the Original Version as distributed by Google Fonts, used under the SIL
 Open Font License, Version 1.1 (OFL). The licence text is reproduced in full at
 the bottom of this file.
+
+Two of them are italic cuts. Google Fonts serves each style of a family as its
+own file — there is no `ital` axis in the woff2 to set — so an italic file here
+is its own Original Version rather than a derivative of the roman beside it.
+That also means the style is chosen in CSS by the font-style descriptor on the
+@font-face rule, not by a font-variation-settings value.
 
 Keep that property when replacing a file. A re-subset done locally, or a file
 whose internal family name was changed, is a "Modified Version" under the OFL,
@@ -18,18 +24,38 @@ endpoint, asked with a modern-Chrome user agent so it answers with woff2 URLs)
 and copied without modification. Nothing in the app requests a font from the
 network at runtime: public/fonts/ is served from this origin.
 
-Files, and the family and axis each one carries
------------------------------------------------
-  manrope-latin-variable.woff2         Manrope          wght 200..800   (mounted 400..800)
-  inter-latin-variable.woff2           Inter            opsz 14..32, wght 100..900 (mounted 400..800)
-  ibm-plex-sans-latin-variable.woff2   IBM Plex Sans    wght 100..700   (mounted 400..700)
-  ibm-plex-mono-latin-400.woff2        IBM Plex Mono    Regular (400)
-  ibm-plex-mono-latin-500.woff2        IBM Plex Mono    Medium (500)
+The two italic files are the matches for the romans already here, not a newer
+generation of the family: each was asked for in the same css2 response that
+still serves the shipped roman, and the roman from that response hashes
+identically to the file in this directory (sha256, Inter and IBM Plex Sans
+both). So roman and italic are one build per family. Each was then opened with
+fontTools to check that the file really is an italic — post.italicAngle
+-9.3988 for Inter, -11.31 for Plex Sans, with the OS/2 fsSelection and head
+macStyle italic bits set — and that its axes and latin character coverage match
+the roman's, rather than trusting the descriptor or the URL's filename.
 
-Manrope, Inter and IBM Plex Sans are variable fonts, so one file per family
-covers the whole weight axis the app uses. IBM Plex Mono has no variable cut,
-hence one static file per weight. The mates are declared in ../../src/index.css
-and the default face is preloaded in ../../index.html.
+Files, and the family, style and axis each one carries
+------------------------------------------------------
+  manrope-latin-variable.woff2               Manrope        roman   wght 200..800            (mounted 400..800)
+  inter-latin-variable.woff2                 Inter          roman   opsz 14..32, wght 100..900 (mounted 400..800)
+  inter-latin-variable-italic.woff2          Inter          italic  opsz 14..32, wght 100..900 (mounted 400..800)
+  ibm-plex-sans-latin-variable.woff2         IBM Plex Sans  roman   wght 100..700            (mounted 400..700)
+  ibm-plex-sans-latin-variable-italic.woff2  IBM Plex Sans  italic  wght 100..700            (mounted 400..700)
+  ibm-plex-mono-latin-400.woff2              IBM Plex Mono  roman   Regular (400)
+  ibm-plex-mono-latin-500.woff2              IBM Plex Mono  roman   Medium (500)
+
+Manrope, Inter and IBM Plex Sans are variable fonts, so one file per family and
+style covers the whole weight axis the app uses. IBM Plex Mono has no variable
+cut, hence one static file per weight. The faces are declared in
+../../src/index.css and the default face, Manrope roman, is preloaded in
+../../index.html.
+
+Manrope ships a roman only: the family has no italic cut upstream, and Google
+Fonts answers an ital request for it with a 400 "family not found". IBM Plex
+Mono does have italic cuts but nothing in the app sets italic on monospace, so
+no mono italic file is shipped — a face nothing can select would be an orphan
+here. Where a family has no italic, its italic text renders upright rather than
+synthetically slanted (font-synthesis: none); no italic file is preloaded.
 
 Copyright lines and licence, per family
 ---------------------------------------
@@ -44,20 +70,23 @@ the string compiled into the shipped binary differs, it is quoted after it.
       "Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope)"
     Licence: SIL Open Font License, Version 1.1
     Google Fonts cut: family Manrope, font version 4.505, latin subset
+    No italic file: the family publishes none.
 
   Inter
     Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
-    Copyright compiled into inter-latin-variable.woff2 (v4.001):
+    Copyright compiled into both inter-latin-variable.woff2 and
+    inter-latin-variable-italic.woff2 (v4.001):
       "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)"
     Licence: SIL Open Font License, Version 1.1
-    Google Fonts cut: family Inter, font version 4.001;git-66647c0bb, latin subset
+    Google Fonts cut: family Inter, roman and italic, font version 4.001;git-66647c0bb, latin subset
 
   IBM Plex Sans
     Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
-    Copyright compiled into ibm-plex-sans-latin-variable.woff2 (v3.201):
+    Copyright compiled into both ibm-plex-sans-latin-variable.woff2 and
+    ibm-plex-sans-latin-variable-italic.woff2 (v3.201):
       "Copyright 2019 IBM Corp. All rights reserved."
     Licence: SIL Open Font License, Version 1.1
-    Google Fonts cut: family IBM Plex Sans, font version 3.201, latin subset
+    Google Fonts cut: family IBM Plex Sans, roman and italic, font version 3.201, latin subset
 
   IBM Plex Mono
     Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
@@ -65,6 +94,8 @@ the string compiled into the shipped binary differs, it is quoted after it.
       "Copyright 2017 IBM Corp. All rights reserved."
     Licence: SIL Open Font License, Version 1.1
     Google Fonts cut: family IBM Plex Mono, font version 2.3, latin subset (both weights)
+    No italic file: the cuts exist upstream, but no rule in the app sets
+    italic on monospace, so nothing would select one.
 
 
 -----------------------------------------------------------

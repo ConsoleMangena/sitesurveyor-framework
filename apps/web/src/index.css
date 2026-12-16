@@ -34,6 +34,37 @@
    actually uses, which keeps `font-weight` requests outside that range
    resolving to the nearest edge exactly as the previous static faces did.
 
+   Italics are real files, not synthesis. Inter and IBM Plex Sans each carry
+   a second latin woff2 in the italic style, so the AI blockquotes, the chat
+   reply quote, the roster line and the portfolio bio placeholder slant in
+   whatever family the reader picked — before this, `font-synthesis: none`
+   (further down) refused to fake them and they rendered upright. (The
+   default face is the exception; see the next paragraph.) Both
+   italic files come from the same css2 response as their roman sibling, so
+   each family is one build: same version string, same axes, same 230-odd
+   character latin cmap. Decompressing them confirms the slant is drawn, not
+   flagged: post.italicAngle -9.3988 for Inter and -11.31 for Plex, with the
+   OS/2 and macStyle italic bits set. Note they carry wght (and, for Inter,
+   opsz) but no `ital` axis — Google publishes a file per style rather than
+   one file with an italic axis, which is why the style lives in the
+   font-style descriptor here and not in font-variation-settings.
+
+   What a file of ours still does not slant:
+   Manrope, the default, has no italic cut at all — an ital request for the
+   family answers 400 from the CSS API — so italic text set in Manrope
+   renders upright. Font matching stays inside the chosen family, so it does
+   not borrow a neighbour's italic; all it can do is use the roman.
+   `--font-system` is the reader's own stack and brings its own italic, a
+   real OS face rather than anything synthesised. IBM Plex Mono does have
+   italic cuts, but nothing in the app asks for italic monospace, so no mono
+   italic file ships.
+
+   Italics are deliberately not preloaded: the first paint is roman, and a
+   browser only fetches an @font-face once something renders in it. The one
+   exception worth knowing is inline code inside an italic AI blockquote,
+   which lands on roman Plex Mono and reads upright — acceptable, and
+   cheaper than a file that would exist for that case alone.
+
    A rule alone costs nothing: browsers fetch an @font-face only when
    something renders in it, so Inter and Plex ride in with the
    appearance-drawer choice that asks for them and never load for anyone
@@ -61,12 +92,38 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Inter's italic. Same response as the roman above, so it is the same 4.001
+   build and declares the same 400..800 window; the file itself spans
+   100..900 with an opsz axis, exactly like the Roman. */
+@font-face {
+  font-family: 'Inter';
+  font-style: italic;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/inter-latin-variable-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @font-face {
   font-family: 'IBM Plex Sans';
   font-style: normal;
   font-weight: 400 700;
   font-display: swap;
   src: url('/fonts/ibm-plex-sans-latin-variable.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Plex Sans italic: 3.201, the same build as the roman, wght 100..700 in the
+   file and 400..700 mounted here. Google's CSS also stamps
+   `font-stretch: 100%` on this face; decompressed, the file carries only the
+   wght axis, so there is no width range to declare and the descriptor is
+   left off (`normal` is what the file is). */
+@font-face {
+  font-family: 'IBM Plex Sans';
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-sans-latin-variable-italic.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
@@ -229,6 +286,15 @@
   letter-spacing: 0.01em;
   color-scheme: light;
   background: var(--bg);
+  /* No synthetic bold or oblique: a face the webfont does not carry is not
+     faked by slanting or smearing the roman. That is why italic markup needs
+     a real italic file — and now two families have one: Inter and IBM Plex
+     Sans (see the @font-face rules above). Manrope, the default, has no
+     italic cut upstream, so italic text set in it renders upright rather
+     than sheared; `--font-system` brings its own italic from the OS, which is
+     a real face and needs no help from here. Left as it was on purpose: a 9px
+     synthetic oblique reads as a rendering fault, and the upright is the
+     honest fallback. */
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;

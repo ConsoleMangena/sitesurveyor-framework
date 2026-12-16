@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import AuthBackground from "../AuthBackground";
 import SessionExpiredBanner from "../SessionExpiredBanner";
+import AuthStoreNotice from "./AuthStoreNotice";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { cn } from "@/lib/utils";
 
@@ -89,6 +90,7 @@ export default function AuthShell({
               meets this page, so the reason is stated in the column, above
               the form, rather than as an overlay over it. */}
           <SessionExpiredBanner />
+          <AuthStoreNotice />
 
           {children}
         </div>
