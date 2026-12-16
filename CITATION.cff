@@ -9,9 +9,10 @@ abstract: >-
   sign-in, stablecoin settlement and a wallet-signed SHA-256 anchor for each
   delivered file recorded in an append-only ledger. An AI assistant reaches the same
   records only through a typed, allowlisted tool surface, reads its own writes back
-  and confirms destructive operations. Ships a service marketplace and
-  earth-observation views alongside; in the accompanying paper both are named as
-  surfaces without a research claim, and the raster engine appears as an appendix.
+  and confirms destructive operations. The raster engine that produces most of the
+  anchored files runs in a desktop sandbox and appears as an appendix to the
+  accompanying paper; the service marketplace earlier versions of this software
+  shipped has been removed from the schema rather than hidden.
 authors:
   - family-names: Mangena
     given-names: Consolation
