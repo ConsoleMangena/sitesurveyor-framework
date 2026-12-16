@@ -30,15 +30,15 @@
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
     <!--
-      WebView2 travels as a framework dependency rather than being installed by
-      the app: the Store publishes that framework, so a customer who already has
-      it downloads nothing, and one who does not gets it from the Store itself.
-      This is also what makes the package install with no internet connection.
+      No WebView2 PackageDependency, deliberately. The Evergreen runtime is a
+      Win32 install, not a framework package: a package that declares
+      Microsoft.WebView2 (or Microsoft.WebView2Runtime) fails with 0x80073CF3
+      "depends on a framework that could not be found" on any machine where Edge
+      installed the runtime the ordinary way, and no such package exists in the
+      Store for Windows to supply. Windows 11 and every Windows 10 with Edge ship
+      the runtime, which is the one the shell renders in, so the dependency bought
+      nothing and cost installability.
     -->
-    <PackageDependency
-      Name="Microsoft.WebView2"
-      MinVersion="1.0.2210.55"
-      Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
   </Dependencies>
 
   <Resources>

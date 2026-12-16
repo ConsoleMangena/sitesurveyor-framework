@@ -14,8 +14,9 @@ This directory is the third option, and the one the report itself recommends.
 
 ## What is already here
 
-- `AppxManifest.xml`: the package manifest, with `runFullTrust`, the WebView2
-  framework dependency, and placeholders for the four values Partner Center owns.
+- `AppxManifest.xml`: the package manifest, with `runFullTrust` and placeholders
+  for the four values Partner Center owns. It declares no WebView2 dependency —
+  see "No WebView2 dependency" below.
 - `build-msix.ps1`: stages the release binary and tile assets, fills the
   manifest, runs `makeappx.exe` from the installed Windows SDK, and optionally
   signs with a `.pfx` for local installation.
@@ -130,9 +131,15 @@ supabase storage cp "apps/desktop/src-tauri/target/release/bundle/msix/SiteSurve
   `Packages\<PackageFullName>\LocalCache\Local\...`. Server-side workspace data is
   unaffected, but anything the shell keeps on disk (connection settings, a local
   engine workspace) moves with it.
-- **The version must be four parts.** `tauri.conf.json` says `2.2.1`; the script
-  writes `2.2.1.0`. Every resubmission needs a higher version, and Partner Center
+- **The version must be four parts.** `tauri.conf.json` says `2.3.0`; the script
+  writes `2.3.0.0`. Every resubmission needs a higher version, and Partner Center
   refuses a lower package version than the last one accepted.
-- **WebView2 is not bundled.** The manifest declares the framework dependency,
-  which the Store resolves. That is what allows an offline install, and it keeps
-  the package at 20 MB instead of 150 MB.
+- **No WebView2 dependency.** The manifest used to declare
+  `<PackageDependency Name="Microsoft.WebView2" …>`, on the theory that the Store
+  would supply the framework. It does not: the Evergreen runtime is a Win32
+  install, no matching framework package exists on a machine where Edge put the
+  runtime down the ordinary way, and installation failed with `0x80073CF3`
+  ("depends on a framework that could not be found"). The dependency is gone.
+  The shell renders in the Evergreen runtime, which Windows 11 and every Windows
+  10 with Edge already have; nothing is bundled, so the package stays at 10.4 MB
+  instead of 150 MB.
