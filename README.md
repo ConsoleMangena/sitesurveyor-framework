@@ -95,27 +95,27 @@ your own accounts as described below.
 
 ## Download
 
-Users can grab the desktop app from the
-[latest GitHub release](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest),
-which always carries the newest installers. Prebuilt files are attached to every release (releases
-are cut from `v*` tags):
+The current release is [v2.3.0](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/tag/v2.3.0).
+Releases are cut from `v*` tags and every one carries its installers, so an older version is a tag
+away on the [releases page](https://github.com/ConsoleMangena/sitesurveyor-framework/releases).
 
 | File | What it is |
 | --- | --- |
-| [Web app (zip)](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest/download/sitesurveyor-web.zip) | The built React bundle (`dist/`), ready to host on any static server |
-| [Windows package](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest) | `SiteSurveyor_<version>_x64.msix`, the Microsoft Store package — the Store signs it, hosts it and updates it. The `.msi` and NSIS `-setup.exe` still ship in the same release, because the in-app updater installs from them
-| [macOS installers](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest) | `.dmg` / `.app`, Apple silicon and Intel |
-| [Linux installers](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/latest) | `.deb`, `.rpm` and `.AppImage`, 64-bit |
+| [Windows installer (MSI)](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/download/v2.3.0/SiteSurveyor_2.3.0_x64_en-US.msi) | `SiteSurveyor_2.3.0_x64_en-US.msi`, 20.5 MB — the Windows build the in-app updater installs from. The NSIS `SiteSurveyor_2.3.0_x64-setup.exe` sits beside it in the same release |
+| [Web app (zip)](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/download/v2.3.0/sitesurveyor-web.zip) | The built React bundle (`dist/`), ready to host on any static server |
+| [macOS installers](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/tag/v2.3.0) | `SiteSurveyor_2.3.0_x64.dmg` (Intel) and `SiteSurveyor_2.3.0_aarch64.dmg` (Apple silicon) |
+| [Linux installers](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/tag/v2.3.0) | `.deb`, `.rpm` and `.AppImage`, 64-bit |
 | `latest.json` | The updater manifest every installed app polls. Each entry carries a minisign signature the app verifies before installing; the release fails if the manifest does not cover all four targets (Windows x64, macOS arm64, macOS x64, Linux x64) |
+| Microsoft Store package (MSIX) | `SiteSurveyor_<version>_x64.msix`, which the Store signs, hosts and updates. Not part of v2.3.0: the release job builds it only once the Product identity assigned in Partner Center is set as the `MSIX_*` repository variables |
 
-The direct link above resolves to the asset of the current release; the [releases page](https://github.com/ConsoleMangena/sitesurveyor-framework/releases)
-lists every version. Installers are built for Windows (64-bit), macOS (Apple silicon and Intel) and
-Linux (64-bit), and their filenames carry the app version, so take them from the release page. The
-MSIX is signed by the Microsoft Store, which is the only route that needs no certificate of our own;
-the `.msi`, `.exe`, `.dmg`, `.deb` and `.AppImage` are **not** code-signed, and only the updater
-payload is, with the minisign key bundled in the app and verified before an update installs. A first
-launch of an unsigned build therefore asks for a confirmation — Gatekeeper on macOS, SmartScreen on
-Windows. The desktop shell is a wrapper around
+Every asset URL has the same shape —
+`releases/download/v<version>/<asset>` — so linking a new version is a matter of changing the tag.
+Installers are built for Windows (64-bit), macOS (Apple silicon and Intel) and Linux (64-bit), and
+their filenames carry the app version. The MSIX is signed by the Microsoft Store, which is the only
+route that needs no certificate of our own; the `.msi`, `.exe`, `.dmg`, `.deb` and `.AppImage` are
+**not** code-signed, and only the updater payload is, with the minisign key bundled in the app and
+verified before an update installs. A first launch of an unsigned build therefore asks for a
+confirmation — Gatekeeper on macOS, SmartScreen on Windows. The desktop shell is a wrapper around
 the web app,
 so either surface uses the same workspace and the same account — with one difference that matters:
 the Sandbox is in the desktop app only, because it needs the engine container, and the desktop app

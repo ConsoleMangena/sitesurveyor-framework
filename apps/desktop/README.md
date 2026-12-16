@@ -87,7 +87,13 @@ Beyond the window and installers, the shell now provides (all granted in
 
 Releases are built and signed by `.github/workflows/desktop-release.yml`
 (tauri-action, minisign-signed updater payloads, `latest.json` on the GitHub
-release).
+release). A release's assets sit at one predictable shape —
+`https://github.com/ConsoleMangena/sitesurveyor-framework/releases/download/v<version>/<asset>` —
+so v2.3.0's Windows installer is
+[`SiteSurveyor_2.3.0_x64_en-US.msi`](https://github.com/ConsoleMangena/sitesurveyor-framework/releases/download/v2.3.0/SiteSurveyor_2.3.0_x64_en-US.msi).
+The MSIX appears beside it in the same release once the Partner Center identity
+is set as the `MSIX_*` repository variables; until then the `msix` job is
+skipped, not failed.
 
 ## The Sandbox engine
 

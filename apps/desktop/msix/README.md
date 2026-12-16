@@ -92,14 +92,18 @@ file must not be submitted anywhere.
 
 ### The download link
 
-If the package is also published outside the Store, keep one shape for it:
+The Store serves the package it certifies. Everywhere else, the link that exists without any upload
+step is the release asset, and its shape never changes:
 
 ```text
-https://<project>.supabase.co/storage/v1/object/public/downloads/v<version>/SiteSurveyor_<version>_x64.msix
+https://github.com/ConsoleMangena/sitesurveyor-framework/releases/download/v<version>/SiteSurveyor_<version>_x64.msix
 ```
 
-Two conditions decide whether that URL serves a file, and both are easy to get
-wrong:
+For v2.3.0 that URL does not resolve yet — the `msix` job is skipped while the `MSIX_*` variables are
+unset, so the file is simply not in the release.
+
+A mirror (the `downloads` bucket on Supabase, say) is optional, and then two conditions decide
+whether the public URL serves a file. Both are easy to get wrong:
 
 1. the `downloads` bucket must be **public** — a private bucket answers the
    public URL with `{"statusCode":"404","error":"not_found",…,"code":"NoSuchKey"}`,
