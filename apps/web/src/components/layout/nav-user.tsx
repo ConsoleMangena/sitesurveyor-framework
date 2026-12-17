@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { BadgeCheck, ChevronsUpDown, GraduationCap, Info, LogOut, ShieldCheck, Store } from "lucide-react";
+import { BadgeCheck, ChevronsUpDown, FileText, Info, LogOut, ShieldCheck } from "lucide-react";
 
 import {
   AccountMenu,
@@ -23,7 +23,7 @@ import {
 import { getWorkspaceShellAccountLabel } from "@/features/workspace/account";
 import { signOut as signOutSession } from "@/lib/auth/session";
 import { useAuthStore } from "@/lib/auth/auth-store";
-import { isDesktopShell } from "@/lib/platform";
+import { WHITE_PAPER_URL } from "@/config/links";
 import type { UiUser } from "@/features/workspace/types";
 
 type NavUserProps = {
@@ -59,11 +59,6 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
     setMobileMenuOpen(false);
     setOpenMobile(false);
     onProfile();
-  };
-
-  const handleMarket = () => {
-    setMobileMenuOpen(false);
-    setOpenMobile(false);
   };
 
   return (
@@ -116,26 +111,16 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
                   <ShieldCheck className="size-4 shrink-0 text-muted-foreground" />
                   <span>Account security</span>
                 </Link>
-                {!isDesktopShell() && (
-                  <>
-                    <Link
-                      to="/market"
-                      onClick={handleMarket}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent text-start transition-colors"
-                    >
-                      <Store className="size-4 shrink-0 text-muted-foreground" />
-                      <span>Surveyor's Market</span>
-                    </Link>
-                    <Link
-                      to="/academy"
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent text-start transition-colors"
-                    >
-                      <GraduationCap className="size-4 shrink-0 text-muted-foreground" />
-                      <span>Academy</span>
-                    </Link>
-                  </>
-                )}
+                <a
+                  href={WHITE_PAPER_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent text-start transition-colors"
+                >
+                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  <span>White paper</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => {
@@ -211,21 +196,11 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
                 label="Account security"
                 to="/account/security"
               />
-              {!isDesktopShell() && (
-                <>
-                  <AccountMenuItem
-                    icon={Store}
-                    label="Surveyor's Market"
-                    to="/market"
-                    onClick={handleMarket}
-                  />
-                  <AccountMenuItem
-                    icon={GraduationCap}
-                    label="Academy"
-                    to="/academy"
-                  />
-                </>
-              )}
+              <AccountMenuItem
+                icon={FileText}
+                label="White paper"
+                href={WHITE_PAPER_URL}
+              />
               <AccountMenuItem
                 icon={Info}
                 label="About"

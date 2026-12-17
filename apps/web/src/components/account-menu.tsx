@@ -48,16 +48,18 @@ export function AccountMenuAvatar({
   );
 }
 
-/** One menu row: leading icon, label, and either a route or a handler. */
+/** One menu row: leading icon, label, and a route, an external link, or a handler. */
 export function AccountMenuItem({
   icon: Icon,
   label,
   to,
+  href,
   onClick,
 }: {
   icon: LucideIcon;
   label: ReactNode;
   to?: string;
+  href?: string;
   onClick?: () => void;
 }) {
   if (to) {
@@ -67,6 +69,17 @@ export function AccountMenuItem({
           <Icon />
           {label}
         </Link>
+      </DropdownMenuItem>
+    );
+  }
+
+  if (href) {
+    return (
+      <DropdownMenuItem asChild>
+        <a href={href} target="_blank" rel="noreferrer" onClick={onClick}>
+          <Icon />
+          {label}
+        </a>
       </DropdownMenuItem>
     );
   }

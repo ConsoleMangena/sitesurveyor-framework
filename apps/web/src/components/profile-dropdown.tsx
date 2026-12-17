@@ -1,9 +1,9 @@
-import { CreditCard, GraduationCap, Settings, ShieldCheck, Store, User } from "lucide-react";
+import { CreditCard, FileText, Settings, ShieldCheck, User } from "lucide-react";
 
 import { AccountMenu, AccountMenuAvatar, AccountMenuItem } from "@/components/account-menu";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/lib/auth/auth-store";
-import { isDesktopShell } from "@/lib/platform";
+import { WHITE_PAPER_URL } from "@/config/links";
 import type { UiUser, WorkspaceView } from "@/features/workspace/types";
 
 interface ProfileDropdownProps {
@@ -66,12 +66,11 @@ export function ProfileDropdown({
         label="Account security"
         to="/account/security"
       />
-      {!isDesktopShell() && (
-        <>
-          <AccountMenuItem icon={Store} label="Public Market" to="/market" />
-          <AccountMenuItem icon={GraduationCap} label="Academy" to="/academy" />
-        </>
-      )}
+      <AccountMenuItem
+        icon={FileText}
+        label="White paper"
+        href={WHITE_PAPER_URL}
+      />
     </AccountMenu>
   );
 }

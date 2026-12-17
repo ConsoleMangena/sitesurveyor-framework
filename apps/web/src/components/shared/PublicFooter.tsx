@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
 import { BrandMark } from "../brand/BrandMark.tsx";
+import { WHITE_PAPER_URL } from "@/config/links";
 
 /**
  * Minimal footer for the last public chrome (the shared-survey token view):
- * the brand, the tagline and the product line. The marketing links are gone
+ * the brand, the tagline and the product line, plus the paper link. The marketing links are gone
  * with the public site; the description surfaces live in their own
  * repositories (sitesurveyor-portfolio, sitesurveyor-marketplace,
  * sitesurveyor-academy).
@@ -23,6 +24,7 @@ export function PublicFooter() {
       </div>
       <div className="public-site-footer-bottom">
         <span>A product of <strong>Eineva Incorporated</strong></span>
+        <a href={WHITE_PAPER_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">White paper</a>
         <span>© {new Date().getFullYear()} SiteSurveyor</span>
       </div>
     </footer>
