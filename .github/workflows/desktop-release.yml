@@ -121,7 +121,7 @@ jobs:
           prerelease: false
   msix:
     # The Microsoft Store rejected the MSI submission under policy 10.2.9: an
-    # installer has to be signed by a certificate that chains to the Microsoft
+    # installer has to be signed by a certificate chaining to the Microsoft
     # Trusted Root Program, and that signing route is not open to this
     # publisher. The Store signs an MSIX for you and hosts it, so the store
     # package is what Windows users download.
@@ -170,11 +170,14 @@ jobs:
             if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
               printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
             fi
+            printf 'VITE_STORE_BUILD=1\n'
           } > apps/web/.env
 
       # The binary only: makeappx assembles the package, so the MSI and NSIS
       # bundles the matrix job already built would be wasted work here.
       - name: Compile the desktop binary
+        env:
+          VITE_STORE_BUILD: "1"
         run: npm --prefix apps/desktop run tauri -- build --no-bundle
 
       - name: Fill the package identity

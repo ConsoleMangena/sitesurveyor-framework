@@ -279,16 +279,27 @@ fn show_notification(app: AppHandle, title: String, body: String) -> Result<(), 
         .map_err(|e| e.to_string())
 }
 
+/// Whether this binary was built for the Microsoft Store MSIX package, where
+/// the Store owns updates and `WindowsApps` is read-only.
+fn is_store_build() -> bool {
+    matches!(option_env!("VITE_STORE_BUILD"), Some("1" | "true"))
+}
+
 /// Build the system-tray icon with its menu.
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let menu = Menu::with_items(
-        app,
-        &[
-            &MenuItemBuilder::with_id("open", "Open SiteSurveyor").build(app)?,
-            &MenuItemBuilder::with_id("update", "Check for updates").build(app)?,
-            &MenuItemBuilder::with_id("quit", "Quit").build(app)?,
-        ],
-    )?;
+    let open_item = MenuItemBuilder::with_id("open", "Open SiteSurveyor").build(app)?;
+    let update_item = (!is_store_build())
+        .then(|| MenuItemBuilder::with_id("update", "Check for updates").build(app))
+        .transpose()?;
+    let quit_item = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
+
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![&open_item];
+    if let Some(ref item) = update_item {
+        items.push(item);
+    }
+    items.push(&quit_item);
+
+    let menu = Menu::with_items(app, &items)?;
     let mut tray = TrayIconBuilder::new().menu(&menu);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());

@@ -61,10 +61,13 @@ jobs:
             if [ -n "${VITE_PUBLIC_APP_URL:-}" ]; then
               printf 'VITE_PUBLIC_APP_URL=%s\n' "$VITE_PUBLIC_APP_URL"
             fi
+            printf 'VITE_STORE_BUILD=1\n'
           } > apps/web/.env
 
       # Only the binary: makeappx assembles the package.
       - name: Compile the desktop binary
+        env:
+          VITE_STORE_BUILD: "1"
         run: npm --prefix apps/desktop run tauri -- build --no-bundle
 
       # Fails loudly rather than skipping: a dispatch is a person asking for a

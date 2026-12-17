@@ -13,9 +13,13 @@ let checking = false;
 /**
  * Check for a desktop update once. Returns a short status string for logging;
  * never throws — an update failure must not block the app.
+ *
+ * Microsoft Store MSIX builds set `VITE_STORE_BUILD=1` so updates come from
+ * the Store rather than writing into the immutable `WindowsApps` package.
  */
 export async function checkForDesktopUpdate(): Promise<"none" | "updated" | "skipped" | "error"> {
-  if (!isTauri() || checking) return "none";
+  const storeBuild = import.meta.env.VITE_STORE_BUILD;
+  if (!isTauri() || checking || storeBuild === "1" || storeBuild === "true") return "none";
   checking = true;
   try {
     const updater = await loadUpdater();
