@@ -284,11 +284,17 @@ opening a public issue.
 
 ## Citing
 
-If you use SiteSurveyor in research, cite the preprint (see [CITATION.cff](CITATION.cff)):
+If you use SiteSurveyor in research, cite the preprint (Harvard style; the machine-readable form is
+[CITATION.cff](CITATION.cff)):
 
-> Mangena, C. (2026). *SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and
-> Verifiable Surveying Systems*. Eineva Labs. See the preprint at
-> https://sitesurveyor.tech/paper/sitesurveyor-preprint.pdf
+> Mangena, C. (2026) ‘SiteSurveyor: a hybrid on-chain/off-chain architecture for secure and
+> verifiable surveying systems’. Zenodo. Available at: https://doi.org/10.5281/zenodo.24288094
+> (Accessed: 16 December 2026).
+
+For the software itself:
+
+> Mangena, C. (2026) *SiteSurveyor Framework* [Computer software]. Eineva Incorporated. Available at:
+> https://github.com/ConsoleMangena/sitesurveyor-framework (Accessed: 16 December 2026).
 
 ## License
 

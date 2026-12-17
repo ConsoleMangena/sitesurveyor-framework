@@ -34,6 +34,7 @@ keywords:
 preferred-citation:
   type: article
   title: "SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems"
+  doi: "10.5281/zenodo.24288094"
   authors:
     - family-names: Mangena
       given-names: Consolation
