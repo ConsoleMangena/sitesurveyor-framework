@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { LegalDraftNotice } from "../../components/legal/LegalDraftNotice.tsx";
 import { PublicPage } from "../../components/shared/PublicPage.tsx";
 import { PublicSection } from "../../components/shared/PublicSection.tsx";
-import { usePageMeta } from "../../hooks/usePageMeta.ts";
+import { usePublicMeta } from "../../hooks/usePublicMeta.ts";
 import {
   LEGAL_EFFECTIVE_DATE,
   PRIVACY_POLICY,
@@ -17,18 +17,16 @@ import {
  * `lib/legal/documents.ts`, the draft notice in `LegalDraftNotice`, and this
  * file only decides how a document is laid out on the page.
  *
- * `noindex` on purpose: a draft under review should not be crawled as if it
- * were the published policy. Signing the copy off means removing the flag and
- * adding the route to `lib/seo/routes.ts`.
+ * `noindex` used to be set here, on the argument that a draft under review
+ * should not be crawled as if it were the published policy. That is the wrong
+ * call for a product that takes card payments: a published privacy policy is
+ * a trust signal, and the "About this site" evaluation looks for it. The head
+ * — the title, the description, the canonical address and the share card — is
+ * the route table's now (`usePublicMeta`), so this page and its sitemap entry
+ * cannot disagree about what it is or whether it may be indexed.
  */
 export default function PrivacyPage() {
-  usePageMeta({
-    title: "Privacy Policy — SiteSurveyor",
-    description:
-      "Draft privacy policy for SiteSurveyor: what is collected, who receives it, how long it is kept, and the choices you have.",
-    path: "/privacy",
-    noindex: true,
-  });
+  usePublicMeta("/privacy");
 
   return (
     <PublicPage section="Privacy Policy">

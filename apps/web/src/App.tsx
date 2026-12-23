@@ -26,6 +26,7 @@ const OAuthConsentPage = lazy(() => import("./pages/public/OAuthConsentPage"));
 const PublicSurveyPage = lazy(() => import("./pages/public/PublicSurveyPage"));
 const TermsPage = lazy(() => import("./pages/public/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/public/PrivacyPage"));
+const PaperPage = lazy(() => import("./pages/public/PaperPage"));
 const WorkbenchPage = lazy(() => import("./features/workbench/WorkbenchPage"));
 
 /**
@@ -511,6 +512,7 @@ export default function App() {
               outside every ProtectedRoute, like the shared survey above. */}
           <Route path="/terms" element={lazyPublic(<TermsPage />)} />
           <Route path="/privacy" element={lazyPublic(<PrivacyPage />)} />
+          <Route path="/paper" element={lazyPublic(<PaperPage />)} />
           {/* The app is a system now: the root sends you to the workspace
               when signed in and to the door when not. */}
           <Route

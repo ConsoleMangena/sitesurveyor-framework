@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { LegalDraftNotice } from "../../components/legal/LegalDraftNotice.tsx";
 import { PublicPage } from "../../components/shared/PublicPage.tsx";
 import { PublicSection } from "../../components/shared/PublicSection.tsx";
-import { usePageMeta } from "../../hooks/usePageMeta.ts";
+import { usePublicMeta } from "../../hooks/usePublicMeta.ts";
 import {
   LEGAL_EFFECTIVE_DATE,
   TERMS_OF_SERVICE,
@@ -18,18 +18,16 @@ import {
  * `PublicSection`) because this is a page a signed-out visitor reads, and the
  * measure is held to a prose width at every size — the 390 px case included.
  *
- * `noindex` on purpose: a draft under review should not be crawled as if it
- * were the published terms. When the copy is signed off, removing the flag and
- * adding the route to `lib/seo/routes.ts` is what puts it in the sitemap.
+ * `noindex` used to be set here, on the argument that a draft under review
+ * should not be crawled as if it were the published terms. That is the wrong
+ * call for a product that takes card payments: published terms are a trust
+ * signal, and the "About this site" evaluation looks for them. The head — the
+ * title, the description, the canonical address and the share card — is the
+ * route table's now (`usePublicMeta`), so this page and its sitemap entry
+ * cannot disagree about what it is or whether it may be indexed.
  */
 export default function TermsPage() {
-  usePageMeta({
-    title: "Terms of Service — SiteSurveyor",
-    description:
-      "Draft terms for using SiteSurveyor: your account, workspace data, payments, AI features, survey accuracy and liability.",
-    path: "/terms",
-    noindex: true,
-  });
+  usePublicMeta("/terms");
 
   return (
     <PublicPage section="Terms of Service">

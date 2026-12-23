@@ -1,12 +1,17 @@
 {
+  "id": "/",
   "name": "SiteSurveyor",
   "short_name": "SiteSurveyor",
-  "description": "Offline-first survey workspace for marketplace and survey operations.",
-  "start_url": ".",
+  "description": "One open workspace that runs a survey job from quote to cash, with the crew, site files and evidence connected throughout.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#d92d20",
   "orientation": "portrait-primary",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["productivity", "business"],
+  "background_color": "#fafafb",
+  "theme_color": "#fafafb",
   "icons": [
     {
       "src": "logo.svg",
