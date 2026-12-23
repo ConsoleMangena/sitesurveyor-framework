@@ -9,9 +9,6 @@ import {
   Building2,
   Pencil,
   Trash2,
-  ClipboardList,
-  ListChecks,
-  ScrollText,
 } from "lucide-react";
 
 import PageLoader from "@/components/PageLoader.tsx";
@@ -25,7 +22,15 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardAction } from "@/components/ui/card";
+import { MainCard } from "@/components/ui/main-card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { PageForm } from "@/components/templates/PageForm.tsx";
 import { ComboboxField } from "@/components/templates/ComboboxField.tsx";
 import { composerInput, composerPad } from "@/components/templates/composerStyles.ts";
@@ -163,269 +168,229 @@ function QuoteDetail({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-6">
           {/* ── Quote Details ────────────────────────────── */}
-          <Card className="shadow-none border-border/60">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                  <ClipboardList size={15} />
-                </div>
-                <div>
-                  <CardTitle className="text-base">Quote details</CardTitle>
-                  <CardDescription>
-                    {editing && isDraft
-                      ? "Changes apply to this draft only."
-                      : "Number, client and validity."}
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {editing && isDraft ? (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-quote-number">Quote number</Label>
-                      <Input
-                        id="edit-quote-number"
-                        value={editDraft.quote_number}
-                        onChange={(e) => onEditDraftChange({ quote_number: e.target.value })}
-                        className={composerInput}
-                      />
-                    </div>
-                    <ComboboxField
-                      label="Client"
-                      value={editDraft.organization_id}
-                      onChange={(v) => onEditDraftChange({ organization_id: v })}
-                      options={organizations.map((org) => ({
-                        value: org.id,
-                        label: org.name,
-                      }))}
-                      placeholder="Select client"
-                      emptyText="No clients found."
-                      optional
-                      optionalLabel="No client"
-                    />
-                    <ComboboxField
-                      label="Project"
-                      value={editDraft.project_id}
-                      onChange={(v) => onEditDraftChange({ project_id: v })}
-                      options={projectOptions.map((p) => ({
-                        value: p.id,
-                        label: p.name,
-                      }))}
-                      placeholder="Select project"
-                      emptyText="No projects found."
-                      optional
-                      optionalLabel="No project"
-                    />
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-quote-issue">Issue date</Label>
-                      <Input
-                        id="edit-quote-issue"
-                        type="date"
-                        value={editDraft.issue_date}
-                        onChange={(e) => onEditDraftChange({ issue_date: e.target.value })}
-                        className={composerInput}
-                      />
-                    </div>
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="edit-quote-expires">Expires on</Label>
-                      <Input
-                        id="edit-quote-expires"
-                        type="date"
-                        value={editDraft.expires_on}
-                        onChange={(e) => onEditDraftChange({ expires_on: e.target.value })}
-                        className={composerInput}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <Button variant="outline" size="sm" onClick={onCancelEdit} disabled={savingDetails}>
-                      Cancel
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={onSaveDetails}
-                      disabled={savingDetails || !editDraft.quote_number.trim()}
-                      className="gap-1.5"
-                    >
-                      {savingDetails ? "Saving..." : <Save size={14} />}
-                      Save Details
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Bill To
-                    </p>
-                    <p className="mt-1 truncate text-sm font-medium text-foreground" title={quote.client}>
-                      {quote.client}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Project
-                    </p>
-                    <p className="mt-1 truncate text-sm font-medium text-foreground" title={quote.project || "—"}>
-                      {quote.project || "—"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Date Issued
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-foreground">
-                      {formatDate(quote.date)}
-                    </p>
-                    {quote.expiresOn && (
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        Expires {formatDate(quote.expiresOn)}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* ── Line Items ───────────────────────────────── */}
-          <Card className="shadow-none border-border/60">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                  <ListChecks size={15} />
-                </div>
-                <div>
-                  <CardTitle className="text-base">Line items</CardTitle>
-                  <CardDescription>
-                    Services and products included in this quote.
-                  </CardDescription>
-                </div>
-              </div>
-              <CardAction>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onAdd}
-                  className="h-8 gap-1"
-                >
-                  <Plus size={14} />
-                  Add item
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              <LineItemsEditor
-                items={items}
-                onChange={onChange}
-                onAdd={onAdd}
-                onRemove={onRemove}
-                showTotals={false}
-                bare
-              />
-            </CardContent>
-          </Card>
-
-          {/* ── Additional Info ──────────────────────────── */}
-          <Card className="shadow-none border-border/60">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                  <ScrollText size={15} />
-                </div>
-                <div>
-                  <CardTitle className="text-base">Additional information</CardTitle>
-                  <CardDescription>
-                    Notes and terms visible to the client.
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="quote-notes" className="text-xs font-medium">
-                      Notes
-                    </Label>
-                    {notesChanged && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={onSaveNotes}
-                        disabled={savingNotes}
-                        className="h-6 text-[11px]"
-                      >
-                        {savingNotes ? "Saving..." : "Save"}
-                      </Button>
-                    )}
-                  </div>
-                  <div className={composerPad}>
-                    <Textarea
-                      id="quote-notes"
-                      rows={3}
-                      value={notes}
-                      onChange={(e) => onNotesChange(e.target.value)}
-                      placeholder="Add any notes visible to the client..."
-                      className="min-h-0 resize-y border-0 bg-transparent p-1 text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+          <MainCard
+            title="Quote details"
+            subheader={
+              editing && isDraft
+                ? "Changes apply to this draft only."
+                : "Number, client and validity."
+            }
+          >
+            {editing && isDraft ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-quote-number">Quote number</Label>
+                    <Input
+                      id="edit-quote-number"
+                      value={editDraft.quote_number}
+                      onChange={(e) => onEditDraftChange({ quote_number: e.target.value })}
+                      className={composerInput}
                     />
                   </div>
-                  {notesChanged && (
-                    <p className="px-1 text-[10px] text-muted-foreground/60">
-                      Notes are saved for this draft when you click Save.
+                  <ComboboxField
+                    label="Client"
+                    value={editDraft.organization_id}
+                    onChange={(v) => onEditDraftChange({ organization_id: v })}
+                    options={organizations.map((org) => ({
+                      value: org.id,
+                      label: org.name,
+                    }))}
+                    placeholder="Select client"
+                    emptyText="No clients found."
+                    optional
+                    optionalLabel="No client"
+                  />
+                  <ComboboxField
+                    label="Project"
+                    value={editDraft.project_id}
+                    onChange={(v) => onEditDraftChange({ project_id: v })}
+                    options={projectOptions.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                    }))}
+                    placeholder="Select project"
+                    emptyText="No projects found."
+                    optional
+                    optionalLabel="No project"
+                  />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-quote-issue">Issue date</Label>
+                    <Input
+                      id="edit-quote-issue"
+                      type="date"
+                      value={editDraft.issue_date}
+                      onChange={(e) => onEditDraftChange({ issue_date: e.target.value })}
+                      className={composerInput}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="edit-quote-expires">Expires on</Label>
+                    <Input
+                      id="edit-quote-expires"
+                      type="date"
+                      value={editDraft.expires_on}
+                      onChange={(e) => onEditDraftChange({ expires_on: e.target.value })}
+                      className={composerInput}
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={onCancelEdit} disabled={savingDetails}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={onSaveDetails}
+                    disabled={savingDetails || !editDraft.quote_number.trim()}
+                    className="gap-1.5"
+                  >
+                    {savingDetails ? "Saving..." : <Save size={14} />}
+                    Save Details
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Bill To
+                  </p>
+                  <p className="mt-1 truncate text-sm font-medium text-foreground" title={quote.client}>
+                    {quote.client}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Project
+                  </p>
+                  <p className="mt-1 truncate text-sm font-medium text-foreground" title={quote.project || "—"}>
+                    {quote.project || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Date Issued
+                  </p>
+                  <p className="mt-1 text-sm font-medium text-foreground">
+                    {formatDate(quote.date)}
+                  </p>
+                  {quote.expiresOn && (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Expires {formatDate(quote.expiresOn)}
                     </p>
                   )}
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="quote-terms" className="text-xs font-medium">
-                    Terms & Conditions
+              </div>
+            )}
+          </MainCard>
+
+          {/* ── Line Items ───────────────────────────────── */}
+          <MainCard
+            title="Line items"
+            subheader="Services and products included in this quote."
+            secondary={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onAdd}
+                className="h-8 gap-1"
+              >
+                <Plus size={14} />
+                Add item
+              </Button>
+            }
+          >
+            <LineItemsEditor
+              items={items}
+              onChange={onChange}
+              onAdd={onAdd}
+              onRemove={onRemove}
+              showTotals={false}
+              bare
+            />
+          </MainCard>
+
+          {/* ── Additional Info ──────────────────────────── */}
+          <MainCard
+            title="Additional information"
+            subheader="Notes and terms visible to the client."
+          >
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="quote-notes" className="text-xs font-medium">
+                    Notes
                   </Label>
-                  <div className={composerPad}>
-                    <Textarea
-                      id="quote-terms"
-                      rows={3}
-                      value={terms}
-                      onChange={(e) => onTermsChange(e.target.value)}
-                      placeholder="Payment terms, validity, etc."
-                      className="min-h-0 resize-y border-0 bg-transparent p-1 text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
-                    />
-                  </div>
+                  {notesChanged && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={onSaveNotes}
+                      disabled={savingNotes}
+                      className="h-6 text-[11px]"
+                    >
+                      {savingNotes ? "Saving..." : "Save"}
+                    </Button>
+                  )}
+                </div>
+                <div className={composerPad}>
+                  <Textarea
+                    id="quote-notes"
+                    rows={3}
+                    value={notes}
+                    onChange={(e) => onNotesChange(e.target.value)}
+                    placeholder="Add any notes visible to the client..."
+                    className="min-h-0 resize-y border-0 bg-transparent p-1 text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
+                </div>
+                {notesChanged && (
+                  <p className="px-1 text-[10px] text-muted-foreground/60">
+                    Notes are saved for this draft when you click Save.
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="quote-terms" className="text-xs font-medium">
+                  Terms & Conditions
+                </Label>
+                <div className={composerPad}>
+                  <Textarea
+                    id="quote-terms"
+                    rows={3}
+                    value={terms}
+                    onChange={(e) => onTermsChange(e.target.value)}
+                    placeholder="Payment terms, validity, etc."
+                    className="min-h-0 resize-y border-0 bg-transparent p-1 text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
                 </div>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </MainCard>
         </div>
 
         {/* ── Summary ───────────────────────────────────── */}
         <aside className="h-fit space-y-6 lg:sticky lg:top-0">
-          <Card className="gap-4 shadow-none border-border/60">
-            <CardHeader>
-              <CardTitle className="text-base">Estimate total</CardTitle>
-              <CardDescription>Includes 15% VAT.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <dl className="space-y-2 text-sm">
-                <div className="flex items-center justify-between">
-                  <dt className="text-muted-foreground">Subtotal</dt>
-                  <dd className="font-medium tabular-nums">{formatCurrency(subtotal, profile.currency || "USD")}</dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-muted-foreground">VAT (15%)</dt>
-                  <dd className="font-medium tabular-nums">{formatCurrency(vat, profile.currency || "USD")}</dd>
-                </div>
-              </dl>
-              <Separator className="my-3" />
-              <div className="flex items-baseline justify-between">
-                <span className="text-sm font-medium">Total</span>
-                <span className="text-2xl font-semibold tabular-nums">
-                  {formatCurrency(total, profile.currency || "USD")}
-                </span>
+          <MainCard title="Estimate total" subheader="Includes 15% VAT.">
+            <dl className="space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">Subtotal</dt>
+                <dd className="font-medium tabular-nums">{formatCurrency(subtotal, profile.currency || "USD")}</dd>
               </div>
-            </CardContent>
-          </Card>
+              <div className="flex items-center justify-between">
+                <dt className="text-muted-foreground">VAT (15%)</dt>
+                <dd className="font-medium tabular-nums">{formatCurrency(vat, profile.currency || "USD")}</dd>
+              </div>
+            </dl>
+            <Separator className="my-3" />
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm font-medium">Total</span>
+              <span className="text-2xl font-semibold tabular-nums">
+                {formatCurrency(total, profile.currency || "USD")}
+              </span>
+            </div>
+          </MainCard>
         </aside>
       </div>
     </div>
@@ -846,206 +811,164 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-6">
               {/* ── Quote Details ────────────────────────────── */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                      <ClipboardList size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Quote details</CardTitle>
-                      <CardDescription>
-                        Number, client and validity.
-                      </CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="quote-number">Quote number</Label>
-                      <Input
-                        id="quote-number"
-                        placeholder="e.g. EST-2026-053"
-                        value={draft.quote_number}
-                        onChange={(e) => setDraft({ ...draft, quote_number: e.target.value })}
-                      />
-                    </div>
-                    <ComboboxField
-                      label="Client"
-                      value={draft.organization_id}
-                      onChange={(v) => setDraft({ ...draft, organization_id: v })}
-                      options={organizations.map((org) => ({
-                        value: org.id,
-                        label: org.name,
-                      }))}
-                      placeholder="Select client"
-                      emptyText="No clients found."
+              <MainCard
+                title="Quote details"
+                subheader="Number, client and validity."
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="quote-number">Quote number</Label>
+                    <Input
+                      id="quote-number"
+                      placeholder="e.g. EST-2026-053"
+                      value={draft.quote_number}
+                      onChange={(e) => setDraft({ ...draft, quote_number: e.target.value })}
                     />
-                    <ComboboxField
-                      label="Project"
-                      value={draft.project_id}
-                      onChange={(v) => setDraft({ ...draft, project_id: v })}
-                      options={projectOptions.map((p) => ({
-                        value: p.id,
-                        label: p.name,
-                      }))}
-                      placeholder="Select project"
-                      emptyText="No projects found."
-                      optional
-                      optionalLabel="No project"
-                    />
-                    <div className="space-y-1.5">
-                      <Label htmlFor="quote-issue">Issue date</Label>
-                      <Input
-                        id="quote-issue"
-                        type="date"
-                        value={draft.issue_date}
-                        onChange={(e) => setDraft({ ...draft, issue_date: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="quote-expires">Expires on</Label>
-                      <Input
-                        id="quote-expires"
-                        type="date"
-                        placeholder="Expires on"
-                        value={draft.expires_on}
-                        onChange={(e) => setDraft({ ...draft, expires_on: e.target.value })}
-                      />
-                    </div>
                   </div>
-                </CardContent>
-              </Card>
+                  <ComboboxField
+                    label="Client"
+                    value={draft.organization_id}
+                    onChange={(v) => setDraft({ ...draft, organization_id: v })}
+                    options={organizations.map((org) => ({
+                      value: org.id,
+                      label: org.name,
+                    }))}
+                    placeholder="Select client"
+                    emptyText="No clients found."
+                  />
+                  <ComboboxField
+                    label="Project"
+                    value={draft.project_id}
+                    onChange={(v) => setDraft({ ...draft, project_id: v })}
+                    options={projectOptions.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                    }))}
+                    placeholder="Select project"
+                    emptyText="No projects found."
+                    optional
+                    optionalLabel="No project"
+                  />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="quote-issue">Issue date</Label>
+                    <Input
+                      id="quote-issue"
+                      type="date"
+                      value={draft.issue_date}
+                      onChange={(e) => setDraft({ ...draft, issue_date: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="quote-expires">Expires on</Label>
+                    <Input
+                      id="quote-expires"
+                      type="date"
+                      placeholder="Expires on"
+                      value={draft.expires_on}
+                      onChange={(e) => setDraft({ ...draft, expires_on: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </MainCard>
 
               {/* ── Line Items ───────────────────────────────── */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                      <ListChecks size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Line items</CardTitle>
-                      <CardDescription>
-                        Services and products included in this quote.
-                      </CardDescription>
-                    </div>
-                  </div>
-                  <CardAction>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={addQuoteItem}
-                      className="h-8 gap-1"
-                    >
-                      <Plus size={14} />
-                      Add item
-                    </Button>
-                  </CardAction>
-                </CardHeader>
-                <CardContent>
-                  <LineItemsEditor
-                    items={draftItems}
-                    onChange={updateDraftItem}
-                    onAdd={addQuoteItem}
-                    onRemove={removeQuoteItem}
-                    bare
-                  />
-                </CardContent>
-              </Card>
+              <MainCard
+                title="Line items"
+                subheader="Services and products included in this quote."
+                secondary={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addQuoteItem}
+                    className="h-8 gap-1"
+                  >
+                    <Plus size={14} />
+                    Add item
+                  </Button>
+                }
+              >
+                <LineItemsEditor
+                  items={draftItems}
+                  onChange={updateDraftItem}
+                  onAdd={addQuoteItem}
+                  onRemove={removeQuoteItem}
+                  bare
+                />
+              </MainCard>
 
               {/* ── Additional Info ──────────────────────────── */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                      <ScrollText size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Additional information</CardTitle>
-                      <CardDescription>
-                        Notes and terms visible to the client.
-                      </CardDescription>
-                    </div>
+              <MainCard
+                title="Additional information"
+                subheader="Notes and terms visible to the client."
+              >
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="create-notes">Notes</Label>
+                    <Textarea
+                      id="create-notes"
+                      rows={3}
+                      value={draftNotes}
+                      onChange={(e) => setDraftNotes(e.target.value)}
+                      placeholder="Notes visible to the client"
+                    />
                   </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-notes">Notes</Label>
-                      <Textarea
-                        id="create-notes"
-                        rows={3}
-                        value={draftNotes}
-                        onChange={(e) => setDraftNotes(e.target.value)}
-                        placeholder="Notes visible to the client"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-terms">Terms & Conditions</Label>
-                      <Textarea
-                        id="create-terms"
-                        rows={3}
-                        value={defaults.terms}
-                        onChange={(e) => setTerms(e.target.value)}
-                        placeholder="Payment terms, validity, etc."
-                      />
-                    </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="create-terms">Terms & Conditions</Label>
+                    <Textarea
+                      id="create-terms"
+                      rows={3}
+                      value={defaults.terms}
+                      onChange={(e) => setTerms(e.target.value)}
+                      placeholder="Payment terms, validity, etc."
+                    />
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </MainCard>
             </div>
 
             {/* ── Summary ───────────────────────────────────── */}
             <aside className="h-fit space-y-6 lg:sticky lg:top-0">
-              <Card className="gap-4">
-                <CardHeader>
-                  <CardTitle className="text-base">Estimate total</CardTitle>
-                  <CardDescription>Includes 15% VAT.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <dl className="space-y-2 text-sm">
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">Subtotal</dt>
-                      <dd className="font-medium tabular-nums">
-                        {formatCurrency(quoteSubtotal, profile.currency || "USD")}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">VAT (15%)</dt>
-                      <dd className="font-medium tabular-nums">
-                        {formatCurrency(quoteVat, profile.currency || "USD")}
-                      </dd>
-                    </div>
-                  </dl>
-                  <Separator className="my-3" />
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-medium">Total</span>
-                    <span className="text-2xl font-semibold tabular-nums">
-                      {formatCurrency(quoteTotal, profile.currency || "USD")}
-                    </span>
+              <MainCard title="Estimate total" subheader="Includes 15% VAT.">
+                <dl className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">Subtotal</dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatCurrency(quoteSubtotal, profile.currency || "USD")}
+                    </dd>
                   </div>
-                  <div className="mt-4 border-t pt-4">
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Prepared by
-                    </p>
-                    <p
-                      className="mt-0.5 truncate text-sm font-medium"
-                      title={profile.name}
-                    >
-                      {profile.name || "Your business profile"}
-                    </p>
-                    <p
-                      className="truncate text-xs text-muted-foreground"
-                      title={profile.email}
-                    >
-                      {profile.email || "Set your details under Business settings"}
-                    </p>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">VAT (15%)</dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatCurrency(quoteVat, profile.currency || "USD")}
+                    </dd>
                   </div>
-                </CardContent>
-              </Card>
+                </dl>
+                <Separator className="my-3" />
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-medium">Total</span>
+                  <span className="text-2xl font-semibold tabular-nums">
+                    {formatCurrency(quoteTotal, profile.currency || "USD")}
+                  </span>
+                </div>
+                <div className="mt-4 border-t pt-4">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Prepared by
+                  </p>
+                  <p
+                    className="mt-0.5 truncate text-sm font-medium"
+                    title={profile.name}
+                  >
+                    {profile.name || "Your business profile"}
+                  </p>
+                  <p
+                    className="truncate text-xs text-muted-foreground"
+                    title={profile.email}
+                  >
+                    {profile.email || "Set your details under Business settings"}
+                  </p>
+                </div>
+              </MainCard>
             </aside>
           </div>
         </div>
@@ -1151,7 +1074,7 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <DashboardShell className="w-full max-w-full">
+    <DashboardShell className="ss-account w-full max-w-full">
       <DashboardHeader
         className="print:hidden"
         title="Quotes"
@@ -1254,7 +1177,13 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
         </Select>
       </div>
 
-      <div className="min-h-0 overflow-visible rounded-lg border border-border/60 bg-card pb-[env(safe-area-inset-bottom,0px)] sm:min-h-[min(600px,calc(100dvh-22rem))] sm:max-h-[min(600px,calc(100dvh-22rem))] sm:overflow-y-auto">
+      {/* The list draws its own rows edge to edge, so the panel hands the body
+          over untouched; the scroll viewport and the safe-area padding are real
+          layout and stay on the card. */}
+      <MainCard
+        content={false}
+        className="min-h-0 overflow-visible pb-[env(safe-area-inset-bottom,0px)] sm:min-h-[min(600px,calc(100dvh-22rem))] sm:max-h-[min(600px,calc(100dvh-22rem))] sm:overflow-y-auto"
+      >
         <div className="flex flex-col overflow-visible sm:h-full sm:overflow-y-auto">
           {sortedQuotes.map((quote) => {
             const total = calculateTotal(quote.items);
@@ -1285,24 +1214,31 @@ export default function QuotesPage({ workspaceId }: { workspaceId: string }) {
             );
           })}
           {sortedQuotes.length === 0 && (
-            <div className="p-8 text-center text-sm text-muted-foreground">
-              <p className="font-medium text-foreground">
-                {quotes.length === 0 ? "No quotes yet" : "No quotes match"}
-              </p>
-              <p>
-                {quotes.length === 0
-                  ? "Create your first quote to start tracking estimates."
-                  : "Try adjusting your filters or search."}
-              </p>
-              {quotes.length === 0 && (
-                <Button onClick={openCreateForm} className="mt-4">
-                  Create Quote
-                </Button>
-              )}
+            <div className="p-5">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <FileText className="h-5 w-5" />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {quotes.length === 0 ? "No quotes yet" : "No quotes match"}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {quotes.length === 0
+                      ? "Create your first quote to start tracking estimates."
+                      : "Try adjusting your filters or search."}
+                  </EmptyDescription>
+                </EmptyHeader>
+                {quotes.length === 0 && (
+                  <EmptyContent>
+                    <Button onClick={openCreateForm}>Create Quote</Button>
+                  </EmptyContent>
+                )}
+              </Empty>
             </div>
           )}
         </div>
-      </div>
+      </MainCard>
 
       <BusinessProfileDialog
         open={businessDialogOpen}
