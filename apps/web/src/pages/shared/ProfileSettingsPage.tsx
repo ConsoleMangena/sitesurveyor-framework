@@ -637,81 +637,91 @@ export default function ProfileSettingsPage() {
       </form>
 
       {/* ── Live professional card preview ── */}
-      <MainCard
-        title="Professional Card Preview"
-        subheader="How your professional identity appears to others"
-      >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          {avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt=""
-              className="h-16 w-16 rounded-full object-cover ring-4 ring-primary/15"
-            />
-          ) : (
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-indigo-500 text-xl font-bold text-primary-foreground ring-4 ring-primary/15">
-              {initials}
-            </div>
-          )}
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="text-lg font-bold text-foreground">
-              {fullName || "Your Name"}
-              {professionalTitle && (
-                <span className="ml-1.5 text-sm font-semibold text-muted-foreground">
-                  ({professionalTitle})
-                </span>
-              )}
-            </div>
-            <div className="text-sm text-muted-foreground">
-              {[
-                registrationNo ? `Reg. No. ${registrationNo}` : "",
-                companyName,
-                location,
-              ]
-                .filter(Boolean)
-                .join(" · ") || "Company · City, Country"}
-            </div>
-            {bio && <p className="text-sm leading-relaxed mt-2 line-clamp-3">{bio}</p>}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-sm">
-              {email && (
-                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                  <Mail className="h-3.5 w-3.5" /> {email}
-                </span>
-              )}
-              {phone && <span className="text-muted-foreground">{phone}</span>}
-              {website && (
-                <a
-                  href={website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                >
-                  <Globe className="h-3.5 w-3.5" /> Website
-                </a>
-              )}
-              {linkedin && (
-                <a
-                  href={linkedin}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" /> LinkedIn
-                </a>
-              )}
-            </div>
-            {specializationTags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-2">
-                {specializationTags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-                  >
-                    {tag}
-                  </span>
-                ))}
+      {/* The tinted band across the top is this panel's own header, so the card
+          hands its body over instead of drawing MainCard's default one. The band
+          is the one piece of chrome here that MainCard's title slot cannot carry,
+          and it is what makes the preview read as a proof of a printed card
+          rather than another settings row. */}
+      <MainCard content={false} className="overflow-hidden">
+        <div className="border-b bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-5 py-4">
+          <div className="text-sm font-semibold">Professional Card Preview</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            How your professional identity appears to others
+          </div>
+        </div>
+        <div className="p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt=""
+                className="h-16 w-16 rounded-full object-cover ring-4 ring-primary/15"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-indigo-500 text-xl font-bold text-primary-foreground ring-4 ring-primary/15">
+                {initials}
               </div>
             )}
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="text-lg font-bold text-foreground">
+                {fullName || "Your Name"}
+                {professionalTitle && (
+                  <span className="ml-1.5 text-sm font-semibold text-muted-foreground">
+                    ({professionalTitle})
+                  </span>
+                )}
+              </div>
+              <div className="text-sm text-muted-foreground">
+                {[
+                  registrationNo ? `Reg. No. ${registrationNo}` : "",
+                  companyName,
+                  location,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Company · City, Country"}
+              </div>
+              {bio && <p className="text-sm leading-relaxed mt-2 line-clamp-3">{bio}</p>}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-sm">
+                {email && (
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                    <Mail className="h-3.5 w-3.5" /> {email}
+                  </span>
+                )}
+                {phone && <span className="text-muted-foreground">{phone}</span>}
+                {website && (
+                  <a
+                    href={website}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
+                  >
+                    <Globe className="h-3.5 w-3.5" /> Website
+                  </a>
+                )}
+                {linkedin && (
+                  <a
+                    href={linkedin}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> LinkedIn
+                  </a>
+                )}
+              </div>
+              {specializationTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-2">
+                  {specializationTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </MainCard>

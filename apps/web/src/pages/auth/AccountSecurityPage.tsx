@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, LogOut } from "lucide-react";
 
 import AccountSecurity from "../../components/auth/AccountSecurity";
+import AuthDownloads from "../../components/auth/AuthDownloads";
 import { DashboardHeader, DashboardShell } from "../../components/dashboard/DashboardShell.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import SessionExpiredBanner from "../../components/SessionExpiredBanner";
@@ -95,78 +96,90 @@ export default function AccountSecurityPage() {
   const email = user?.email ?? cachedUser?.email ?? null;
 
   return (
-    <DashboardShell className="ss-account w-full max-w-full">
-      <SessionExpiredBanner />
+    <div className="flex min-h-svh flex-1 flex-col">
+      <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        <DashboardShell className="ss-account w-full max-w-full">
+          <SessionExpiredBanner />
 
-      <DashboardHeader
-        badge={<Badge variant="secondary">{displayName}</Badge>}
-        title="Account security"
-        subtitle="Choose how you sign in to SiteSurveyor."
-        meta={email ?? "No email on record"}
-        actions={
-          <>
-            <Button asChild variant="outline" size="sm" className="gap-1.5">
-              <Link to="/workspace">
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                Back to workspace
-              </Link>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 text-muted-foreground"
-              onClick={() => void handleLogout()}
-            >
-              <LogOut className="size-3.5" aria-hidden="true" />
-              Sign out
-            </Button>
-          </>
-        }
-      />
-
-      {error ? (
-        <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
-          {error}
-        </ErrorNotice>
-      ) : null}
-
-      {loading || !user ? (
-        <MainCard title="How you sign in" subheader={METHODS_SUBHEADER}>
-          <div
-            className="space-y-3"
-            aria-busy="true"
-            aria-label="Loading your sign-in methods"
-          >
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-          </div>
-          <p
-            role="status"
-            className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"
-          >
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            Loading your sign-in methods…
-          </p>
-        </MainCard>
-      ) : (
-        <MainCard
-          title={
-            <span role="heading" aria-level={2}>
-              How you sign in
-            </span>
-          }
-          subheader={METHODS_SUBHEADER}
-        >
-          <AccountSecurity
-            user={user}
-            onChanged={async () => {
-              await load();
-            }}
+          <DashboardHeader
+            badge={<Badge variant="secondary">{displayName}</Badge>}
+            title="Account security"
+            subtitle="Choose how you sign in to SiteSurveyor."
+            meta={email ?? "No email on record"}
+            actions={
+              <>
+                <Button asChild variant="outline" size="sm" className="gap-1.5">
+                  <Link to="/workspace">
+                    <ArrowLeft className="size-4" aria-hidden="true" />
+                    Back to workspace
+                  </Link>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-muted-foreground"
+                  onClick={() => void handleLogout()}
+                >
+                  <LogOut className="size-3.5" aria-hidden="true" />
+                  Sign out
+                </Button>
+              </>
+            }
           />
-        </MainCard>
-      )}
-    </DashboardShell>
+
+          {error ? (
+            <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
+              {error}
+            </ErrorNotice>
+          ) : null}
+
+          {loading || !user ? (
+            <MainCard title="How you sign in" subheader={METHODS_SUBHEADER}>
+              <div
+                className="space-y-3"
+                aria-busy="true"
+                aria-label="Loading your sign-in methods"
+              >
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+              <p
+                role="status"
+                className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"
+              >
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                Loading your sign-in methods…
+              </p>
+            </MainCard>
+          ) : (
+            <MainCard
+              title={
+                <span role="heading" aria-level={2}>
+                  How you sign in
+                </span>
+              }
+              subheader={METHODS_SUBHEADER}
+            >
+              <AccountSecurity
+                user={user}
+                onChanged={async () => {
+                  await load();
+                }}
+              />
+            </MainCard>
+          )}
+        </DashboardShell>
+      </main>
+
+      {/* The two files a reader can take away without an account. AuthShell
+          used to render this band under every auth screen; this page is not an
+          auth screen any more, but the paper and the Windows build are still
+          how a reader gets them, so the band stays. */}
+      <footer className="auth-foot">
+        <AuthDownloads />
+      </footer>
+    </div>
   );
 }
