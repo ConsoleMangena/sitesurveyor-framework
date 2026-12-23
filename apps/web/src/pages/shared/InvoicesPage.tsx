@@ -14,15 +14,12 @@ import {
   Send,
   BellRing,
   Mail,
-  ClipboardList,
-  ListChecks,
-  ScrollText,
   Loader2,
   Search,
   CheckCircle2,
 } from "lucide-react";
 
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardAction } from "@/components/ui/card";
+import { MainCard } from "@/components/ui/main-card";
 
 import PageLoader from "@/components/PageLoader.tsx";
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
@@ -334,14 +331,10 @@ function InvoiceDetail({
 
       <div className="space-y-5 px-5 py-5 sm:px-6 sm:py-6">
         {editing && isDraft ? (
-          <div className="rounded-xl border bg-card p-4 shadow-sm space-y-4 sm:p-5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Edit invoice details</h3>
-                <p className="text-xs text-muted-foreground">
-                  Changes apply to this draft only. Send or mark paid to lock it.
-                </p>
-              </div>
+          <MainCard
+            title="Edit invoice details"
+            subheader="Changes apply to this draft only. Send or mark paid to lock it."
+            secondary={
               <Button
                 type="button"
                 variant="ghost"
@@ -352,7 +345,9 @@ function InvoiceDetail({
               >
                 <X size={14} />
               </Button>
-            </div>
+            }
+            contentClassName="space-y-4"
+          >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="edit-inv-number">
@@ -461,7 +456,7 @@ function InvoiceDetail({
                 Save Details
               </Button>
             </div>
-          </div>
+          </MainCard>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
             <div className="rounded-lg border bg-card px-3 py-2.5 shadow-sm">
@@ -1275,266 +1270,227 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-6">
               {/* ── Invoice Details ──────────────────────────── */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                      <ClipboardList size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Invoice details</CardTitle>
-                      <CardDescription>
-                        Number, client, scheduling and status.
-                      </CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="inv-number">
-                        Invoice number <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        id="inv-number"
-                        placeholder="e.g. INV-2026-020"
-                        value={draftInvoice.invoice_number}
-                        onChange={(e) =>
-                          setDraftInvoice((prev) => ({
-                            ...prev,
-                            invoice_number: e.target.value,
-                          }))
-                        }
-                        aria-invalid={!!fieldErrors.invoice_number}
-                        aria-describedby={fieldErrors.invoice_number ? "inv-number-error" : undefined}
-                        disabled={submittingInvoice}
-                        autoFocus
-                      />
-                      {fieldErrors.invoice_number ? (
-                        <FieldError id="inv-number-error">{fieldErrors.invoice_number}</FieldError>
-                      ) : null}
-                    </div>
-                    <ComboboxField
-                      label="Client"
-                      value={draftInvoice.organization_id}
-                      onChange={(v) =>
-                        setDraftInvoice((prev) => ({ ...prev, organization_id: v }))
+              <MainCard
+                title="Invoice details"
+                subheader="Number, client, scheduling and status."
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="inv-number">
+                      Invoice number <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      id="inv-number"
+                      placeholder="e.g. INV-2026-020"
+                      value={draftInvoice.invoice_number}
+                      onChange={(e) =>
+                        setDraftInvoice((prev) => ({
+                          ...prev,
+                          invoice_number: e.target.value,
+                        }))
                       }
-                      options={organizations.map((org) => ({
-                        value: org.id,
-                        label: org.name,
-                      }))}
-                      placeholder="Select client"
-                      emptyText="No clients found."
+                      aria-invalid={!!fieldErrors.invoice_number}
+                      aria-describedby={fieldErrors.invoice_number ? "inv-number-error" : undefined}
+                      disabled={submittingInvoice}
+                      autoFocus
                     />
-                    <ComboboxField
-                      label="Project"
-                      value={draftInvoice.project_id}
-                      onChange={(v) =>
-                        setDraftInvoice((prev) => ({ ...prev, project_id: v }))
-                      }
-                      options={projectOptions.map((p) => ({
-                        value: p.id,
-                        label: p.name,
-                      }))}
-                      placeholder="Select project"
-                      emptyText="No projects found."
-                      optional
-                      optionalLabel="No project"
-                    />
-                    <div className="space-y-1.5">
-                      <Label htmlFor="inv-issue">
-                        Issue date <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        id="inv-issue"
-                        type="date"
-                        value={draftInvoice.issue_date}
-                        onChange={(e) =>
-                          setDraftInvoice((prev) => ({ ...prev, issue_date: e.target.value }))
-                        }
-                        aria-invalid={!!fieldErrors.issue_date}
-                        aria-describedby={fieldErrors.issue_date ? "inv-issue-error" : undefined}
-                        disabled={submittingInvoice}
-                      />
-                      {fieldErrors.issue_date ? (
-                        <FieldError id="inv-issue-error">{fieldErrors.issue_date}</FieldError>
-                      ) : null}
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="inv-due">Due date</Label>
-                      <Input
-                        id="inv-due"
-                        type="date"
-                        value={draftInvoice.due_date}
-                        onChange={(e) =>
-                          setDraftInvoice((prev) => ({ ...prev, due_date: e.target.value }))
-                        }
-                        aria-invalid={!!fieldErrors.due_date}
-                        aria-describedby={fieldErrors.due_date ? "inv-due-error" : undefined}
-                        disabled={submittingInvoice}
-                      />
-                      {fieldErrors.due_date ? (
-                        <FieldError id="inv-due-error">{fieldErrors.due_date}</FieldError>
-                      ) : null}
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Status</Label>
-                      <Select
-                        value={draftInvoice.status}
-                        onValueChange={(v) =>
-                          setDraftInvoice((prev) => ({
-                            ...prev,
-                            status: v as InvoiceDraft["status"],
-                          }))
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="draft">Draft</SelectItem>
-                          <SelectItem value="sent">Sent</SelectItem>
-                          <SelectItem value="paid">Paid</SelectItem>
-                          <SelectItem value="overdue">Overdue</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {fieldErrors.invoice_number ? (
+                      <FieldError id="inv-number-error">{fieldErrors.invoice_number}</FieldError>
+                    ) : null}
                   </div>
-                </CardContent>
-              </Card>
+                  <ComboboxField
+                    label="Client"
+                    value={draftInvoice.organization_id}
+                    onChange={(v) =>
+                      setDraftInvoice((prev) => ({ ...prev, organization_id: v }))
+                    }
+                    options={organizations.map((org) => ({
+                      value: org.id,
+                      label: org.name,
+                    }))}
+                    placeholder="Select client"
+                    emptyText="No clients found."
+                  />
+                  <ComboboxField
+                    label="Project"
+                    value={draftInvoice.project_id}
+                    onChange={(v) =>
+                      setDraftInvoice((prev) => ({ ...prev, project_id: v }))
+                    }
+                    options={projectOptions.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                    }))}
+                    placeholder="Select project"
+                    emptyText="No projects found."
+                    optional
+                    optionalLabel="No project"
+                  />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="inv-issue">
+                      Issue date <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      id="inv-issue"
+                      type="date"
+                      value={draftInvoice.issue_date}
+                      onChange={(e) =>
+                        setDraftInvoice((prev) => ({ ...prev, issue_date: e.target.value }))
+                      }
+                      aria-invalid={!!fieldErrors.issue_date}
+                      aria-describedby={fieldErrors.issue_date ? "inv-issue-error" : undefined}
+                      disabled={submittingInvoice}
+                    />
+                    {fieldErrors.issue_date ? (
+                      <FieldError id="inv-issue-error">{fieldErrors.issue_date}</FieldError>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="inv-due">Due date</Label>
+                    <Input
+                      id="inv-due"
+                      type="date"
+                      value={draftInvoice.due_date}
+                      onChange={(e) =>
+                        setDraftInvoice((prev) => ({ ...prev, due_date: e.target.value }))
+                      }
+                      aria-invalid={!!fieldErrors.due_date}
+                      aria-describedby={fieldErrors.due_date ? "inv-due-error" : undefined}
+                      disabled={submittingInvoice}
+                    />
+                    {fieldErrors.due_date ? (
+                      <FieldError id="inv-due-error">{fieldErrors.due_date}</FieldError>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Status</Label>
+                    <Select
+                      value={draftInvoice.status}
+                      onValueChange={(v) =>
+                        setDraftInvoice((prev) => ({
+                          ...prev,
+                          status: v as InvoiceDraft["status"],
+                        }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="draft">Draft</SelectItem>
+                        <SelectItem value="sent">Sent</SelectItem>
+                        <SelectItem value="paid">Paid</SelectItem>
+                        <SelectItem value="overdue">Overdue</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </MainCard>
 
               {/* ── Line Items ───────────────────────────────── */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                      <ListChecks size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Line items</CardTitle>
-                      <CardDescription>
-                        Services and products included in this invoice.
-                      </CardDescription>
-                    </div>
-                  </div>
-                  <CardAction>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={addDraftItem}
-                      className="h-8 gap-1"
-                    >
-                      <Plus size={14} />
-                      Add item
-                    </Button>
-                  </CardAction>
-                </CardHeader>
-                <CardContent>
-                  <LineItemsEditor
-                    items={draftInvoice.items}
-                    onChange={updateDraftItem}
-                    onAdd={addDraftItem}
-                    onRemove={removeDraftItem}
-                    bare
-                  />
-                  {fieldErrors.items ? (
-                    <FieldError className="mt-2">{fieldErrors.items}</FieldError>
-                  ) : null}
-                </CardContent>
-              </Card>
+              <MainCard
+                title="Line items"
+                subheader="Services and products included in this invoice."
+                secondary={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={addDraftItem}
+                    className="h-8 gap-1"
+                  >
+                    <Plus size={14} />
+                    Add item
+                  </Button>
+                }
+              >
+                <LineItemsEditor
+                  items={draftInvoice.items}
+                  onChange={updateDraftItem}
+                  onAdd={addDraftItem}
+                  onRemove={removeDraftItem}
+                  bare
+                />
+                {fieldErrors.items ? (
+                  <FieldError className="mt-2">{fieldErrors.items}</FieldError>
+                ) : null}
+              </MainCard>
 
               {/* ── Additional Info ──────────────────────────── */}
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                      <ScrollText size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Additional information</CardTitle>
-                      <CardDescription>
-                        Notes and terms visible to the client.
-                      </CardDescription>
-                    </div>
+              <MainCard
+                title="Additional information"
+                subheader="Notes and terms visible to the client."
+              >
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="create-inv-notes">Notes</Label>
+                    <Textarea
+                      id="create-inv-notes"
+                      rows={3}
+                      value={formNotes}
+                      onChange={(e) => setFormNotes(e.target.value)}
+                      placeholder="Notes visible to the client"
+                    />
                   </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-inv-notes">Notes</Label>
-                      <Textarea
-                        id="create-inv-notes"
-                        rows={3}
-                        value={formNotes}
-                        onChange={(e) => setFormNotes(e.target.value)}
-                        placeholder="Notes visible to the client"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-inv-terms">Terms & Conditions</Label>
-                      <Textarea
-                        id="create-inv-terms"
-                        rows={3}
-                        value={defaults.terms}
-                        onChange={(e) => setTerms(e.target.value)}
-                        placeholder="Payment terms, late fees, etc."
-                      />
-                    </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="create-inv-terms">Terms & Conditions</Label>
+                    <Textarea
+                      id="create-inv-terms"
+                      rows={3}
+                      value={defaults.terms}
+                      onChange={(e) => setTerms(e.target.value)}
+                      placeholder="Payment terms, late fees, etc."
+                    />
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </MainCard>
             </div>
 
             {/* ── Summary ───────────────────────────────────── */}
             <aside className="h-fit space-y-6 lg:sticky lg:top-0">
-              <Card className="gap-4">
-                <CardHeader>
-                  <CardTitle className="text-base">Amount due</CardTitle>
-                  <CardDescription>Includes 15% VAT.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <dl className="space-y-2 text-sm">
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">Subtotal</dt>
-                      <dd className="font-medium tabular-nums">
-                        {formatCurrency(invoiceSubtotal)}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt className="text-muted-foreground">VAT (15%)</dt>
-                      <dd className="font-medium tabular-nums">
-                        {formatCurrency(invoiceVat)}
-                      </dd>
-                    </div>
-                  </dl>
-                  <Separator className="my-3" />
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-medium">Total</span>
-                    <span className="text-2xl font-semibold tabular-nums">
-                      {formatCurrency(invoiceTotal)}
-                    </span>
+              <MainCard
+                title="Amount due"
+                subheader="Includes 15% VAT."
+              >
+                <dl className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">Subtotal</dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatCurrency(invoiceSubtotal)}
+                    </dd>
                   </div>
-                  <div className="mt-4 border-t pt-4">
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                      Billed from
-                    </p>
-                    <p
-                      className="mt-0.5 truncate text-sm font-medium"
-                      title={profile.name}
-                    >
-                      {profile.name || "Your business profile"}
-                    </p>
-                    <p
-                      className="truncate text-xs text-muted-foreground"
-                      title={profile.email}
-                    >
-                      {profile.email || "Set your details under Business settings"}
-                    </p>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">VAT (15%)</dt>
+                    <dd className="font-medium tabular-nums">
+                      {formatCurrency(invoiceVat)}
+                    </dd>
                   </div>
-                </CardContent>
-              </Card>
+                </dl>
+                <Separator className="my-3" />
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-medium">Total</span>
+                  <span className="text-2xl font-semibold tabular-nums">
+                    {formatCurrency(invoiceTotal)}
+                  </span>
+                </div>
+                <div className="mt-4 border-t pt-4">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Billed from
+                  </p>
+                  <p
+                    className="mt-0.5 truncate text-sm font-medium"
+                    title={profile.name}
+                  >
+                    {profile.name || "Your business profile"}
+                  </p>
+                  <p
+                    className="truncate text-xs text-muted-foreground"
+                    title={profile.email}
+                  >
+                    {profile.email || "Set your details under Business settings"}
+                  </p>
+                </div>
+              </MainCard>
             </aside>
           </div>
         </form>
@@ -1554,7 +1510,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
   }
 
   return (
-    <DashboardShell className="w-full max-w-full">
+    <DashboardShell className="ss-account w-full max-w-full">
       <DashboardHeader
         className="print:hidden"
         title="Invoices"
@@ -1731,7 +1687,10 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
         </Select>
       </div>
 
-      <div className="min-h-0 overflow-visible rounded-lg border border-border/60 bg-card pb-[env(safe-area-inset-bottom,0px)] sm:min-h-[min(600px,calc(100dvh-22rem))] sm:max-h-[min(600px,calc(100dvh-22rem))] sm:overflow-y-auto">
+      <MainCard
+        content={false}
+        className="min-h-0 overflow-visible pb-[env(safe-area-inset-bottom,0px)] sm:min-h-[min(600px,calc(100dvh-22rem))] sm:max-h-[min(600px,calc(100dvh-22rem))] sm:overflow-y-auto"
+      >
         <div className="flex flex-col overflow-visible sm:h-full sm:overflow-y-auto">
           {sortedInvoices.map((inv) => {
             const sum = calcTotal(inv.items);
@@ -1793,7 +1752,7 @@ export default function InvoicesPage({ workspaceId }: InvoicesPageProps) {
             </Empty>
           )}
         </div>
-      </div>
+      </MainCard>
 
       <DialogTemplate
         open={detailOpen}
