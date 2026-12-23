@@ -4,7 +4,6 @@ import {
   Database,
   Download,
   FileSpreadsheet,
-  FlaskConical,
   HardDrive,
   KeyRound,
   Loader2,
@@ -38,6 +37,7 @@ import { KpiCard, KpiGrid } from "../../components/dashboard/KpiCard.tsx";
 import { useDatabaseStats } from "../../lib/hooks/useDatabaseStats.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.tsx";
 import EngineSettingsSection from "../../features/workbench/EngineSettingsSection.tsx";
+import RustLogo from "../../features/workbench/RustLogo.tsx";
 import { canOpenSandbox } from "../../features/workbench/openSandbox.ts";
 
 import {
@@ -373,7 +373,7 @@ export default function WorkspaceSettingsPage({
           </TabsTrigger>
           {canOpenSandbox() ? (
             <TabsTrigger value="sandbox" className="ss-rail-item">
-              <FlaskConical size={16} aria-hidden="true" />
+              <RustLogo className="size-4" label="" />
               Sandbox
             </TabsTrigger>
           ) : null}

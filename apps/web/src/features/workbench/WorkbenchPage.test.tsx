@@ -92,15 +92,20 @@ describe("the sandbox window", () => {
     expect(screen.queryByRole("heading", { name: "Scripts" })).toBeNull();
   });
 
-  it("marks itself with the Rust gear, not a satellite", () => {
+  it("marks itself with the engine's own logo, not a satellite", () => {
     readyEngine();
     render(<WorkbenchPage />);
 
-    // The engine this window drives is Rust; the mark says so, and it is the
-    // shared component the editor's status bar uses rather than a second copy.
+    // The engine this window drives is the Earth Observation engine, and the
+    // mark is its own logo, served from public/ — the shared component the
+    // editor's status bar uses rather than a second copy.
     const heading = screen.getByRole("heading", { name: "Sandbox" });
-    const mark = heading.parentElement?.querySelector('svg[aria-label="The Sandbox engine is Rust"]');
+    const mark = heading.parentElement?.querySelector(
+      'img[alt="The Sandbox engine is Rust"]',
+    );
     expect(mark).toBeTruthy();
+    // This copy names the window, so it keeps its accessible name.
+    expect(mark).toHaveAttribute("src", "/rustengine-icon.png");
     // It sits before the title, where a window mark belongs.
     expect(heading.previousElementSibling).toBe(mark);
   });

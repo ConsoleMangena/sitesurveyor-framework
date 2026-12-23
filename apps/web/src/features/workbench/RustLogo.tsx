@@ -1,46 +1,45 @@
+import { cn } from "@/lib/utils.ts";
+
 /**
- * The Sandbox's mark: the Rust gear, for the language its engine is written in.
+ * The Sandbox's mark: the Earth Observation engine's own logo,
+ * `public/rustengine.png` — a Rust gear on the accent the engine ships with.
  *
- * lucide has no Rust icon, so the mark is an inline SVG — a cog with the letter
- * in it, drawn with `currentColor` so a caller tints it like any other icon and
- * a ring cut out in the page's own background so the teeth read as teeth rather
- * than as a disc. The gear belongs to the Rust Foundation as its language mark;
- * it is used here for exactly what that mark denotes — this is Rust — and not
- * as a product logo.
+ * `public/rustengine-icon.png` is that artwork at 192px for use at glyph size.
+ * The master is 1024² and 1.6 MB, and this mark renders in the sidebar rail of
+ * every workspace page, in the Sandbox title bar and in the script editor's
+ * status bar — paying for the master on each of those is not a trade worth
+ * making. 192px covers the largest placement (40px) at 4×. If the master is
+ * replaced, regenerate the icon in the same commit:
  *
- * One component, because the editor's status bar and the Sandbox header both
- * brand the same thing: two copies of an SVG drift into two logos.
+ *   python -c "from PIL import Image; Image.open('public/rustengine.png') \
+ *     .convert('RGBA').resize((192, 192), Image.LANCZOS) \
+ *     .save('public/rustengine-icon.png', optimize=True)"
+ *
+ * One component, because the sidebar, the Sandbox header, the empty state and
+ * the editor's status bar all brand the same thing: two copies drift into two
+ * logos.
  */
 export default function RustLogo({
   className,
   label = "Rust",
 }: {
   className?: string;
-  /** The accessible name, for callers whose context already says "Rust". */
+  /** The accessible name. Pass an empty string where a visible label already
+   *  says "Sandbox", so the mark stays decorative. */
   label?: string;
 }) {
+  const decorative = label.length === 0;
+
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className={className}
-      role="img"
-      aria-label={label}
-      fill="currentColor"
-    >
-      <circle cx="12" cy="12" r="7.2" />
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
-        <rect
-          key={angle}
-          x="11"
-          y="0.8"
-          width="2"
-          height="3.8"
-          rx="0.7"
-          transform={`rotate(${angle} 12 12)`}
-        />
-      ))}
-      <circle cx="12" cy="12" r="4.7" fill="var(--background)" />
-      <path d="M9.5 8.5h2.7a1.95 1.95 0 0 1 .95 3.65l1.95 2.35h-2l-1.75-2.15h-.75v2.15h-1.1V8.5zm1.1 1v1.8h1.5a.9.9 0 0 0 0-1.8h-1.5z" />
-    </svg>
+    <img
+      src="/rustengine-icon.png"
+      alt={label}
+      width={192}
+      height={192}
+      className={cn("shrink-0 select-none object-contain", className)}
+      /* A decorative mark must not announce itself twice: the nav row and the
+         tab already read "Sandbox" out loud. */
+      aria-hidden={decorative || undefined}
+    />
   );
 }

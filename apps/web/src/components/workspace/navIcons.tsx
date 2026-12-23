@@ -1,4 +1,5 @@
 import { BrandMark } from "@/components/brand/BrandMark.tsx";
+import RustLogo from "@/features/workbench/RustLogo.tsx";
 import {
   Activity,
   Bell,
@@ -72,6 +73,13 @@ export function NavIcon({ icon }: { icon: string }) {
   if (icon === "bot") {
     // SiteSurveyor agent brand mark — the official logo instead of a glyph.
     return <BrandMark className="size-4 shrink-0" />;
+  }
+
+  if (icon === "sandbox") {
+    // The Sandbox's own mark — the engine logo it opens, not a glyph. It is
+    // decorative here: the row's label already says "Sandbox", and a satellite
+    // would name the wrong thing (the admin's EO Surveys keep that one).
+    return <RustLogo className="size-4" label="" />;
   }
 
   const Icon = NAV_ICONS[icon] ?? LayoutDashboard;

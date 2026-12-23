@@ -135,6 +135,11 @@ export default defineConfig({
         // directories out even if an extension is added back later.
         globPatterns: [
           '**/*.{js,css,html,ico,svg,json,woff2,webmanifest}',
+          // The Sandbox's mark is the one raster image the shell paints
+          // (a nav row, the Sandbox title bar and the editor status bar), so
+          // it is named here — 37 KB, against the 1.6 MB master beside it
+          // that nothing fetches and that must stay out of the install.
+          '**/rustengine-icon.png',
         ],
         globIgnores: [
           '**/images/**',

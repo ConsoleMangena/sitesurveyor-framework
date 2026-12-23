@@ -14,7 +14,7 @@ export const businessNavGroups: WorkspaceNavGroup[] = [
     items: [
       { view: "quotes", label: "Quotes", icon: "document" },
       { view: "projects", label: "Projects", icon: "folder" },
-      { view: "sandbox", label: "Sandbox", icon: "satellite" },
+      { view: "sandbox", label: "Sandbox", icon: "sandbox" },
       { view: "timeTracking", label: "Time & Expenses", icon: "clock" },
       { view: "files", label: "File Manager", icon: "file-manager" },
       { view: "dispatch", label: "Dispatch", icon: "clipboard" },
