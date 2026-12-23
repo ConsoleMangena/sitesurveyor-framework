@@ -10,7 +10,6 @@ import {
   CalendarPlus,
   Search,
   X,
-  FileText,
 } from "lucide-react";
 
 import PageLoader from "@/components/PageLoader.tsx";
@@ -26,13 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PageForm } from "@/components/templates/PageForm.tsx";
@@ -52,7 +45,15 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DashboardHeader, DashboardShell } from "@/components/dashboard/DashboardShell.tsx";
-import { DashboardCard } from "@/components/dashboard/DashboardCard.tsx";
+import { MainCard } from "@/components/ui/main-card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { KpiCard, KpiGrid } from "@/components/dashboard/KpiCard.tsx";
 import { TodaysSchedule } from "@/components/dashboard/TodaysSchedule.tsx";
 import { cn } from "@/lib/utils";
@@ -455,186 +456,141 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
                 </Alert>
               )}
 
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                      <MapPin size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Basic details</CardTitle>
-                      <CardDescription>Title and location.</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-title">
-                        Title <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        id="event-title"
-                        placeholder="Event title"
-                        value={draft.title}
-                        onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-location">Location</Label>
-                      <div className="relative">
-                        <MapPin size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          id="event-location"
-                          placeholder="Site or address"
-                          value={draft.location}
-                          onChange={(e) => setDraft((prev) => ({ ...prev, location: e.target.value }))}
-                          className="pl-9"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                      <Clock size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Schedule</CardTitle>
-                      <CardDescription>Type, date, and time.</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-type">Type</Label>
-                      <Select
-                        value={draft.event_type}
-                        onValueChange={(val) => setDraft((prev) => ({ ...prev, event_type: val }))}
-                      >
-                        <SelectTrigger id="event-type">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="boundary">{TYPE_LABELS.boundary}</SelectItem>
-                          <SelectItem value="topo">{TYPE_LABELS.topo}</SelectItem>
-                          <SelectItem value="construction">{TYPE_LABELS.construction}</SelectItem>
-                          <SelectItem value="pegging">{TYPE_LABELS.pegging}</SelectItem>
-                          <SelectItem value="other">{TYPE_LABELS.other}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-date">
-                        Date <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        id="event-date"
-                        type="date"
-                        value={draft.event_date}
-                        onChange={(e) => setDraft((prev) => ({ ...prev, event_date: e.target.value }))}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-start">
-                        Start <span className="text-destructive">*</span>
-                      </Label>
-                      <Input
-                        id="event-start"
-                        type="time"
-                        value={draft.start_time}
-                        onChange={(e) => setDraft((prev) => ({ ...prev, start_time: e.target.value }))}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-end">End</Label>
-                      <Input
-                        id="event-end"
-                        type="time"
-                        placeholder="End time"
-                        value={draft.end_time}
-                        onChange={(e) => setDraft((prev) => ({ ...prev, end_time: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-none bg-primary/10 text-primary">
-                      <FileText size={15} />
-                    </div>
-                    <div>
-                      <CardTitle className="text-base">Notes</CardTitle>
-                      <CardDescription>Optional details or descriptions.</CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent>
+              <MainCard title="Basic details" subheader="Title and location.">
+                <div className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="event-notes">Notes</Label>
-                    <Textarea
-                      id="event-notes"
-                      rows={3}
-                      placeholder="Add any extra details..."
-                      value={draft.notes}
-                      onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
+                    <Label htmlFor="event-title">
+                      Title <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      id="event-title"
+                      placeholder="Event title"
+                      value={draft.title}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+                      required
                     />
                   </div>
-                </CardContent>
-              </Card>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="event-location">Location</Label>
+                    <div className="relative">
+                      <MapPin size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        id="event-location"
+                        placeholder="Site or address"
+                        value={draft.location}
+                        onChange={(e) => setDraft((prev) => ({ ...prev, location: e.target.value }))}
+                        className="pl-9"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </MainCard>
+
+              <MainCard title="Schedule" subheader="Type, date, and time.">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="event-type">Type</Label>
+                    <Select
+                      value={draft.event_type}
+                      onValueChange={(val) => setDraft((prev) => ({ ...prev, event_type: val }))}
+                    >
+                      <SelectTrigger id="event-type">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="boundary">{TYPE_LABELS.boundary}</SelectItem>
+                        <SelectItem value="topo">{TYPE_LABELS.topo}</SelectItem>
+                        <SelectItem value="construction">{TYPE_LABELS.construction}</SelectItem>
+                        <SelectItem value="pegging">{TYPE_LABELS.pegging}</SelectItem>
+                        <SelectItem value="other">{TYPE_LABELS.other}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="event-date">
+                      Date <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      id="event-date"
+                      type="date"
+                      value={draft.event_date}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, event_date: e.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="event-start">
+                      Start <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      id="event-start"
+                      type="time"
+                      value={draft.start_time}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, start_time: e.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="event-end">End</Label>
+                    <Input
+                      id="event-end"
+                      type="time"
+                      placeholder="End time"
+                      value={draft.end_time}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, end_time: e.target.value }))}
+                    />
+                  </div>
+                </div>
+              </MainCard>
+
+              <MainCard title="Notes" subheader="Optional details or descriptions.">
+                <div className="space-y-1.5">
+                  <Label htmlFor="event-notes">Notes</Label>
+                  <Textarea
+                    id="event-notes"
+                    rows={3}
+                    placeholder="Add any extra details..."
+                    value={draft.notes}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, notes: e.target.value }))}
+                  />
+                </div>
+              </MainCard>
             </div>
 
             <aside className="h-fit space-y-6 lg:sticky lg:top-0">
-              <Card className="gap-4">
-                <CardHeader>
-                  <CardTitle className="text-base">Event summary</CardTitle>
-                  <CardDescription>Summary at a glance.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <dl className="space-y-2 text-sm">
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Type</dt>
-                      <dd className="truncate font-medium">
-                        {TYPE_LABELS[draft.event_type] ?? draft.event_type}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Date</dt>
-                      <dd className="truncate font-medium">
-                        {draft.event_date ? formatDate(draft.event_date) : "—"}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Start</dt>
-                      <dd className="truncate font-medium">{draft.start_time || "—"}</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">End</dt>
-                      <dd className="truncate font-medium">
-                        {draft.end_time || "—"}
-                        {formatDuration(draft.start_time, draft.end_time)
-                          ? ` (${formatDuration(draft.start_time, draft.end_time)})`
-                          : ""}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Location</dt>
-                      <dd className="truncate font-medium">{draft.location || "—"}</dd>
-                    </div>
-                  </dl>
-                </CardContent>
-              </Card>
+              <MainCard title="Event summary" subheader="Summary at a glance.">
+                <dl className="space-y-2 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">Type</dt>
+                    <dd className="truncate font-medium">
+                      {TYPE_LABELS[draft.event_type] ?? draft.event_type}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">Date</dt>
+                    <dd className="truncate font-medium">
+                      {draft.event_date ? formatDate(draft.event_date) : "—"}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">Start</dt>
+                    <dd className="truncate font-medium">{draft.start_time || "—"}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">End</dt>
+                    <dd className="truncate font-medium">
+                      {draft.end_time || "—"}
+                      {formatDuration(draft.start_time, draft.end_time)
+                        ? ` (${formatDuration(draft.start_time, draft.end_time)})`
+                        : ""}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">Location</dt>
+                    <dd className="truncate font-medium">{draft.location || "—"}</dd>
+                  </div>
+                </dl>
+              </MainCard>
             </aside>
           </div>
         </form>
@@ -643,7 +599,7 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
   }
 
   return (
-    <DashboardShell className="w-full max-w-full">
+    <DashboardShell className="ss-account w-full max-w-full">
       <DashboardHeader
         title="My Schedule"
         subtitle="Weekly site visits, lodgements, and appointments"
@@ -753,6 +709,9 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
 
       {viewMode === "week" ? (
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 lg:h-[600px]">
+          {/* The calendar grid is a layout, not a panel: the day cells draw
+              their own rules edge to edge, so this frame stays a plain Card —
+              a MainCard's body padding would inset the grid and break it. */}
           <Card className="border-border/60 overflow-hidden flex flex-col">
             <CardContent className="p-0 flex-1 overflow-auto">
               <div className="grid grid-cols-1 md:grid-cols-7 md:h-full divide-y md:divide-y-0 md:divide-x">
@@ -818,11 +777,7 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
           <div className="hidden lg:flex lg:flex-col gap-4 overflow-auto">
             <TodaysSchedule events={events} maxItems={5} />
 
-            <DashboardCard
-              title="Event Details"
-              icon={<CalendarIcon size={16} />}
-              contentClassName="p-0"
-            >
+            <MainCard title="Event Details" content={false}>
               {selectedEvent ? (
                 <EventDetail
                   event={selectedEvent}
@@ -831,24 +786,30 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
                   onExportIcs={exportEventIcs}
                 />
               ) : (
-                <div className="flex flex-col items-center justify-center text-muted-foreground gap-3 text-center p-6 min-h-[200px]">
-                  <CalendarIcon size={40} />
-                  <h3 className="text-base font-semibold text-foreground">
-                    {filteredEvents.length === 0 ? "No events match" : "Select an Event"}
-                  </h3>
-                  <p className="text-sm">
-                    {filteredEvents.length === 0
-                      ? "Try changing filters or add a new event."
-                      : "Click on any scheduled event to see details."}
-                  </p>
+                <Empty className="min-h-[200px]">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <CalendarIcon className="h-5 w-5" />
+                    </EmptyMedia>
+                    <EmptyTitle>
+                      {filteredEvents.length === 0 ? "No events match" : "Select an Event"}
+                    </EmptyTitle>
+                    <EmptyDescription>
+                      {filteredEvents.length === 0
+                        ? "Try changing filters or add a new event."
+                        : "Click on any scheduled event to see details."}
+                    </EmptyDescription>
+                  </EmptyHeader>
                   {filteredEvents.length === 0 && (
-                    <Button size="sm" onClick={() => openCreate()}>New Event</Button>
+                    <EmptyContent>
+                      <Button size="sm" onClick={() => openCreate()}>New Event</Button>
+                    </EmptyContent>
                   )}
-                </div>
+                </Empty>
               )}
-            </DashboardCard>
+            </MainCard>
 
-            <DashboardCard title="Upcoming" icon={<Clock size={16} />}>
+            <MainCard title="Upcoming">
               {(() => {
                 const future = events
                   .filter((e) => e.event_date >= todayStr)
@@ -858,9 +819,14 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
                   )
                   .slice(0, 5);
                 return future.length === 0 ? (
-                  <div className="py-6 text-center text-sm text-muted-foreground">
-                    No upcoming events.
-                  </div>
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <Clock className="h-5 w-5" />
+                      </EmptyMedia>
+                      <EmptyTitle>No upcoming events.</EmptyTitle>
+                    </EmptyHeader>
+                  </Empty>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {future.map((ev) => (
@@ -902,7 +868,7 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
                   </div>
                 );
               })()}
-            </DashboardCard>
+            </MainCard>
           </div>
 
         <Sheet open={mobileDetailOpen} onOpenChange={setMobileDetailOpen}>
@@ -925,16 +891,21 @@ export default function SchedulePage({ workspaceId }: SchedulePageProps) {
                   }}
                 />
               ) : (
-                <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-3 p-8">
-                  <CalendarIcon size={40} />
-                  <h3 className="text-base font-semibold text-foreground">No event selected</h3>
-                </div>
+                <Empty className="h-full">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <CalendarIcon className="h-5 w-5" />
+                    </EmptyMedia>
+                    <EmptyTitle>No event selected</EmptyTitle>
+                  </EmptyHeader>
+                </Empty>
               )}
             </div>
           </SheetContent>
         </Sheet>
         </div>
       ) : (
+        // Same calendar frame as the week view: layout, not a panel.
         <Card className="border-border/60 overflow-hidden">
           <CardContent className="p-0">
             <div>
