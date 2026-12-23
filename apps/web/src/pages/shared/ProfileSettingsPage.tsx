@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Award,
   Building2,
   Eraser,
   ExternalLink,
@@ -12,7 +11,6 @@ import {
   Trash2,
   Upload,
   KeyRound,
-  ShieldCheck,
   Sun,
   Moon,
 } from "lucide-react";
@@ -36,13 +34,7 @@ import { Input } from "../../components/ui/input.tsx";
 import { Textarea } from "../../components/ui/textarea.tsx";
 import { Label } from "../../components/ui/label.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from "../../components/ui/card.tsx";
+import { MainCard } from "../../components/ui/main-card.tsx";
 import {
   Select,
   SelectContent,
@@ -371,68 +363,66 @@ export default function ProfileSettingsPage() {
       />
 
       {/* ── Identity card ── */}
-      <Card>
-        <CardContent className="pt-6">
-          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt="Profile photo"
-                className="h-20 w-20 rounded-full object-cover ring-4 ring-primary/15 shadow-sm"
-              />
-            ) : (
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-primary to-indigo-500 text-2xl font-bold text-primary-foreground ring-4 ring-primary/15">
-                {initials}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <h2 className="truncate text-lg font-semibold text-foreground">
-                {fullName || "Your Name"}
-              </h2>
-              <p className="truncate text-sm text-muted-foreground">
-                {[
-                  professionalTitle,
-                  registrationNo ? `Reg. No. ${registrationNo}` : "",
-                  companyName,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "Complete your profile to build your professional card"}
-              </p>
+      <MainCard>
+        <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+          {avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt="Profile photo"
+              className="h-20 w-20 rounded-full object-cover ring-4 ring-primary/15 shadow-sm"
+            />
+          ) : (
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-primary to-indigo-500 text-2xl font-bold text-primary-foreground ring-4 ring-primary/15">
+              {initials}
             </div>
-            <div className="flex flex-wrap gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => void handleAvatarPicked(e.target.files?.[0] ?? null)}
-              />
+          )}
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-lg font-semibold text-foreground">
+              {fullName || "Your Name"}
+            </h2>
+            <p className="truncate text-sm text-muted-foreground">
+              {[
+                professionalTitle,
+                registrationNo ? `Reg. No. ${registrationNo}` : "",
+                companyName,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Complete your profile to build your professional card"}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => void handleAvatarPicked(e.target.files?.[0] ?? null)}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={avatarBusy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="mr-2 h-4 w-4" />
+              {avatarBusy ? "Uploading…" : avatarUrl ? "Change Photo" : "Upload Photo"}
+            </Button>
+            {avatarUrl && (
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 disabled={avatarBusy}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={handleRemoveAvatar}
               >
-                <Upload className="mr-2 h-4 w-4" />
-                {avatarBusy ? "Uploading…" : avatarUrl ? "Change Photo" : "Upload Photo"}
+                Remove
               </Button>
-              {avatarUrl && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={avatarBusy}
-                  onClick={handleRemoveAvatar}
-                >
-                  Remove
-                </Button>
-              )}
-            </div>
+            )}
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Photos are stored privately in your personal storage — max 5 MB, PNG/JPG/WebP.
-          </p>
-        </CardContent>
-      </Card>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Photos are stored privately in your personal storage — max 5 MB, PNG/JPG/WebP.
+        </p>
+      </MainCard>
 
       <form
         id="profile-settings-form"
@@ -441,464 +431,439 @@ export default function ProfileSettingsPage() {
         className="grid grid-cols-1 gap-6 lg:grid-cols-2"
       >
         {/* ── Personal information ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Personal Information</CardTitle>
-            <CardDescription>Your identity and contact details</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="fullName">Full Name</Label>
-                <Input
-                  id="fullName"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Your legal or professional name"
-                  autoComplete="name"
-                  disabled={saving}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="title">Professional Title</Label>
-                <Input
-                  id="title"
-                  value={professionalTitle}
-                  onChange={(e) => setProfessionalTitle(e.target.value)}
-                  placeholder="E.g., Registered Land Surveyor"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="regNo">Registration / Licence No.</Label>
-                <Input
-                  id="regNo"
-                  value={registrationNo}
-                  onChange={(e) => setRegistrationNo(e.target.value)}
-                  placeholder="Professional council registration number"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="promo">Promo / Referral Code</Label>
-                <Input
-                  id="promo"
-                  value={promoCode}
-                  onChange={(e) => setPromoCode(e.target.value)}
-                  placeholder="Optional code for promotions"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="email">Email Address</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  inputMode="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                  disabled={saving}
-                  aria-invalid={emailError || undefined}
-                  aria-describedby={emailError ? "email-error" : undefined}
-                />
-                {emailError && (
-                  <FieldError id="email-error">Enter a valid email address.</FieldError>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone Number</Label>
-                <Input
-                  id="phone"
-                  type="tel"
-                  inputMode="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+263 …"
-                  autoComplete="tel"
-                  disabled={saving}
-                />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* ── Professional portfolio ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Award className="h-4 w-4 text-primary" /> Professional Portfolio
-            </CardTitle>
-            <CardDescription>
-              Company, location and online presence — used on your professional card
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="company" className="flex items-center gap-1.5">
-                  <Building2 className="h-3.5 w-3.5" /> Company / Practice
-                </Label>
-                <Input
-                  id="company"
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="Practice or firm name"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="city" className="flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5" /> City
-                </Label>
-                <Input
-                  id="city"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Harare, Bulawayo…"
-                />
-              </div>
-            </div>
+        <MainCard
+          title="Personal Information"
+          subheader="Your identity and contact details"
+          contentClassName="space-y-4"
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Country</Label>
-              <Select value={countryCode || "ZW"} onValueChange={setCountryCode}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose country" />
-                </SelectTrigger>
-                <SelectContent>
-                  {COUNTRIES.map((c) => (
-                    <SelectItem key={c.code} value={c.code}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="website" className="flex items-center gap-1.5">
-                  <Globe className="h-3.5 w-3.5" /> Portfolio Website
-                </Label>
-                <Input
-                  id="website"
-                  type="url"
-                  inputMode="url"
-                  value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="https://yourportfolio.com"
-                  disabled={saving}
-                  aria-invalid={websiteError || undefined}
-                  aria-describedby={websiteError ? "website-error" : undefined}
-                />
-                {websiteError && (
-                  <FieldError id="website-error">
-                    Must start with http:// or https:// (or be left blank).
-                  </FieldError>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="linkedin" className="flex items-center gap-1.5">
-                  <ExternalLink className="h-3.5 w-3.5" /> LinkedIn
-                </Label>
-                <Input
-                  id="linkedin"
-                  type="url"
-                  inputMode="url"
-                  value={linkedin}
-                  onChange={(e) => setLinkedin(e.target.value)}
-                  placeholder="https://linkedin.com/in/…"
-                  disabled={saving}
-                  aria-invalid={linkedinError || undefined}
-                  aria-describedby={linkedinError ? "linkedin-error" : undefined}
-                />
-                {linkedinError && (
-                  <FieldError id="linkedin-error">
-                    Must start with http:// or https:// (or be left blank).
-                  </FieldError>
-                )}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="specs">Specializations</Label>
+              <Label htmlFor="fullName">Full Name</Label>
               <Input
-                id="specs"
-                value={specializations}
-                onChange={(e) => setSpecializations(e.target.value)}
-                placeholder="Cadastral, Engineering, Topographic, Mining…"
+                id="fullName"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Your legal or professional name"
+                autoComplete="name"
+                disabled={saving}
               />
-              {specializationTags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {specializationTags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="title">Professional Title</Label>
+              <Input
+                id="title"
+                value={professionalTitle}
+                onChange={(e) => setProfessionalTitle(e.target.value)}
+                placeholder="E.g., Registered Land Surveyor"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="regNo">Registration / Licence No.</Label>
+              <Input
+                id="regNo"
+                value={registrationNo}
+                onChange={(e) => setRegistrationNo(e.target.value)}
+                placeholder="Professional council registration number"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="promo">Promo / Referral Code</Label>
+              <Input
+                id="promo"
+                value={promoCode}
+                onChange={(e) => setPromoCode(e.target.value)}
+                placeholder="Optional code for promotions"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email Address</Label>
+              <Input
+                id="email"
+                type="email"
+                inputMode="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                autoComplete="email"
+                disabled={saving}
+                aria-invalid={emailError || undefined}
+                aria-describedby={emailError ? "email-error" : undefined}
+              />
+              {emailError && (
+                <FieldError id="email-error">Enter a valid email address.</FieldError>
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="bio">Professional Bio</Label>
-              <Textarea
-                id="bio"
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                placeholder="Brief summary of your skills and experience"
-                rows={4}
+              <Label htmlFor="phone">Phone Number</Label>
+              <Input
+                id="phone"
+                type="tel"
+                inputMode="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+263 …"
+                autoComplete="tel"
+                disabled={saving}
               />
             </div>
-          </CardContent>
-        </Card>
-      </form>
+          </div>
+        </MainCard>
 
-      {/* ── Live professional card preview ── */}
-      <Card className="overflow-hidden">
-        <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-6 py-4 border-b">
-          <CardTitle className="text-base">Professional Card Preview</CardTitle>
-          <CardDescription>How your professional identity appears to others</CardDescription>
-        </div>
-        <CardContent className="pt-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt=""
-                className="h-16 w-16 rounded-full object-cover ring-4 ring-primary/15"
+        {/* ── Professional portfolio ── */}
+        <MainCard
+          title="Professional Portfolio"
+          subheader="Company, location and online presence — used on your professional card"
+          contentClassName="space-y-4"
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="company" className="flex items-center gap-1.5">
+                <Building2 className="h-3.5 w-3.5" /> Company / Practice
+              </Label>
+              <Input
+                id="company"
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                placeholder="Practice or firm name"
               />
-            ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-indigo-500 text-xl font-bold text-primary-foreground ring-4 ring-primary/15">
-                {initials}
-              </div>
-            )}
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="text-lg font-bold text-foreground">
-                {fullName || "Your Name"}
-                {professionalTitle && (
-                  <span className="ml-1.5 text-sm font-semibold text-muted-foreground">
-                    ({professionalTitle})
-                  </span>
-                )}
-              </div>
-              <div className="text-sm text-muted-foreground">
-                {[
-                  registrationNo ? `Reg. No. ${registrationNo}` : "",
-                  companyName,
-                  location,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "Company · City, Country"}
-              </div>
-              {bio && <p className="text-sm leading-relaxed mt-2 line-clamp-3">{bio}</p>}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-sm">
-                {email && (
-                  <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                    <Mail className="h-3.5 w-3.5" /> {email}
-                  </span>
-                )}
-                {phone && <span className="text-muted-foreground">{phone}</span>}
-                {website && (
-                  <a
-                    href={website}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                  >
-                    <Globe className="h-3.5 w-3.5" /> Website
-                  </a>
-                )}
-                {linkedin && (
-                  <a
-                    href={linkedin}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" /> LinkedIn
-                  </a>
-                )}
-              </div>
-              {specializationTags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-2">
-                  {specializationTags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="city" className="flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5" /> City
+              </Label>
+              <Input
+                id="city"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="Harare, Bulawayo…"
+              />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Country</Label>
+            <Select value={countryCode || "ZW"} onValueChange={setCountryCode}>
+              <SelectTrigger>
+                <SelectValue placeholder="Choose country" />
+              </SelectTrigger>
+              <SelectContent>
+                {COUNTRIES.map((c) => (
+                  <SelectItem key={c.code} value={c.code}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="website" className="flex items-center gap-1.5">
+                <Globe className="h-3.5 w-3.5" /> Portfolio Website
+              </Label>
+              <Input
+                id="website"
+                type="url"
+                inputMode="url"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://yourportfolio.com"
+                disabled={saving}
+                aria-invalid={websiteError || undefined}
+                aria-describedby={websiteError ? "website-error" : undefined}
+              />
+              {websiteError && (
+                <FieldError id="website-error">
+                  Must start with http:// or https:// (or be left blank).
+                </FieldError>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="linkedin" className="flex items-center gap-1.5">
+                <ExternalLink className="h-3.5 w-3.5" /> LinkedIn
+              </Label>
+              <Input
+                id="linkedin"
+                type="url"
+                inputMode="url"
+                value={linkedin}
+                onChange={(e) => setLinkedin(e.target.value)}
+                placeholder="https://linkedin.com/in/…"
+                disabled={saving}
+                aria-invalid={linkedinError || undefined}
+                aria-describedby={linkedinError ? "linkedin-error" : undefined}
+              />
+              {linkedinError && (
+                <FieldError id="linkedin-error">
+                  Must start with http:// or https:// (or be left blank).
+                </FieldError>
               )}
             </div>
           </div>
-        </CardContent>
-      </Card>
+          <div className="space-y-2">
+            <Label htmlFor="specs">Specializations</Label>
+            <Input
+              id="specs"
+              value={specializations}
+              onChange={(e) => setSpecializations(e.target.value)}
+              placeholder="Cadastral, Engineering, Topographic, Mining…"
+            />
+            {specializationTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {specializationTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="bio">Professional Bio</Label>
+            <Textarea
+              id="bio"
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Brief summary of your skills and experience"
+              rows={4}
+            />
+          </div>
+        </MainCard>
+      </form>
+
+      {/* ── Live professional card preview ── */}
+      <MainCard
+        title="Professional Card Preview"
+        subheader="How your professional identity appears to others"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          {avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt=""
+              className="h-16 w-16 rounded-full object-cover ring-4 ring-primary/15"
+            />
+          ) : (
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-indigo-500 text-xl font-bold text-primary-foreground ring-4 ring-primary/15">
+              {initials}
+            </div>
+          )}
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="text-lg font-bold text-foreground">
+              {fullName || "Your Name"}
+              {professionalTitle && (
+                <span className="ml-1.5 text-sm font-semibold text-muted-foreground">
+                  ({professionalTitle})
+                </span>
+              )}
+            </div>
+            <div className="text-sm text-muted-foreground">
+              {[
+                registrationNo ? `Reg. No. ${registrationNo}` : "",
+                companyName,
+                location,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Company · City, Country"}
+            </div>
+            {bio && <p className="text-sm leading-relaxed mt-2 line-clamp-3">{bio}</p>}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 text-sm">
+              {email && (
+                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                  <Mail className="h-3.5 w-3.5" /> {email}
+                </span>
+              )}
+              {phone && <span className="text-muted-foreground">{phone}</span>}
+              {website && (
+                <a
+                  href={website}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-primary hover:underline"
+                >
+                  <Globe className="h-3.5 w-3.5" /> Website
+                </a>
+              )}
+              {linkedin && (
+                <a
+                  href={linkedin}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-primary hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> LinkedIn
+                </a>
+              )}
+            </div>
+            {specializationTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-2">
+                {specializationTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </MainCard>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* ── Preferences ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Notifications</CardTitle>
-            <CardDescription>How you receive product updates</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col gap-2 border-b py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">Email notifications</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  Receive updates about invites, approvals and activity in your workspaces
-                </p>
-              </div>
-              <Switch
-                checked={emailNotifications}
-                onCheckedChange={setEmailNotifications}
-                className="shrink-0"
-              />
+        <MainCard
+          title="Notifications"
+          subheader="How you receive product updates"
+          contentClassName="space-y-4"
+        >
+          <div className="flex flex-col gap-2 border-b py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Email notifications</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                Receive updates about invites, approvals and activity in your workspaces
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Saved with your profile when you press Save Changes.
-            </p>
-          </CardContent>
-        </Card>
+            <Switch
+              checked={emailNotifications}
+              onCheckedChange={setEmailNotifications}
+              className="shrink-0"
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Saved with your profile when you press Save Changes.
+          </p>
+        </MainCard>
 
         {/* ── Security ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" /> Security
-            </CardTitle>
-            <CardDescription>Password and sign-in protection</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <Label className="text-sm">Password</Label>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  {accountEmail
-                    ? `Change the password for ${accountEmail}`
-                    : "You sign in with a wallet. Add an email and password from the sign-in page to enable password login."}
-                </p>
-              </div>
-              {accountEmail && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full shrink-0 sm:w-auto"
-                  onClick={() => {
-                    setShowPasswordDialog(true);
-                    setCurrentPassword("");
-                    setNewPassword("");
-                    setConfirmPassword("");
-                    setPasswordAttempted(false);
-                    setPasswordError(null);
-                  }}
-                >
-                  <KeyRound className="h-4 w-4" /> Change password
-                </Button>
-              )}
+        <MainCard
+          title="Security"
+          subheader="Password and sign-in protection"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <Label className="text-sm">Password</Label>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                {accountEmail
+                  ? `Change the password for ${accountEmail}`
+                  : "You sign in with a wallet. Add an email and password from the sign-in page to enable password login."}
+              </p>
             </div>
-          </CardContent>
-        </Card>
-
-        {/* ── Appearance ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Sun className="h-4 w-4 text-primary" /> Appearance
-            </CardTitle>
-            <CardDescription>Light or dark theme across the app</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div
-              role="group"
-              aria-label="Theme"
-              className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-muted p-1"
-            >
-              {(["light", "dark"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={theme === mode}
-                  onClick={() => setTheme(mode)}
-                  className={cn(
-                    "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm capitalize transition-colors",
-                    theme === mode
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {mode === "light" ? (
-                    <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  {mode}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Applies instantly and is remembered on this device.
-            </p>
-          </CardContent>
-        </Card>
-
-        {/* ── Danger zone ── */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Danger Zone</CardTitle>
-            <CardDescription>Irreversible account actions</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <Label className="text-sm">Clear Local Cache</Label>
-                <p className="text-xs text-muted-foreground">
-                  Delete stored login session, offline database, and cached assets, then reload
-                </p>
-              </div>
+            {accountEmail && (
               <Button
                 variant="outline"
                 size="sm"
                 className="w-full shrink-0 sm:w-auto"
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "Clear all local caches and stored data? You will be signed out and returned to the login screen.",
-                    )
-                  ) {
-                    void clearSiteData();
-                  }
+                  setShowPasswordDialog(true);
+                  setCurrentPassword("");
+                  setNewPassword("");
+                  setConfirmPassword("");
+                  setPasswordAttempted(false);
+                  setPasswordError(null);
                 }}
               >
-                <Eraser className="h-4 w-4" /> Clear Cache
+                <KeyRound className="h-4 w-4" /> Change password
               </Button>
-            </div>
-            <Separator />
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <Label className="text-sm text-destructive">Delete Account & Data</Label>
-                <p className="text-xs text-muted-foreground">
-                  Permanently delete your account and all data you own
-                </p>
-              </div>
-              <Button
-                variant="destructive"
-                size="sm"
-                className="w-full shrink-0 sm:w-auto"
-                onClick={() => {
-                  setShowDeleteAccount(true);
-                  setDeleteConfirmText("");
-                  setDeleteError(null);
-                }}
+            )}
+          </div>
+        </MainCard>
+
+        {/* ── Appearance ── */}
+        <MainCard
+          title="Appearance"
+          subheader="Light or dark theme across the app"
+        >
+          <div
+            role="group"
+            aria-label="Theme"
+            className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-muted p-1"
+          >
+            {(["light", "dark"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={theme === mode}
+                onClick={() => setTheme(mode)}
+                className={cn(
+                  "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm capitalize transition-colors",
+                  theme === mode
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
               >
-                <Trash2 className="h-4 w-4" /> Delete Account
-              </Button>
+                {mode === "light" ? (
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {mode}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Applies instantly and is remembered on this device.
+          </p>
+        </MainCard>
+
+        {/* ── Danger zone ── */}
+        <MainCard
+          title="Danger Zone"
+          subheader="Irreversible account actions"
+          contentClassName="space-y-4"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <Label className="text-sm">Clear Local Cache</Label>
+              <p className="text-xs text-muted-foreground">
+                Delete stored login session, offline database, and cached assets, then reload
+              </p>
             </div>
-          </CardContent>
-        </Card>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full shrink-0 sm:w-auto"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Clear all local caches and stored data? You will be signed out and returned to the login screen.",
+                  )
+                ) {
+                  void clearSiteData();
+                }
+              }}
+            >
+              <Eraser className="h-4 w-4" /> Clear Cache
+            </Button>
+          </div>
+          <Separator />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <Label className="text-sm text-destructive">Delete Account & Data</Label>
+              <p className="text-xs text-muted-foreground">
+                Permanently delete your account and all data you own
+              </p>
+            </div>
+            <Button
+              variant="destructive"
+              size="sm"
+              className="w-full shrink-0 sm:w-auto"
+              onClick={() => {
+                setShowDeleteAccount(true);
+                setDeleteConfirmText("");
+                setDeleteError(null);
+              }}
+            >
+              <Trash2 className="h-4 w-4" /> Delete Account
+            </Button>
+          </div>
+        </MainCard>
       </div>
 
       <DialogTemplate
