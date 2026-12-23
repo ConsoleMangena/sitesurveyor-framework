@@ -1,12 +1,12 @@
 /**
- * Auth surface — one calm page, not a pane.
+ * Auth surface — the Mantis card on a blurred brand backdrop.
  *
- * The page is a single centred measure over the faint drafting-board backdrop
- * (`auth-background.css`): a slim top bar (theme toggle), the working column
- * (brand moment, heading, controls) and a footer band. The document scrolls
- * naturally — there is no boxed sheet with its own scroller — and one shared
- * measure keeps the seven auth screens visually identical while each page owns
- * its own content.
+ * The page is chrome (brand lockup left, theme toggle right), one shadowed card
+ * centred over the backdrop, and a footer band. The card is the template's
+ * `AuthCard`: no border, a soft shadow, 400px on a phone and 475px from `sm`,
+ * with the template's padding ramp (16 / 24 / 32 / 40px by breakpoint). One
+ * shared frame keeps the eight auth screens identical while each page owns its
+ * own content.
  */
 
 /* ── Page surface ──────────────────────────────────────────── */
@@ -15,12 +15,14 @@
   display: flex;
   flex-direction: column;
   min-height: 100svh;
-  background: var(--background);
+  /* The Mantis backdrop sits on grey.A50, not on paper: the card is white, and
+     a card on white would be a shadow with nothing under it. */
+  background: var(--canvas);
   color: var(--foreground);
+  overflow-x: clip;
 }
 
-/* The backdrop board is decorative and fixed; the three working regions sit
-   above it. */
+/* The backdrop is decorative and fixed; the three working regions sit above it. */
 .auth-topbar,
 .auth-stage,
 .auth-foot {
@@ -28,86 +30,64 @@
   z-index: 10;
 }
 
-/* ── Top bar ───────────────────────────────────────────────── */
+/* ── Page chrome ───────────────────────────────────────────── */
 .auth-topbar {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
-  padding: 8px clamp(14px, 3vw, 22px) 0;
-  padding-top: max(8px, env(safe-area-inset-top));
+  padding: clamp(12px, 2.4vw, 20px) clamp(14px, 3vw, 24px) 0;
+  padding-top: max(12px, env(safe-area-inset-top));
 }
 
-/* On viewports wide enough to leave clear margin beside the working column,
-   pin the theme toggle into the corner so it does not consume vertical room
-   above the brand block. */
-@media (min-width: 720px) {
-  .auth-topbar {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    pointer-events: none;
-  }
-
-  .auth-topbar > * {
-    pointer-events: auto;
-  }
-}
-
-.auth-escape {
+.auth-brand {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--muted-foreground);
-  transition: color 0.15s ease, background-color 0.15s ease;
+  text-decoration: none;
 }
 
-.auth-escape:hover {
-  color: var(--foreground);
-  background: color-mix(in oklab, var(--muted) 70%, transparent);
+/* The artwork's own whites — #FDFDFD and the off-white beside them — were
+   drawn to sit on a white page, so the lockup is mounted on a sheet of that
+   white: the two meet without a seam, and the artwork stays untouched. */
+.auth-brand-lockup {
+  display: block;
+  width: clamp(6.5rem, 22vw, 8rem);
+  height: auto;
+  user-select: none;
 }
 
-.auth-escape:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-.auth-escape-short {
-  display: inline;
-}
-
-/* ── Stage and column ──────────────────────────────────────── */
+/* ── Stage ─────────────────────────────────────────────────── */
 .auth-stage {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   min-height: 0;
-  padding-block: clamp(12px, 2.2svh, 24px);
+  padding: clamp(20px, 4svh, 36px) clamp(14px, 3vw, 24px) clamp(24px, 4svh, 40px);
 }
 
-/* One measure for the whole column: the brand moment, heading, form, divider
-   and footer are all centred on the same axis, so the page reads as one
-   column instead of four different widths. Auto margins settle a short page
-   in the middle of the stage and collapse to nothing on a tall one, so the
-   document scrolls naturally instead of parking the form behind an inner
-   scroller. */
+/* ── The card ──────────────────────────────────────────────── */
+/* One measure for the whole screen: heading, form, divider and foot all sit on
+   the same axis. Auto margins settle a short page in the middle of the stage
+   and collapse to nothing on a tall one, so the document scrolls naturally
+   instead of parking the form behind an inner scroller. */
 .auth-col {
-  --auth-measure: 26rem;
   display: flex;
   flex-direction: column;
-  gap: clamp(12px, 1.8svh, 18px);
+  gap: 24px;
   width: 100%;
-  max-width: var(--auth-measure);
+  max-width: 400px;
   min-width: 0;
   margin-block: auto;
-  padding-inline: clamp(16px, 4vw, 24px);
+  padding: 20px 16px;
+  background: var(--card);
+  color: var(--card-foreground);
+  /* The template's MainCard: `borderRadius: 1` (4px) and nothing but
+     customShadows.z1 — `0 1px 4px` at 8%. No border, no glow. */
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgb(20 20 20 / 0.08);
   animation: auth-col-settle 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -118,62 +98,33 @@
   }
 }
 
+@media (min-width: 600px) {
+  .auth-col {
+    max-width: 475px;
+    padding: 32px 24px;
+  }
+}
+
+@media (min-width: 900px) {
+  .auth-col {
+    padding: 40px 32px;
+  }
+}
+
 /* The two-column signup and account screens work a wider field. */
-.auth-col--wide {
-  --auth-measure: 34rem;
+@media (min-width: 600px) {
+  .auth-col--wide {
+    max-width: 34rem;
+  }
 }
 
-/* ── Brand moment ──────────────────────────────────────────── */
-/* The brand is the page's one centred gesture, and the logo is the whole of
-   it: the lockup artwork draws the mark and the name together, so it is set
-   alone at a size the drawn name is legible without pushing the form off
-   a laptop or phone screen, with the tagline holding the line underneath. */
-.auth-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-/* The artwork's own whites — #FDFDFD, and the off-white #FDF9F1 beside them —
-   were drawn to sit on a white page. The board behind this column is not white
-   in either theme, so those details punch through it as specks rather than
-   reading as the cut-outs they are. Give them the white they were drawn for:
-   the lockup is mounted on a sheet, which also happens to be the metaphor the
-   rest of the page is drawn around — a plan sheet pinned to the drafting
-   board. The sheet is the same white as the artwork, so the two meet without
-   a seam, and the artwork itself stays untouched. */
-.auth-brand-lockup {
-  display: block;
-  flex: 0 0 auto;
-  /* The sheet is added around the artwork, not painted over it, so the lockup
-     keeps the size the column was measured against. */
-  box-sizing: content-box;
-  width: clamp(6.75rem, 24vw, 8.25rem);
-  height: auto;
-  padding: 0.45rem;
-  border-radius: var(--radius-lg);
-  background: var(--brand-sheet);
-  /* A hairline, not a frame: plain alpha so the ring is one value in every
-     engine instead of a colour-mix the minifier has to fall back from. */
+/* A soft shadow alone cannot lift a card off a near-black page, so the dark
+   ground trades the outer glow for a hairline and keeps only the tight lift. */
+.dark .auth-col,
+[data-theme="dark"] .auth-col {
   box-shadow:
-    0 0 0 1px rgb(0 0 0 / 0.08),
-    0 14px 26px -20px oklch(0.02 0.01 262 / 55%);
-  user-select: none;
-}
-
-.auth-brand .auth-tagline {
-  margin: 0;
-  text-align: center;
-  text-wrap: balance;
-}
-
-.auth-tagline {
-  margin: 2px 0 0;
-  font-size: 0.875rem;
-  line-height: 1.35;
-  color: var(--muted-foreground);
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    0 1px 4px rgb(0 0 0 / 0.4);
 }
 
 /* ── Heading ───────────────────────────────────────────────── */
@@ -183,33 +134,81 @@
   gap: 4px;
 }
 
+/* The template's heading row: the title and the cross-link on one baseline,
+   pushed apart. Pages that pass no `headingAside` get the title alone, which
+   is why the row is only rendered when there is something to put in it. */
+.auth-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auth-head-aside {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* "Already have an account?" in the template is body1 in the primary colour,
+   with no underline until hover. */
+.auth-head-link {
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.auth-head-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.auth-head-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* The template's h3: 1.5rem, 600, 1.33. */
 .auth-title {
   margin: 0;
-  font-size: clamp(1.25rem, 1.05rem + 0.85vw, 1.55rem);
-  font-weight: 700;
-  letter-spacing: -0.024em;
-  line-height: 1.18;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.33;
   text-wrap: balance;
+}
+
+.auth-tagline {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
 }
 
 .auth-content {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 24px;
 }
 
 /* ── Footer band ────────────────────────────────────────────── */
+/* The template's AuthFooter: a caption line under the card, on the page rather
+   than in it. It never shrinks — a shrunk band cuts its link off at the page's
+   end. */
 .auth-foot {
   display: flex;
-  /* The footer band never shrinks: a shrunk band cuts its link off at the
-     page's end. */
   flex: 0 0 auto;
+  align-items: center;
   justify-content: center;
-  padding: 10px 16px;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding: 12px 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
   text-align: center;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
 }
 
 /* ── Shared page furniture ─────────────────────────────────── */
@@ -515,4 +514,111 @@ button.auth-field-row:focus-visible {
   .auth-col {
     animation: none;
   }
+}
+
+/* ── Form controls: the template's outlined-input skin ─────────
+   The app's controls are shadcn's — 36px tall, 6px radius, a 3px focus
+   ring, and pill buttons. The template's are MUI's, restyled by its
+   `themes/overrides`: a 44px outlined field on a #d9d9d9 hairline at a 4px
+   radius, a 1rem grey label, and a flat, weight-400, 4px-radius contained
+   button. Those two languages cannot be reconciled by renaming anything, so
+   the auth card carries its own skin.
+
+   Scoping to `.auth-col` keeps every other screen on shadcn's controls. The
+   selectors are deliberately two classes deep (`.auth-col [data-slot=…]`), so
+   they out-rank the single-class utilities the primitives ship with without a
+   single `!important`. */
+
+.auth-col [data-slot="form-label"] {
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--muted-foreground);
+}
+
+/* Inputs — and the password field's own input, which carries the same slot. */
+/* Target the element, not `[data-slot="input"]`: `<FormControl>` is a Radix
+   Slot that stamps `data-slot="form-control"` onto whatever it wraps, so a
+   plain `<Input>` no longer carries its own slot name by the time it renders.
+   Matching the element catches every field, and the two exclusions keep the
+   checkbox and radio off the text-field skin. `padding-left` and the block
+   paddings are set as longhands so each component keeps its own right padding
+   — the password field needs room for its reveal control. */
+.auth-col input:not([type="radio"]):not([type="checkbox"]) {
+  /* 10.5px + 10.5px padding, a 23px line box at 1rem/1.4375, and two 1px
+     borders: the 46px the template's override actually resolves to. */
+  height: 46px;
+  padding-top: 10.5px;
+  padding-bottom: 10.5px;
+  padding-left: 12px;
+  border: 1px solid var(--input);
+  border-radius: 4px;
+  font-size: 1rem;
+  line-height: 1.4375em;
+  /* MUI's outlined field has no fill of its own. */
+  background: transparent;
+  box-shadow: none;
+}
+
+.auth-col input:not([type="radio"]):not([type="checkbox"]):hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--input));
+}
+
+/* Focus is the template's: a primary-tinted border and a 2px 20% halo, never
+   the app's 3px ring. */
+.auth-col input:not([type="radio"]):not([type="checkbox"]):focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--input));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+.auth-col input:not([type="radio"]):not([type="checkbox"])[aria-invalid="true"] {
+  border-color: var(--destructive);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--destructive) 20%, transparent);
+}
+
+/* The submit button: flat, weight 400, 4px radius, capitalised — and with the
+   template's press glow instead of the app's active:scale. */
+.auth-col button[type="submit"] {
+  position: relative;
+  min-height: 42px;
+  padding: 8px 22px;
+  border-radius: 4px;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  text-transform: capitalize;
+  box-shadow: none;
+  transform: none;
+}
+
+.auth-col button[type="submit"]:active {
+  transform: none;
+}
+
+.auth-col button[type="submit"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: box-shadow 0.5s, opacity 0.5s;
+}
+
+.auth-col button[type="submit"]:active::after {
+  opacity: 1;
+  transition: 0s;
+  box-shadow: 0 0 5px 5px color-mix(in srgb, var(--primary) 90%, transparent);
+}
+
+.auth-col button[type="submit"]:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.auth-col button[type="submit"]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000;
 }

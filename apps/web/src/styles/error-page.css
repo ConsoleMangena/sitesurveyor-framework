@@ -1,0 +1,42 @@
+/* ─────────────────────────────────────────────────────────────
+   Error pages.
+
+   The free template ships no error screens of its own — only
+   `pages/extra-pages/sample-page.jsx`; 401/403/404/500 are a paid-version
+   feature. So these screens borrow the frame the template does give us and
+   which the auth pages already use: the pastel chevron backdrop, and one
+   4px-radius card with a single `0 1px 4px` shadow (see auth-plat.css).
+
+   What is left here is the control skin, so the recovery buttons match the
+   template's contained button — 4px radius, weight 400, flat, 42px — instead
+   of the app's pill.
+   ───────────────────────────────────────────────────────────── */
+
+.error-page button {
+  min-height: 42px;
+  padding: 8px 18px;
+  border-radius: 4px;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  box-shadow: none;
+}
+
+/* The app presses its buttons by scaling them; the template presses by
+   flooding a rounded overlay, which the auth skin already draws. Here the
+   scale simply goes away. */
+.error-page button:active {
+  transform: none;
+}
+
+.error-page button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* The card is the same measure as the template's, but an error page carries a
+   list and two actions, so it gets the wider one and a little more room
+   between its blocks than a login form needs. */
+.error-page .auth-col {
+  gap: 20px;
+}

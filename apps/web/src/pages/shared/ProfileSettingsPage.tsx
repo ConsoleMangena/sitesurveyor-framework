@@ -337,7 +337,7 @@ export default function ProfileSettingsPage() {
   }
 
   return (
-    <DashboardShell className="w-full max-w-full">
+    <DashboardShell className="ss-account w-full max-w-full">
       {error && (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />

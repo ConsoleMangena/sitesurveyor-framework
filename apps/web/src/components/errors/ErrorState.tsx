@@ -15,13 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import AuthBackground from "@/components/AuthBackground";
 import { clearSiteData } from "@/lib/clearSiteData.ts";
 import { isDynamicImportError } from "@/components/appErrorUtils.ts";
 
@@ -309,34 +303,40 @@ export default function ErrorState({
   return (
     <main
       aria-labelledby="error-state-title"
-      className="flex min-h-svh w-full items-center justify-center bg-background p-4"
+      className="auth-board error-page"
     >
-      <Card className="w-full max-w-xl gap-0 py-0">
-        <CardHeader className="gap-3 border-b py-6">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
-            <Icon className="size-5" aria-hidden="true" />
-          </div>
-          <p
-            id="error-state-status"
-            className="font-mono text-xs font-medium tracking-wide text-muted-foreground uppercase"
-          >
-            {copy.status}
-          </p>
-          <CardTitle>
-            <h1
-              ref={headingRef}
-              id="error-state-title"
-              tabIndex={-1}
-              aria-describedby="error-state-status"
-              className="text-2xl tracking-tight"
-            >
-              {copy.title}
-            </h1>
-          </CardTitle>
-        </CardHeader>
+      {/* The same pastel chevron wash the auth screens sit on: in the
+          template, every full-page surface shares `AuthBackground`, and an
+          error page is a full-page surface. */}
+      <AuthBackground />
 
-        <CardContent className="space-y-6 py-6">
-          <p className="text-sm text-muted-foreground">{copy.message}</p>
+      <div className="auth-stage">
+        <div className="auth-col auth-col--wide">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+              <Icon className="size-5" aria-hidden="true" />
+            </div>
+            <p
+              id="error-state-status"
+              className="font-mono text-xs font-medium tracking-wide text-muted-foreground uppercase"
+            >
+              {copy.status}
+            </p>
+          </div>
+
+          <h1
+            ref={headingRef}
+            id="error-state-title"
+            tabIndex={-1}
+            aria-describedby="error-state-status"
+            className="auth-title"
+          >
+            {copy.title}
+          </h1>
+
+          <p className="-mt-3 text-sm leading-relaxed text-muted-foreground">
+            {copy.message}
+          </p>
 
           <div className="space-y-3">
             <h2 className="text-sm font-medium text-foreground">
@@ -347,7 +347,7 @@ export default function ErrorState({
                 <li key={step} className="flex gap-3 text-sm text-muted-foreground">
                   <span
                     aria-hidden="true"
-                    className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-medium tabular-nums text-muted-foreground"
+                    className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded bg-muted text-xs font-medium tabular-nums text-muted-foreground"
                   >
                     {index + 1}
                   </span>
@@ -358,7 +358,7 @@ export default function ErrorState({
           </div>
 
           {import.meta.env.DEV && error ? (
-            <details className="rounded-lg border bg-muted/40 p-3 text-sm">
+            <details className="rounded border bg-muted/40 p-3 text-sm">
               <summary className="cursor-pointer font-medium text-foreground">
                 Technical details
               </summary>
@@ -367,10 +367,8 @@ export default function ErrorState({
               </pre>
             </details>
           ) : null}
-        </CardContent>
 
-        <CardFooter className="flex-col items-stretch gap-3 border-t py-4">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 border-t border-border pt-5">
             {copy.actions.map((action) => {
               const ActionIcon = action.icon;
               return (
@@ -386,6 +384,7 @@ export default function ErrorState({
               );
             })}
           </div>
+
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <LifeBuoy
               size={14}
@@ -397,8 +396,8 @@ export default function ErrorState({
               page.
             </span>
           </p>
-        </CardFooter>
-      </Card>
+        </div>
+      </div>
     </main>
   );
 }

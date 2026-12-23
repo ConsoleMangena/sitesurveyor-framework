@@ -2,12 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Lock, TrendingUp } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { MainCard } from "@/components/ui/main-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
 import { DashboardSection } from "@/components/dashboard/DashboardShell.tsx";
@@ -159,11 +154,8 @@ export default function FinancialInsightsSection({
         <ErrorNotice tone="danger">{error}</ErrorNotice>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card className="gap-4 border-border">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Where the money went</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
+          <MainCard title="Where the money went">
+            <div className="space-y-3">
               {summary.byKind.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No confirmed purchases yet.
@@ -185,14 +177,11 @@ export default function FinancialInsightsSection({
                   {formatMoney(summary.total, summary.currency)}
                 </span>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </MainCard>
 
-          <Card className="gap-4 border-border">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Payment quality</CardTitle>
-            </CardHeader>
-            <CardContent>
+          <MainCard title="Payment quality">
+            <div>
               <dl className="flex flex-col divide-y divide-border text-sm">
                 <div className="flex items-baseline justify-between gap-4 py-2 first:pt-0">
                   <dt className="text-muted-foreground">Confirmed payments</dt>
@@ -229,20 +218,17 @@ export default function FinancialInsightsSection({
                   <dd className="font-mono tabular-nums">{refunds.toLocaleString()}</dd>
                 </div>
               </dl>
-            </CardContent>
-          </Card>
+            </div>
+          </MainCard>
         </div>
       )}
 
       {isPlatformAdmin ? (
-        <Card className="gap-4 border-border">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <div>
-              <CardTitle className="text-sm font-medium">Platform revenue report</CardTitle>
-            </div>
-            <TrendingUp className="h-5 w-5 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
+        <MainCard
+          title="Platform revenue report"
+          secondary={<TrendingUp className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+        >
+          <div>
             {platformLoading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" /> Reading platform totals…
@@ -305,8 +291,8 @@ export default function FinancialInsightsSection({
                 </p>
               </>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </MainCard>
       ) : null}
 
       <div className="flex justify-end">

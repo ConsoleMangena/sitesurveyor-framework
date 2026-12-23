@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { AlertCircle, Loader2, LogIn } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 import AuthShell, { AuthRule } from "../../components/auth/AuthShell";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -15,6 +15,8 @@ import {
   FormLabel,
 } from "../../components/ui/form";
 import { PasswordInput } from "../../components/auth/PasswordInput";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Label } from "../../components/ui/label";
 import FieldError from "../../components/errors/FieldError.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { GitHubButton } from "../../components/auth/GitHubButton";
@@ -22,6 +24,8 @@ import { signInWithEmail, type EmailSignInInput } from "../../lib/auth/email-aut
 import { ensureAccountProvisioned } from "../../lib/auth/provisioning.ts";
 import { formatAuthUserFacingError } from "../../lib/auth/auth-errors.ts";
 import { useAuthStore } from "../../lib/auth/auth-store";
+import { setRememberDevice } from "../../lib/auth/sessionPersistence.ts";
+import { isTauri } from "../../lib/desktop/tauri";
 
 /**
  * Sign-in schema. The password floor is deliberately 1 character: this form
@@ -45,7 +49,7 @@ const FIELD_ORDER = ["email", "password"] as const;
 type SignInFieldName = (typeof FIELD_ORDER)[number];
 
 const FIELD_LABELS: Record<SignInFieldName, string> = {
-  email: "Email",
+  email: "Email Address",
   password: "Password",
 };
 
@@ -80,11 +84,34 @@ function useErrorTitle(hasErrors: boolean) {
   }, [hasErrors]);
 }
 
+/**
+ * The sign-in screen, laid out as the Mantis template's Login page: the
+ * heading and the cross-link on one baseline, label-above-field rows, the
+ * secondary action on its own line under the fields, and one full-width
+ * button.
+ *
+ * The template's form is a Formik demo that submits nowhere; this keeps the
+ * screen and swaps in the real credential flow — email sign-in, provisioning,
+ * and the GitHub provider below the rule.
+ *
+ * The template's "Keep me sign in" box is here and does what it says: the
+ * choice is handed to the auth storage adapter (`lib/auth/sessionPersistence`)
+ * before the request that writes a token, so an unticked box puts the session
+ * in `sessionStorage` and the tab's close ends it. It is hidden in the desktop
+ * shell, whose session lives in the OS keychain and has no tab-scoped
+ * equivalent.
+ */
 export default function SignInPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const setAuthLoading = useAuthStore((s) => s.setAuthLoading);
   const [error, setError] = useState<string | null>(null);
+  // Remembered by default: that is what the app did before the box existed, so
+  // the control can only ever opt *out* of a longer-lived session.
+  const [remember, setRemember] = useState(true);
+  // The desktop shell keeps the session in the OS keychain, which has no
+  // tab-scoped equivalent, so the box would change nothing there.
+  const showRemember = !isTauri();
 
   const form = useForm<SignInValues>({
     resolver: zodResolver(signInSchema),
@@ -117,6 +144,9 @@ export default function SignInPage() {
 
   async function onSubmit(values: SignInValues) {
     setError(null);
+    // Read by the auth storage adapter as the session is written, so it has to
+    // be set before the sign-in that creates it.
+    setRememberDevice(remember);
     try {
       const { user } = await signInWithEmail(values as EmailSignInInput);
       if (!user) throw new Error("Sign-in did not return an account.");
@@ -142,21 +172,14 @@ export default function SignInPage() {
 
   return (
     <AuthShell
-      title="Welcome back to the field."
-      description="Sign in to your SiteSurveyor account."
-      footer={
-        <p className="text-sm text-muted-foreground">
-          New to SiteSurveyor?{" "}
-          <Link
-            to="/signup"
-            className="font-medium text-foreground underline-offset-4 hover:underline"
-          >
-            Create an account
-          </Link>
-        </p>
+      title="Login"
+      headingAside={
+        <Link to="/signup" className="auth-head-link">
+          Don&apos;t have an account?
+        </Link>
       }
     >
-        <div className="auth-content">
+      <div className="auth-content">
         {error ? (
           <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
             {error}
@@ -166,7 +189,7 @@ export default function SignInPage() {
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(onSubmit)}
-            className="space-y-3"
+            className="space-y-6"
             noValidate
           >
             {/* The summary lists every offending field. react-hook-form has
@@ -205,8 +228,8 @@ export default function SignInPage() {
               control={form.control}
               name="email"
               render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Email</FormLabel>
+                <FormItem className="gap-2">
+                  <FormLabel>Email Address</FormLabel>
                   <FormControl
                     aria-invalid={errors.email ? true : undefined}
                     aria-describedby={
@@ -215,7 +238,7 @@ export default function SignInPage() {
                   >
                     <Input
                       type="email"
-                      placeholder="name@example.com"
+                      placeholder="Enter email address"
                       autoComplete="email"
                       inputMode="email"
                       disabled={submitting}
@@ -235,16 +258,8 @@ export default function SignInPage() {
               control={form.control}
               name="password"
               render={({ field }) => (
-                <FormItem>
-                  <div className="flex items-center justify-between gap-2">
-                    <FormLabel>Password</FormLabel>
-                    <Link
-                      to="/forgot-password"
-                      className="shrink-0 whitespace-nowrap text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                    >
-                      Forgot password?
-                    </Link>
-                  </div>
+                <FormItem className="gap-2">
+                  <FormLabel>Password</FormLabel>
                   <FormControl
                     aria-invalid={errors.password ? true : undefined}
                     aria-describedby={
@@ -252,7 +267,7 @@ export default function SignInPage() {
                     }
                   >
                     <PasswordInput
-                      placeholder="••••••••"
+                      placeholder="Enter password"
                       autoComplete="current-password"
                       disabled={submitting}
                       {...field}
@@ -267,6 +282,35 @@ export default function SignInPage() {
               )}
             />
 
+            {/* The template's own row: the persistence checkbox on the left,
+                the cross-link to recovery on the right. */}
+            <div className="flex items-center justify-between gap-3">
+              {showRemember ? (
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="keep-signed-in"
+                    checked={remember}
+                    onCheckedChange={(checked) => setRemember(checked === true)}
+                    disabled={submitting}
+                  />
+                  <Label
+                    htmlFor="keep-signed-in"
+                    className="text-sm font-normal text-muted-foreground"
+                  >
+                    Keep me sign in
+                  </Label>
+                </div>
+              ) : (
+                <span aria-hidden="true" />
+              )}
+              <Link
+                to="/forgot-password"
+                className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Forgot Password?
+              </Link>
+            </div>
+
             <Button type="submit" size="lg" className="w-full" disabled={submitting}>
               {submitting ? (
                 <>
@@ -274,10 +318,7 @@ export default function SignInPage() {
                   <span>Signing in…</span>
                 </>
               ) : (
-                <>
-                  <LogIn className="size-4" aria-hidden="true" />
-                  <span>Sign in</span>
-                </>
+                <span>Login</span>
               )}
             </Button>
           </form>

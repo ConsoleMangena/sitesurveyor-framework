@@ -3,12 +3,7 @@ import { Download, Loader2, Search, Undo2, Wallet } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { MainCard } from "@/components/ui/main-card";
 import {
   Empty,
   EmptyContent,
@@ -288,11 +283,8 @@ export default function BillingLedgerSection({
 
   return (
     <DashboardSection title="Transactions">
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Financial history</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <MainCard title="Financial history">
+        <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             {KIND_FILTERS.map((option) => (
               <Button
@@ -531,8 +523,8 @@ export default function BillingLedgerSection({
             recorded here; recording it takes back the credits, storage window or wallet
             balance the payment granted, capped at what the workspace still holds.
           </p>
-        </CardContent>
-      </Card>
+        </div>
+      </MainCard>
     </DashboardSection>
   );
 }

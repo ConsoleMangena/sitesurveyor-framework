@@ -31,7 +31,7 @@ function renderPage() {
 }
 
 function fillForm(email: string, password: string) {
-  fireEvent.change(screen.getByLabelText("Email"), {
+  fireEvent.change(screen.getByLabelText("Email Address"), {
     target: { value: email },
   });
   fireEvent.change(screen.getByLabelText("Password"), {
@@ -50,11 +50,11 @@ describe("SignInPage", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Welcome back to the field." }),
+      screen.getByRole("heading", { name: "Login" }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email Address")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^login$/i })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /^github$/i }),
     ).toBeInTheDocument();
@@ -65,14 +65,24 @@ describe("SignInPage", () => {
       screen.getByRole("link", { name: /forgot password/i }),
     ).toHaveAttribute("href", "/forgot-password");
     expect(
-      screen.getByRole("link", { name: /create an account/i }),
+      screen.getByRole("link", { name: /don't have an account\?/i }),
     ).toHaveAttribute("href", "/signup");
+  });
+
+  it("offers the template's persistence box, ticked by default", () => {
+    renderPage();
+
+    const box = screen.getByRole("checkbox", { name: /keep me sign in/i });
+    expect(box).toBeChecked();
+
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
   });
 
   it("shows validation errors and never calls auth when the form is empty", async () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     expect(await screen.findByText("Enter your email address.")).toBeInTheDocument();
     expect(await screen.findByText("Enter your password.")).toBeInTheDocument();
@@ -84,7 +94,7 @@ describe("SignInPage", () => {
     renderPage();
 
     fillForm("not-an-email", "hunter2");
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
     expect(mockSignInWithEmail).not.toHaveBeenCalled();
@@ -95,7 +105,7 @@ describe("SignInPage", () => {
     renderPage();
 
     fillForm("sam@example.com", "correct horse");
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     await waitFor(() =>
       expect(screen.getByText("App home")).toBeInTheDocument(),
@@ -117,12 +127,12 @@ describe("SignInPage", () => {
     renderPage();
 
     fillForm("sam@example.com", "correct horse");
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     await waitFor(() =>
       expect(screen.getByText("Signing in…")).toBeInTheDocument(),
     );
-    expect(screen.getByLabelText("Email")).toBeDisabled();
+    expect(screen.getByLabelText("Email Address")).toBeDisabled();
 
     release({ session: {}, user: AUTH_USER });
     await waitFor(() =>
@@ -137,7 +147,7 @@ describe("SignInPage", () => {
     renderPage();
 
     fillForm("sam@example.com", "wrong password");
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     expect(
       await screen.findByText("Invalid login credentials"),
@@ -154,7 +164,7 @@ describe("SignInPage", () => {
     renderPage();
 
     fillForm("sam@example.com", "correct horse");
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     expect(
       await screen.findByText("Add your details to continue."),
@@ -165,10 +175,10 @@ describe("SignInPage", () => {
   it("summarises a failed submit and moves focus to the field it names", async () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     const summary = await screen.findByRole("alert", { name: "Check the form" });
-    const email = screen.getByLabelText("Email");
+    const email = screen.getByLabelText("Email Address");
     const password = screen.getByLabelText("Password");
 
     // Both messages stay inline, and each field names the one that belongs to
@@ -187,7 +197,7 @@ describe("SignInPage", () => {
       within(summary).getByRole("button", { name: /^Password:/ }),
     ).toBeInTheDocument();
 
-    fireEvent.click(within(summary).getByRole("button", { name: /^Email:/ }));
+    fireEvent.click(within(summary).getByRole("button", { name: /^Email Address:/ }));
 
     await waitFor(() => expect(email).toHaveFocus());
   });
@@ -195,7 +205,7 @@ describe("SignInPage", () => {
   it("marks the tab title while the form is invalid and restores it after", async () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
 
     await waitFor(() => expect(document.title).toBe("Error: SiteSurveyor"));
 
@@ -207,7 +217,7 @@ describe("SignInPage", () => {
   it("restores the tab title when the page unmounts with errors showing", async () => {
     const { unmount } = renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^login$/i }));
     await waitFor(() => expect(document.title).toBe("Error: SiteSurveyor"));
 
     unmount();

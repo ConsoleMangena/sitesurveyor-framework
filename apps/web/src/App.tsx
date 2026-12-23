@@ -24,6 +24,8 @@ function RouteRobots() {
 
 const OAuthConsentPage = lazy(() => import("./pages/public/OAuthConsentPage"));
 const PublicSurveyPage = lazy(() => import("./pages/public/PublicSurveyPage"));
+const TermsPage = lazy(() => import("./pages/public/TermsPage"));
+const PrivacyPage = lazy(() => import("./pages/public/PrivacyPage"));
 const WorkbenchPage = lazy(() => import("./features/workbench/WorkbenchPage"));
 
 /**
@@ -503,6 +505,12 @@ export default function App() {
           />
           {/* Public, read-only view of one shared survey run — no sign-in needed. */}
           <Route path="/survey/:token" element={lazyPublic(<PublicSurveyPage />)} />
+          {/* The terms and the privacy policy are drafts, but they are the two
+              documents the sign-up screen points at, so a visitor has to be
+              able to read them before an account exists. Public means public:
+              outside every ProtectedRoute, like the shared survey above. */}
+          <Route path="/terms" element={lazyPublic(<TermsPage />)} />
+          <Route path="/privacy" element={lazyPublic(<PrivacyPage />)} />
           {/* The app is a system now: the root sends you to the workspace
               when signed in and to the door when not. */}
           <Route

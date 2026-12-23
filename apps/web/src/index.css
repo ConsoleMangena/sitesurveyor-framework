@@ -1,9 +1,12 @@
 @import 'tailwindcss';
 @import './styles/theme.css';
+@import './styles/progress.css';
+@import './styles/error-page.css';
 @import './styles/brand.css';
 @import './styles/auth-background.css';
 @import './styles/auth-plat.css';
 @import './styles/auth-blocks.css';
+@import './styles/account.css';
 @import './styles/web3.css';
 @import './styles/public-site.css';
 @import './styles/public-editorial.css';
@@ -147,6 +150,20 @@
 
 @custom-variant coarse (@media (pointer: coarse));
 
+/* `dark:` must follow the app's own theme switch, not the operating system.
+
+   Tailwind v4's stock `dark` variant is `@media (prefers-color-scheme: dark)`,
+   so every `dark:` utility would track the OS. This app instead themes itself
+   from src/lib/theme.ts, which tags <html> with BOTH signals at once —
+   `classList.toggle("dark", …)` and `setAttribute("data-theme", …)` — mirroring
+   the dark palette declared below on `.dark, [data-theme="dark"]`.
+
+   So `dark:` is redefined to match either signal, and `*` so a `dark:` utility
+   on a descendant of the themed root matches too. Without this, an OS-dark
+   user with the app on light gets dark overrides, and an app-dark user on a
+   light OS gets none. */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 /* ─────────────────────────────────────────────────────────────
    SiteSurveyor — shadcn-admin design tokens (ported)
    Light (default) + dark (`.dark`, `[data-theme="dark"]`)
@@ -159,6 +176,11 @@
      styles/brand.css and the tiles under the small marks. Nothing else is
      close enough: on plain #fff the artwork's own #FDFDFD shows as a seam. */
   --brand-sheet: #fdfdfd;
+  /* The canvas the workspace frame paints behind its cards. Kept one step off
+     pure white so a bordered card reads as a sheet lying on a surface rather
+     than as a hairline on nothing — the Mantis shell's grey.A50. Only the
+     workspace chrome uses it; ordinary pages stay on --background. */
+  --canvas: #fafafb;
   --foreground: #222222; /* DLS ink */
   --card: #ffffff;
   --card-foreground: #222222;
@@ -307,6 +329,8 @@
   color-scheme: dark;
 
   --background: #1a1a1a;
+  /* Darker than the paper, so a dark card still lifts off the canvas. */
+  --canvas: #141414;
   --foreground: #f7f7f7;
   --card: #222222;
   --card-foreground: #f7f7f7;

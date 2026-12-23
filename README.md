@@ -169,7 +169,7 @@ The claims above are held by checks that run in CI, not by inspection:
 
 | Suite | Size |
 | --- | --- |
-| Web (Vitest, jsdom) | 154 test files under `apps/web/src` — 1,392 cases on the last full run, since `it.each` blocks expand at run time |
+| Web (Vitest, jsdom) | 160 test files under `apps/web/src` — 1,466 cases on the last full run, since `it.each` blocks expand at run time |
 | Engine (Rust) | 273 tests across 31 of 34 source files |
 | Desktop shell (Rust) | 16 tests |
 | Supabase Edge Functions (Deno) | 151 tests across 15 files |

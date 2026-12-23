@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import { ConfigDrawer } from "@/components/config-drawer";
 import { AppSidebar } from "@/components/layout/app-sidebar";
+import { Footer } from "@/components/layout/footer";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Search } from "@/components/layout/search";
@@ -112,12 +113,16 @@ export default function WorkspaceShell({
 
             {/* The content column owns the page gutters, the scroll
                 containment and the mobile safe-area fallback — the same
-                contract the pre-sidebar shell had. */}
+                contract the pre-sidebar shell had. It paints on the canvas
+                rather than on paper, so every bordered card inside it reads as
+                a sheet on a surface; `flex-col` is what lets the footer sit at
+                the end of a short page instead of floating mid-column. */}
             <Main
               fluid
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background px-4 pt-4 pb-[max(3.5rem,env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-16"
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-canvas px-4 pt-4 pb-[max(3.5rem,env(safe-area-inset-bottom,0px))] sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 lg:pb-8"
             >
               {children}
+              <Footer />
             </Main>
           </SidebarInset>
         </SidebarProvider>

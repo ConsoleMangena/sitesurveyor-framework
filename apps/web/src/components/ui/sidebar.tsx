@@ -30,9 +30,16 @@ import {
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
-const SIDEBAR_WIDTH = "16rem"
+/**
+ * Drawer geometry, taken from the Mantis shell this frame is ported from:
+ * a 260px drawer that folds to a 60px rail (`DRAWER_WIDTH` /
+ * `MINI_DRAWER_WIDTH` in the template's `config.js`). The 60px rail is the
+ * same measure as the top bar, so the folded drawer and the app bar share a
+ * height and the corner reads as one continuous edge.
+ */
+const SIDEBAR_WIDTH = "16.25rem" // 260px
 const SIDEBAR_WIDTH_MOBILE = "18rem"
-const SIDEBAR_WIDTH_ICON = "3rem"
+const SIDEBAR_WIDTH_ICON = "3.75rem" // 60px
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
 type SidebarContextProps = {

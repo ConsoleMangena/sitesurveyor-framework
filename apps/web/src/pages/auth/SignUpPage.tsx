@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { AlertCircle, Loader2, UserPlus } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 import AuthShell, { AuthRule } from "../../components/auth/AuthShell";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -16,6 +16,7 @@ import {
 } from "../../components/ui/form";
 import { RadioGroup, RadioGroupItem } from "../../components/ui/radio-group";
 import { PasswordInput } from "../../components/auth/PasswordInput";
+import { PasswordStrengthMeter } from "../../components/auth/PasswordStrengthMeter";
 import FieldError from "../../components/errors/FieldError.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice";
 import { GitHubButton } from "../../components/auth/GitHubButton";
@@ -85,11 +86,11 @@ type SignUpFieldName = (typeof FIELD_ORDER)[number];
 
 const FIELD_LABELS: Record<SignUpFieldName, string> = {
   accountType: "Account scope",
-  fullName: "Full name / surveyor title",
-  companyName: "Survey firm / organization",
-  email: "Email",
+  fullName: "Full Name",
+  companyName: "Company",
+  email: "Email Address",
   password: "Password",
-  confirmPassword: "Confirm password",
+  confirmPassword: "Confirm Password",
 };
 
 /**
@@ -107,6 +108,9 @@ const ERROR_MESSAGE_IDS: Record<SignUpFieldName, string> = {
 };
 
 const ERROR_SUMMARY_ID = "signup-error-summary";
+
+/** The hint the strength meter repeats in words for assistive tech. */
+const PASSWORD_HINT_ID = "signup-password-hint";
 
 /**
  * Prefix the tab title while the form is showing errors, then put the original
@@ -127,6 +131,17 @@ function useErrorTitle(hasErrors: boolean) {
   }, [hasErrors]);
 }
 
+/**
+ * The sign-up screen, laid out as the Mantis template's Register page: the
+ * heading and the cross-link on one baseline, a two-column grid from 520px,
+ * label-above-field rows, and the strength meter under the password field.
+ *
+ * Two fields differ from the template by necessity, because they carry this
+ * app's own account model rather than a demo's: one combined Full Name instead
+ * of the template's separate first and last name (provisioning takes a single
+ * `fullName`), and the account-scope choice that decides which workspace shell
+ * the new account lands in.
+ */
 export default function SignUpPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -148,6 +163,7 @@ export default function SignUpPage() {
 
   const submitting = form.formState.isSubmitting;
   const accountType = form.watch("accountType");
+  const password = form.watch("password");
   const { errors } = form.formState;
 
   // Only the fields on screen can be fixed from here: a firm name error left
@@ -241,17 +257,11 @@ export default function SignUpPage() {
   return (
     <AuthShell
       wide
-      title="Create your account"
-      footer={
-        <p className="text-sm text-muted-foreground">
-          Already have an account?{" "}
-          <Link
-            to="/login"
-            className="font-medium text-foreground underline-offset-4 hover:underline"
-          >
-            Sign in
-          </Link>
-        </p>
+      title="Sign up"
+      headingAside={
+        <Link to="/login" className="auth-head-link">
+          Already have an account?
+        </Link>
       }
     >
       <div className="auth-content">
@@ -264,7 +274,7 @@ export default function SignUpPage() {
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit(onSubmit)}
-            className="grid grid-cols-1 items-start gap-x-3 gap-y-3 min-[520px]:grid-cols-2 sm:gap-x-4"
+            className="grid grid-cols-1 items-start gap-x-3 gap-y-6 min-[520px]:grid-cols-2 sm:gap-x-4"
             noValidate
           >
             {/* The summary lists every offending field. react-hook-form has
@@ -303,7 +313,7 @@ export default function SignUpPage() {
               control={form.control}
               name="accountType"
               render={({ field }) => (
-                <FormItem className="col-span-full gap-1.5">
+                <FormItem className="col-span-full gap-2">
                   <FormLabel>Account scope</FormLabel>
                   <FormControl
                     aria-invalid={errors.accountType ? true : undefined}
@@ -348,8 +358,8 @@ export default function SignUpPage() {
               control={form.control}
               name="fullName"
               render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Full name / surveyor title</FormLabel>
+                <FormItem className="gap-2">
+                  <FormLabel>Full Name</FormLabel>
                   <FormControl
                     aria-invalid={errors.fullName ? true : undefined}
                     aria-describedby={
@@ -377,8 +387,8 @@ export default function SignUpPage() {
                 control={form.control}
                 name="companyName"
                 render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Survey firm / organization</FormLabel>
+                  <FormItem className="gap-2">
+                    <FormLabel>Company</FormLabel>
                     <FormControl
                       aria-invalid={errors.companyName ? true : undefined}
                       aria-describedby={
@@ -408,8 +418,12 @@ export default function SignUpPage() {
               control={form.control}
               name="email"
               render={({ field }) => (
-                <FormItem className={accountType === "business" ? "col-span-full" : undefined}>
-                  <FormLabel>Email</FormLabel>
+                <FormItem
+                  className={
+                    accountType === "business" ? "col-span-full" : "gap-2"
+                  }
+                >
+                  <FormLabel>Email Address</FormLabel>
                   <FormControl
                     aria-invalid={errors.email ? true : undefined}
                     aria-describedby={
@@ -438,21 +452,29 @@ export default function SignUpPage() {
               control={form.control}
               name="password"
               render={({ field }) => (
-                <FormItem>
+                <FormItem className="gap-2">
                   <FormLabel>Password</FormLabel>
                   <FormControl
                     aria-invalid={errors.password ? true : undefined}
                     aria-describedby={
-                      errors.password ? ERROR_MESSAGE_IDS.password : undefined
+                      errors.password
+                        ? `${ERROR_MESSAGE_IDS.password} ${PASSWORD_HINT_ID}`
+                        : PASSWORD_HINT_ID
                     }
                   >
                     <PasswordInput
-                      placeholder="At least 8 characters"
+                      placeholder="Enter password"
                       autoComplete="new-password"
                       disabled={submitting}
                       {...field}
                     />
                   </FormControl>
+                  {/* The template's meter: a short bar beside its label. It is
+                      guidance under the field, not a gate — the schema's
+                      8-character floor is what decides whether this submits. */}
+                  <div id={PASSWORD_HINT_ID}>
+                    <PasswordStrengthMeter password={password} />
+                  </div>
                   {errors.password ? (
                     <FieldError id={ERROR_MESSAGE_IDS.password}>
                       {errors.password.message}
@@ -466,8 +488,8 @@ export default function SignUpPage() {
               control={form.control}
               name="confirmPassword"
               render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Confirm password</FormLabel>
+                <FormItem className="gap-2">
+                  <FormLabel>Confirm Password</FormLabel>
                   <FormControl
                     aria-invalid={errors.confirmPassword ? true : undefined}
                     aria-describedby={
@@ -499,12 +521,32 @@ export default function SignUpPage() {
                   <span>Creating account…</span>
                 </>
               ) : (
-                <>
-                  <UserPlus className="size-4" aria-hidden="true" />
-                  <span>Create account</span>
-                </>
+                <span>Create Account</span>
               )}
             </Button>
+
+            {/* The template's consent sentence. Both destinations are public
+                routes, so they can be read before an account exists. The links
+                carry the card's focus ring rather than the browser default, and
+                the sentence is centred under the full-width button so it wraps
+                cleanly on a 390 px screen. */}
+            <p className="col-span-full text-center text-xs leading-relaxed text-muted-foreground">
+              By signing up, you agree to our{" "}
+              <Link
+                to="/terms"
+                className="font-medium text-foreground underline underline-offset-4 hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Terms of Service
+              </Link>{" "}
+              and{" "}
+              <Link
+                to="/privacy"
+                className="font-medium text-foreground underline underline-offset-4 hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Privacy Policy
+              </Link>
+              .
+            </p>
           </form>
         </Form>
 

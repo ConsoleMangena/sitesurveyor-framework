@@ -3,7 +3,7 @@ import { Loader2, Megaphone, RefreshCw, Save } from "lucide-react";
 import { toast } from "sonner";
 
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
-import { DashboardHeader } from "@/components/dashboard/DashboardShell.tsx";
+import { DashboardHeader, DashboardShell } from "@/components/dashboard/DashboardShell.tsx";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -159,7 +159,7 @@ export default function AdminSettingsPage({ isPlatformAdmin }: AdminSettingsPage
   if (!isPlatformAdmin) return null;
 
   return (
-    <div className="space-y-4">
+    <DashboardShell className="w-full max-w-full">
       <DashboardHeader
         title="Platform settings"
         badge={<Badge variant="secondary">Platform admin</Badge>}
@@ -178,7 +178,7 @@ export default function AdminSettingsPage({ isPlatformAdmin }: AdminSettingsPage
         <Skeleton className="h-64 w-full" />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
-          <section className="space-y-3 rounded-xl border p-4">
+          <section className="space-y-3 rounded-[4px] border border-border bg-card p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold">Announcement banner</h3>
@@ -219,7 +219,7 @@ export default function AdminSettingsPage({ isPlatformAdmin }: AdminSettingsPage
             </Button>
           </section>
 
-          <section className="space-y-3 rounded-xl border p-4">
+          <section className="space-y-3 rounded-[4px] border border-border bg-card p-5">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold">Maintenance mode</h3>
@@ -257,7 +257,7 @@ export default function AdminSettingsPage({ isPlatformAdmin }: AdminSettingsPage
             </Button>
           </section>
 
-          <section className="space-y-3 rounded-xl border p-4">
+          <section className="space-y-3 rounded-[4px] border border-border bg-card p-5">
             <div>
               <h3 className="text-sm font-semibold">Feature flags</h3>
               <p className="text-xs text-muted-foreground">
@@ -290,7 +290,7 @@ export default function AdminSettingsPage({ isPlatformAdmin }: AdminSettingsPage
             </Button>
           </section>
 
-          <section className="space-y-3 rounded-xl border p-4">
+          <section className="space-y-3 rounded-[4px] border border-border bg-card p-5">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <Megaphone className="size-4 text-primary" />
@@ -338,6 +338,6 @@ export default function AdminSettingsPage({ isPlatformAdmin }: AdminSettingsPage
         Raw keys currently stored:{" "}
         {settings.length === 0 ? "none yet" : settings.map((s) => s.key).join(", ")}
       </p>
-    </div>
+    </DashboardShell>
   );
 }

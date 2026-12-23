@@ -3,12 +3,7 @@ import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { MainCard } from "@/components/ui/main-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -86,11 +81,8 @@ export default function StorageSection({
   return (
     <DashboardSection title="Workspace storage">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Card className="gap-4 border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Used of total quota</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
+        <MainCard title="Used of total quota">
+          <div className="space-y-2">
             {loading ? (
               <Skeleton className="h-8 w-40" />
             ) : usage ? (
@@ -102,11 +94,16 @@ export default function StorageSection({
                     / {usage.limit_mb.toFixed(0)} MB
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-muted">
-                  <div
-                    className={`h-full rounded-full ${usage.over_quota ? "bg-destructive" : "bg-primary"}`}
-                    style={{ width: `${Math.min(100, usage.percent)}%` }}
-                  />
+                <div
+                  className="ss-progress"
+                  data-tone={usage.over_quota ? "danger" : undefined}
+                  role="progressbar"
+                  aria-valuenow={Math.min(100, usage.percent)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Storage used"
+                >
+                  <span style={{ width: `${Math.min(100, usage.percent)}%` }} />
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {usage.file_count.toLocaleString()} file
@@ -117,14 +114,11 @@ export default function StorageSection({
             ) : (
               <p className="text-sm text-muted-foreground">{error ?? "No quota data yet."}</p>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </MainCard>
 
-        <Card className="gap-4 border-border">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">How the quota is built</CardTitle>
-          </CardHeader>
-          <CardContent>
+        <MainCard title="How the quota is built">
+          <div>
             <dl className="flex flex-col divide-y divide-border text-sm">
               <div className="flex items-baseline justify-between gap-4 py-2 first:pt-0">
                 <dt className="text-muted-foreground">Base allowance</dt>
@@ -149,8 +143,8 @@ export default function StorageSection({
                 </dd>
               </div>
             </dl>
-          </CardContent>
-        </Card>
+          </div>
+        </MainCard>
       </div>
 
       <PackageCatalog

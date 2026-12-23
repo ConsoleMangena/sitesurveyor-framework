@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { cpus } from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -249,9 +250,16 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
     // Component suites can exceed 5s on a cold CI runner while jsdom and
-    // Leaflet/Router modules compile; 10s keeps slow machines honest without
+    // Leaflet/Router modules compile; 20s keeps slow machines honest without
     // hiding a genuinely stuck test.
-    testTimeout: 10000,
+    //
+    // The ceiling is 20s rather than 10s because several page tests are long
+    // interaction chains — ProjectHubPage walks open, switch tab, back,
+    // forward, exit — and each step waits on its own `findBy*` budget. Those
+    // budgets are paid in sequence, so on a loaded machine the chain can
+    // legitimately need more than 10s without a single step being wrong. A
+    // stuck test still fails, just later than before.
+    testTimeout: 20000,
     // Tests must run on a fresh clone without a .env file. The Supabase client
     // throws at module load when these are absent, so suites that import it
     // would otherwise fail before running. Values are inert placeholders —
@@ -273,7 +281,13 @@ export default defineConfig({
     // concurrent VM count. Keep the parallel path: serial runs (maxWorkers 1
     // or fileParallelism false) skip per-file VM teardown and leak RTL's DOM
     // cleanup across files.
-    maxWorkers: process.env.CI ? 2 : undefined,
+    //
+    // A local run used to take every core, and on a 12-core machine that is 12
+    // jsdom realms competing for 12 threads while the OS also wants them. Cold
+    // first renders then overran `waitFor`'s one-second default and the suite
+    // failed a few tests at random — never the same ones. Half the cores keeps
+    // every worker on a real core, which is what CI's fixed 2 already did.
+    maxWorkers: process.env.CI ? 2 : Math.max(2, Math.floor(cpus().length / 2)),
     // One retry absorbs the rare runner hiccup on CI; local runs stay strict.
     retry: process.env.CI ? 1 : 0,
     coverage: {

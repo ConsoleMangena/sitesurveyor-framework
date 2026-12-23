@@ -3,7 +3,7 @@ import { Coins, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import ErrorNotice from "@/components/errors/ErrorNotice.tsx";
-import { DashboardHeader } from "@/components/dashboard/DashboardShell.tsx";
+import { DashboardHeader, DashboardShell } from "@/components/dashboard/DashboardShell.tsx";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -226,7 +226,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
   if (!isPlatformAdmin) return null;
 
   return (
-    <div className="space-y-4">
+    <DashboardShell className="ss-account w-full max-w-full">
       <DashboardHeader
         title="Credits & money"
         badge={<Badge variant="secondary">Platform admin</Badge>}
@@ -240,24 +240,20 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
         }
       />
 
-      <div className="flex flex-wrap gap-1.5">
+      <nav className="ss-rail" aria-label="Credits and money sections">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={cn(
-              "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors",
-              tab === t.id
-                ? "border-primary/40 bg-primary/10 text-primary"
-                : "border-border text-muted-foreground hover:bg-muted",
-            )}
+            aria-current={tab === t.id ? "true" : undefined}
+            className="ss-rail-item"
           >
             {t.label}
-            <span className="ml-1.5 font-mono tabular-nums opacity-70">{tabCounts[t.id]}</span>
+            <span className="ml-1 font-mono text-xs tabular-nums opacity-70">{tabCounts[t.id]}</span>
           </button>
         ))}
-      </div>
+      </nav>
 
       {error ? <ErrorNotice tone="danger">{error}</ErrorNotice> : null}
 
@@ -265,7 +261,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
         <Skeleton className="h-64 w-full" />
       ) : tab === "credits" ? (
         <div className="space-y-4">
-          <div className="overflow-auto rounded-xl border">
+          <div className="overflow-auto rounded-[4px] border border-border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -314,7 +310,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
           </div>
 
           <h3 className="text-sm font-semibold">Credit ledger</h3>
-          <div className="overflow-auto rounded-xl border">
+          <div className="overflow-auto rounded-[4px] border border-border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -364,7 +360,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
           </div>
         </div>
       ) : tab === "pesepay" ? (
-        <div className="overflow-auto rounded-xl border">
+        <div className="overflow-auto rounded-[4px] border border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -432,7 +428,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
           </Table>
         </div>
       ) : tab === "payments" ? (
-        <div className="overflow-auto rounded-xl border">
+        <div className="overflow-auto rounded-[4px] border border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -474,7 +470,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
         </div>
       ) : tab === "promos" ? (
         <div className="space-y-4">
-          <div className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-3 rounded-[4px] border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-5">
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-muted-foreground">Code</span>
               <input
@@ -533,7 +529,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
             </div>
           </div>
 
-          <div className="overflow-auto rounded-xl border">
+          <div className="overflow-auto rounded-[4px] border border-border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -590,7 +586,7 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
           </div>
         </div>
       ) : (
-        <div className="overflow-auto rounded-xl border">
+        <div className="overflow-auto rounded-[4px] border border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -709,6 +705,6 @@ export default function AdminBillingPage({ isPlatformAdmin }: AdminBillingPagePr
           />
         </label>
       </ConfirmDialog>
-    </div>
+    </DashboardShell>
   );
 }

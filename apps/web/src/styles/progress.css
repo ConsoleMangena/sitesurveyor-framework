@@ -1,0 +1,61 @@
+/* ─────────────────────────────────────────────────────────────
+   The loader, after the Mantis template.
+
+   `components/Loader.jsx` is a fixed box at the very top of the viewport
+   holding MUI's `<LinearProgress color="primary">`, and
+   `themes/overrides/LinearProgress.js` gives the track and the bar
+   `height: 6` with `borderRadius: 100`. Indeterminate MUI progress runs a bar
+   across the track and repeats; the transform-only animation below does the
+   same without touching layout.
+   ───────────────────────────────────────────────────────────── */
+
+.mantis-progress {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 100px;
+  overflow: hidden;
+  /* MUI's track: the bar's colour, held back so the moving bar stays the
+     thing you see. */
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+/* The template's own placement: pinned to the top edge, above everything. */
+.mantis-progress--fixed {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 2001;
+}
+
+.mantis-progress-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  border-radius: 100px;
+  background: var(--primary);
+  animation: mantis-progress-slide 2.1s cubic-bezier(0.65, 0.815, 0.735, 0.395)
+    infinite;
+}
+
+@keyframes mantis-progress-slide {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(350%, 0, 0);
+  }
+}
+
+/* A bar that keeps sweeping across a page is exactly the motion this setting
+   asks about, so it slows down rather than disappearing — the page still needs
+   to say it is busy. */
+@media (prefers-reduced-motion: reduce) {
+  .mantis-progress-bar {
+    animation-duration: 6s;
+    animation-timing-function: linear;
+  }
+}

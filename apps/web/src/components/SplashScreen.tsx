@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import SurveyLoader from "./SurveyLoader.tsx";
+import LinearLoader from "./LinearLoader.tsx";
 import { cn } from "@/lib/utils";
 
 interface SplashScreenProps {
@@ -17,6 +17,10 @@ interface SplashScreenProps {
  * blank splash on its own. It stays `fixed inset-0` and opaque for that
  * reason — it has to hide the sign-in route underneath, which a returning
  * signed-in user would otherwise see for the length of the session check.
+ *
+ * The waiting indicator is the template's linear bar under the brand lockup,
+ * not a spinner: the template has no spinner, and the bar reads as one system
+ * with the top-of-window wait that follows it.
  */
 export default function SplashScreen({
   onFinish,
@@ -40,13 +44,20 @@ export default function SplashScreen({
       role="status"
       aria-label="Loading"
       className={cn(
-        "fixed inset-0 z-9999 flex items-center justify-center bg-background px-5 py-4 transition-opacity duration-500 ease-out",
+        "fixed inset-0 z-9999 flex flex-col items-center justify-center gap-8 bg-background px-5 py-4 transition-opacity duration-500 ease-out",
         fadeOut && "pointer-events-none opacity-0",
       )}
     >
-      <div className="flex flex-col items-center justify-center">
-        <SurveyLoader size="lg" />
-      </div>
+      <img
+        src="/logo.svg"
+        alt=""
+        aria-hidden="true"
+        className="w-40 max-w-[60vw]"
+        width={200}
+        height={138}
+        decoding="async"
+      />
+      <LinearLoader className="max-w-64" />
     </div>
   );
 }

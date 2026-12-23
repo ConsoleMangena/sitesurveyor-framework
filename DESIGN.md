@@ -100,18 +100,64 @@ marketplace, academy) live in their own repositories.
 | `lib/auth` | Wallet auth, session restoration, profile/workspace mapping |
 | `components/{ui,layout}` | shadcn/Radix primitives and application layout |
 
-Design language: shadcn-admin structure and neutral slate tokens, with SiteSurveyor red `#d92d20`
-kept for brand marks, primary actions and live indicators. Baseline is
-keyboard-operable controls, visible focus, labelled fields, field-associated errors and layouts that
-survive 390 px.
+Design language: shadcn-admin structure over Airbnb's design tokens — Rausch `#ff385c` for brand
+marks, primary actions and live indicators, on white and foggy neutrals — with the frame of the
+**Mantis** admin template ported onto it: a 260px drawer that folds to a 60px rail, a flat 60px app
+bar under a single hairline, and `MainCard` panels — 4px corners, no border, one `0 1px 4px` shadow
+at 8% — on a `#fafafb` canvas. No MUI is vendored; the template's geometry and control specs are
+re-expressed in Tailwind and CSS against this app's own tokens. Baseline is keyboard-operable
+controls, visible focus, labelled fields, field-associated errors and layouts that survive 390 px.
 
-The seven auth surfaces (`/login`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`,
-`/auth/callback`, `/account/security`) share `AuthShell` and `apps/web/src/styles/auth-plat.css`: one
-calm page, not a pane — a slim top bar (theme toggle), a single centred measure
-(`--auth-measure`, 28rem; 34rem for the wider screens), a centred brand moment above the working
-column, and a footer band. The document scrolls naturally; there is no boxed sheet with its own
-scroller. Each page owns only its form state, validation and copy, which is why the screens stay
-identical. The drafting-board grid backdrop is decorative (`aria-hidden`).
+The eight auth surfaces (`/login`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`,
+`/auth/callback`, `/account/security`, `/onboarding`) share `AuthShell` and
+`apps/web/src/styles/auth-plat.css`, laid out as the template's auth layout: the brand lockup in the
+page chrome beside the theme toggle, one 4px-radius card with a single `0 1px 4px` shadow centred
+over a blurred chevron backdrop, and a footer band beneath it. Inside the card the controls take the
+template's MUI-outlined skin — a 46px field on a 1px `--input` hairline at 4px radius with a 2px 20%
+focus halo, a 1rem muted label, and a flat weight-400 contained button — all scoped to `.auth-col`,
+so every other screen keeps shadcn's controls untouched. Each page owns only its form state,
+validation and copy, which is why the screens stay identical. The chevron backdrop is decorative
+(`aria-hidden`).
+
+Waiting is expressed one way throughout: the template's loader, a 6px fully-rounded primary bar
+(`styles/progress.css`), fixed across the top of the window for a session transition and inline
+inside a region that is loading. No page draws its own page-level spinner. The one spinner left is
+`Loader2`, and only where it belongs — inside the control that is working, so a button that is
+saving says so in place instead of blanking the screen. The error screens (`components/errors`) sit
+in the same frame as the auth pages — canvas, chevron backdrop, one 4px-radius card — because the
+free template ships no error pages of its own and this is the surface it does define.
+
+The account surfaces — Settings (`pages/shared/WorkspaceSettingsPage`), Profile
+(`ProfileSettingsPage`), Billing (`BillingPage`) and the two platform-admin pages — carry the
+template's *account area*: a section rail beside the panels, never a pill bar. `styles/account.css`
+owns it, and only two of its families are global on purpose: `.ss-rail` / `.ss-rail-item`, because
+the rail is markup-neutral (a Radix tablist on Settings, a `nav` of buttons on Billing and the admin
+billing page), and `[data-slot="main-card"]`, because `MainCard` is the template's card wherever it
+appears. The rest is gated on `.ss-account`, which the page shell carries. Rail rows are the `Tab`
+override's 46px at 4px radius, tinted 6% of primary on hover and 8% when current, set in `--brand-text`
+at 600 with a 3px bar on the glyph side, and outlined 2px at `-3px` on focus. Settings keeps that
+list a column at every width, because a vertical tablist is what Radix announces and what the arrow
+keys walk; Billing and the admin page start as a scroll strip and become the sticky 232px column
+from `lg`, since their sections are navigation rather than a contents page. Settings and Billing
+drive the rail from Radix tabs and plain buttons respectively — the section is part of the URL on
+Billing (`?section=`), so those stay buttons that push history, and `aria-current` marks the open
+one. Panels inside are `MainCard`; the ledger heads inside `.ss-account` take the template's
+`TableHead` spec — a `--muted` band between a 1px top and a 2px bottom rule, 0.75rem uppercase
+heads in the app's foreground ink — and a vertical rule drawn as a 1px gradient that runs 16px below
+the head rule to 14px above the row rule, which is the template's way of keeping it clear of both.
+Quota meters use `.ss-progress` — 6px, radius 100 — so a meter on Settings and a meter on Billing
+are the same object.
+
+One deliberate departure, stated where it lives: the rail's hover and selected ink is `--brand-text`
+rather than `--primary`. The template's `primary.main` on `primary.lighter` works for a mid-blue;
+Rausch on its own tint measures 3.16:1, under AA for 14px text.
+
+`/terms` and `/privacy` are public routes serving `pages/public/{TermsPage,PrivacyPage}` from one
+content module, `lib/legal/documents.ts`, so the copy is editable in a single file. Both open with a
+shared `LegalDraftNotice` driven by `LEGAL_REVIEW_STATUS`, and every fact the repository cannot
+establish — legal entity, governing law, retention periods, contact address — is a visible
+`[TO CONFIRM: …]` marker rather than an invented answer. The sign-up card's consent sentence links
+to them.
 
 ## 4.1 Desktop shell
 

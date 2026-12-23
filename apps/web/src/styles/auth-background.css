@@ -1,125 +1,32 @@
 /* ─────────────────────────────────────────────────────────────
-   Auth backdrop: the drafting board a plan sheet is pinned to.
+   Auth backdrop: the Mantis blurred chevron field.
 
-   AuthBackground renders these layers, all decorative. The base is a solid
-   tint (never a repaint of the viewport), and the only animation touches
-   `transform`, so nothing here triggers layout.
+   AuthBackground renders one decorative SVG of three stacked chevron paths,
+   drawn in the three brand hues. The whole layer is blurred, which is what
+   turns the geometry into a wash of colour behind the card — the template
+   blurs at 18px and anchors the field to the bottom edge, and so does this.
+
+   Nothing here animates, and nothing here is interactive.
    ───────────────────────────────────────────────────────────── */
 
 .auth-background {
   position: fixed;
-  inset: 0;
+  inset: auto 0 0 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  --auth-board-surface: color-mix(in oklab, var(--foreground) 7%, var(--background));
-  --auth-board-edge: color-mix(in oklab, var(--foreground) 16%, transparent);
-  --auth-board-ink: var(--foreground);
-  background: var(--auth-board-surface);
+  filter: blur(18px);
 }
 
+.auth-background svg {
+  display: block;
+  width: 100%;
+  height: calc(100svh - 175px);
+  min-height: 380px;
+}
+
+/* On the dark ground the same hues read much hotter, so the field is dialled
+   back rather than recoloured — the card must stay the loudest thing. */
 .dark .auth-background {
-  --auth-board-surface: color-mix(in oklab, var(--background) 55%, oklch(0.055 0.012 262));
-  --auth-board-edge: color-mix(in oklab, oklch(0.02 0.01 262) 62%, transparent);
-  --auth-board-ink: color-mix(in oklab, var(--foreground) 55%, transparent);
-}
-
-/* ── Board grid ────────────────────────────────────────────────
-   Minor and major rules, the way a drafting board is ruled. Faint enough
-   that the sheet in front of it stays the loudest thing on screen. */
-.auth-bg-grid {
-  position: absolute;
-  inset: 0;
   opacity: 0.5;
-  background-image:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 13px,
-      color-mix(in oklab, var(--auth-board-ink) 5%, transparent) 13px 14px
-    ),
-    repeating-linear-gradient(
-      0deg,
-      transparent 0 13px,
-      color-mix(in oklab, var(--auth-board-ink) 5%, transparent) 13px 14px
-    ),
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 69px,
-      color-mix(in oklab, var(--auth-board-ink) 9%, transparent) 69px 70px
-    ),
-    repeating-linear-gradient(
-      0deg,
-      transparent 0 69px,
-      color-mix(in oklab, var(--auth-board-ink) 9%, transparent) 69px 70px
-    );
-}
-
-/* ── Edge scale ────────────────────────────────────────────────
-   The tick strip a drafter measures against, running the top and left of
-   the board. */
-.auth-bg-scale {
-  position: absolute;
-  inset: 0;
-  opacity: 0.55;
-  background-image:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0 23px,
-      color-mix(in oklab, var(--auth-board-ink) 24%, transparent) 23px 24px
-    ),
-    repeating-linear-gradient(
-      0deg,
-      transparent 0 23px,
-      color-mix(in oklab, var(--auth-board-ink) 24%, transparent) 23px 24px
-    );
-  background-repeat: repeat-x, repeat-y;
-  background-size: 100% 9px, 9px 100%;
-  background-position: 0 0, 0 0;
-}
-
-/* ── Corner registration marks ─────────────────────────────── */
-.auth-bg-tick {
-  position: absolute;
-  width: 15px;
-  height: 15px;
-  opacity: 0.4;
-}
-
-.auth-bg-tick::before,
-.auth-bg-tick::after {
-  content: "";
-  position: absolute;
-  background: var(--auth-board-ink);
-}
-
-.auth-bg-tick::before {
-  inset: 7px 0 auto 0;
-  height: 1px;
-}
-
-.auth-bg-tick::after {
-  inset: 0 auto 0 7px;
-  width: 1px;
-}
-
-.auth-bg-tick--tl { top: 18px; left: 18px; }
-.auth-bg-tick--tr { top: 18px; right: 18px; }
-.auth-bg-tick--bl { bottom: 18px; left: 18px; }
-.auth-bg-tick--br { bottom: 18px; right: 18px; }
-
-/* ── Edge falloff ──────────────────────────────────────────── */
-.auth-bg-vignette {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    125% 105% at 50% 32%,
-    transparent 42%,
-    var(--auth-board-edge) 100%
-  );
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .auth-background {
-    animation: none !important;
-  }
 }

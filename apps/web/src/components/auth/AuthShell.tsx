@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
+
 import AuthBackground from "../AuthBackground";
 import SessionExpiredBanner from "../SessionExpiredBanner";
 import AuthStoreNotice from "./AuthStoreNotice";
@@ -6,37 +8,45 @@ import { ThemeToggle } from "../theme/ThemeToggle";
 import { cn } from "@/lib/utils";
 
 export interface AuthShellProps {
-  /** Page heading rendered above the working column. */
+  /** Page heading rendered at the top of the card. */
   title?: string;
-  /** One-line subtitle rendered under the brand block. */
+  /** One-line subtitle rendered under the heading. */
   description?: ReactNode;
+  /**
+   * Rendered on the heading's own line, right-aligned — the template's
+   * "Already have an account?" / "Don't have an account?" slot.
+   */
+  headingAside?: ReactNode;
   children: ReactNode;
-  /** Widen the column's measure for the screens that work a wider field. */
+  /** Widen the card for the screens that work a wider field. */
   wide?: boolean;
   /**
-   * Render the SiteSurveyor wordmark. Pages that show the brand in their own
-   * content pass false and render it themselves.
+   * Render the SiteSurveyor lockup in the page chrome. Pages that show the
+   * brand in their own content pass false and render it themselves.
    */
   showBrand?: boolean;
-  /** Extra content pinned under the working column (cross-links, escape routes). */
+  /** Extra content rendered in the band under the card (cross-links, escapes). */
   footer?: ReactNode;
   className?: string;
 }
 
 /**
- * Shared frame for every authentication screen: one calm page, not a pane.
- * The page is a single centred measure — a slim top bar (market escape, theme
- * toggle), the working column (brand moment, heading, controls), and a footer
- * band — over the faint drafting-board backdrop. The document scrolls
- * naturally; there is no boxed sheet with its own scroller.
+ * Shared frame for every authentication screen, following the Mantis auth
+ * layout: the brand lockup in the page chrome, a single shadowed card centred
+ * over a blurred brand backdrop, and a footer band beneath it.
+ *
+ * The card is the template's `AuthCard` — no border, a soft shadow, and the
+ * template's own measures (400px on a phone, 475px from `sm`, 16/24/32/40px of
+ * padding by breakpoint). `wide` widens it for the two-column signup form.
  *
  * Each page supplies its own content so it can own its form state, validation
- * and loading states; this component owns only the chrome around it, which
- * is what keeps the seven screens visually identical.
+ * and loading states; this component owns only the chrome around it, which is
+ * what keeps the eight screens visually identical.
  */
 export default function AuthShell({
   title,
   description,
+  headingAside,
   children,
   showBrand = true,
   wide = false,
@@ -48,47 +58,51 @@ export default function AuthShell({
       <AuthBackground />
 
       <header className="auth-topbar">
+        {showBrand ? (
+          <Link to="/login" className="auth-brand" aria-label="SiteSurveyor home">
+            {/* The official lockup draws the mark *and* the name, so it is set
+                alone: an <h1> beside it would say SiteSurveyor twice. The name
+                stays in the tree — for screen readers and for the document
+                outline — but not on the glass. */}
+            <img
+              src="/logo.svg"
+              alt=""
+              aria-hidden="true"
+              className="auth-brand-lockup"
+              width={200}
+              height={138}
+              decoding="async"
+            />
+          </Link>
+        ) : (
+          <span aria-hidden="true" />
+        )}
         <ThemeToggle />
       </header>
 
       <main className="auth-stage">
         <div className={cn("auth-col", wide && "auth-col--wide", className)}>
-          {showBrand ? (
-            <div className="auth-brand">
-              {/* The official lockup draws the mark *and* the name, so it is
-                  set alone: an <h1> beside it would say SiteSurveyor twice.
-                  The name stays in the tree — for screen readers and for the
-                  document outline — but not on the glass. */}
-              <img
-                src="/logo.svg"
-                alt=""
-                aria-hidden="true"
-                className="auth-brand-lockup"
-                width={200}
-                height={138}
-                decoding="async"
-              />
-              <h1 className="sr-only">SiteSurveyor</h1>
-              {description ? (
-                <p className="auth-tagline">{description}</p>
-              ) : null}
-            </div>
-          ) : null}
+          {showBrand ? <h1 className="sr-only">SiteSurveyor</h1> : null}
 
-          {/* The page heading is independent of the brand block: pages that
-              render their own brand (the wallet screen) still need one. */}
-          {title || (!showBrand && description) ? (
+          {/* The heading is independent of the brand block: pages that render
+              their own brand (the wallet screen) still need one. */}
+          {title || description ? (
             <div className="auth-head">
-              {title ? <h2 className="auth-title">{title}</h2> : null}
-              {!showBrand && description ? (
-                <p className="auth-tagline">{description}</p>
+              {title || headingAside ? (
+                <div className="auth-head-row">
+                  {title ? <h2 className="auth-title">{title}</h2> : null}
+                  {headingAside ? (
+                    <div className="auth-head-aside">{headingAside}</div>
+                  ) : null}
+                </div>
               ) : null}
+              {description ? <p className="auth-tagline">{description}</p> : null}
             </div>
           ) : null}
 
           {/* Landing here with a stale token is the commonest way a reader
-              meets this page, so the reason is stated in the column, above
-              the form, rather than as an overlay over it. */}
+              meets this page, so the reason is stated in the card, above the
+              form, rather than as an overlay over it. */}
           <SessionExpiredBanner />
           <AuthStoreNotice />
 

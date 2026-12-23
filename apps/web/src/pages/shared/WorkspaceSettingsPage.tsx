@@ -4,15 +4,18 @@ import {
   Database,
   Download,
   FileSpreadsheet,
+  FlaskConical,
   HardDrive,
-  Server,
+  KeyRound,
   Loader2,
+  Server,
   ShieldCheck,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "../../components/ui/button.tsx";
 import { Label } from "../../components/ui/label.tsx";
 import { Badge } from "../../components/ui/badge.tsx";
-import { Card, CardContent } from "../../components/ui/card.tsx";
+import { MainCard } from "../../components/ui/main-card.tsx";
 import { Switch } from "../../components/ui/switch.tsx";
 
 import {
@@ -29,7 +32,6 @@ import { buildWorkspaceCsvFiles, buildWorkspaceExport } from "../../lib/reposito
 import { downloadTextFile } from "../../lib/share/shareLinks.ts";
 import {
   DashboardHeader,
-  DashboardSection,
   DashboardShell,
 } from "../../components/dashboard/DashboardShell.tsx";
 import { KpiCard, KpiGrid } from "../../components/dashboard/KpiCard.tsx";
@@ -265,21 +267,22 @@ export default function WorkspaceSettingsPage({
 
   if (isPlatformAdmin) {
     return (
-      <DashboardShell className="w-full max-w-full">
+      <DashboardShell className="ss-account w-full max-w-full">
         <DashboardHeader
-          badge={<Badge variant="secondary">Platform</Badge>}
+          badge={<Badge variant="secondary" className="rounded-[4px]">Platform</Badge>}
           title="System Settings"
           subtitle="Platform-wide database and system statistics."
           meta={loading ? "Reading…" : `${totalSizeGB.toFixed(2)} GB on disk`}
         />
 
-        <DashboardSection title="System database">
+        <MainCard
+          title="System database"
+          subheader="Every schema in the project, live from the database."
+        >
           {loading ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 size={24} className="animate-spin text-muted-foreground" />
-              <span className="ml-2 text-muted-foreground">
-                Loading database stats...
-              </span>
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+              Loading database stats…
             </div>
           ) : error ? (
             <StatNote>{error}</StatNote>
@@ -301,15 +304,15 @@ export default function WorkspaceSettingsPage({
               />
             </KpiGrid>
           )}
-        </DashboardSection>
+        </MainCard>
       </DashboardShell>
     );
   }
 
   return (
-    <DashboardShell className="w-full max-w-full">
+    <DashboardShell className="ss-account w-full max-w-full">
       <DashboardHeader
-        badge={<Badge variant="secondary">Workspace</Badge>}
+        badge={<Badge variant="secondary" className="rounded-[4px]">Workspace</Badge>}
         title="Workspace Settings"
         subtitle="Manage your workspace storage, team, and preferences."
         meta={
@@ -345,67 +348,94 @@ export default function WorkspaceSettingsPage({
         </ErrorNotice>
       ) : null}
 
-      <Tabs defaultValue="general" className="w-full">
-        <TabsList className="flex-wrap">
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="secrets">Secrets</TabsTrigger>
-          <TabsTrigger value="storage">Storage &amp; data</TabsTrigger>
-          {canOpenSandbox() ? <TabsTrigger value="sandbox">Sandbox</TabsTrigger> : null}
+      {/* The template's account area: sections in a rail, panels beside it.
+          A column at every width, not a strip that becomes one — a vertical
+          tablist is what Radix announces (aria-orientation="vertical") and
+          what the arrow keys walk, so the layout has to agree with it on a
+          phone too. Four 46px rows read as a contents page there. */}
+      <Tabs
+        orientation="vertical"
+        defaultValue="general"
+        className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6"
+      >
+        <TabsList className="ss-rail ss-rail--column" aria-label="Settings sections">
+          <TabsTrigger value="general" className="ss-rail-item">
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            General
+          </TabsTrigger>
+          <TabsTrigger value="secrets" className="ss-rail-item">
+            <KeyRound size={16} aria-hidden="true" />
+            Secrets
+          </TabsTrigger>
+          <TabsTrigger value="storage" className="ss-rail-item">
+            <HardDrive size={16} aria-hidden="true" />
+            Storage &amp; data
+          </TabsTrigger>
+          {canOpenSandbox() ? (
+            <TabsTrigger value="sandbox" className="ss-rail-item">
+              <FlaskConical size={16} aria-hidden="true" />
+              Sandbox
+            </TabsTrigger>
+          ) : null}
         </TabsList>
-        <TabsContent value="general" className="mt-4 flex flex-col gap-8">
-        <DashboardSection title="Workspace preferences">
-          <Card>
-            <CardContent className="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="ws-timezone">Timezone</Label>
-                <Select
-                  value={settingsRow?.timezone ?? "Africa/Harare"}
-                  onValueChange={(value) => void changeSettingsField({ timezone: value })}
-                  disabled={!settingsLoaded || !canManage || fieldSaving}
-                >
-                  <SelectTrigger id="ws-timezone" aria-label="Timezone">
-                    <SelectValue placeholder="Select timezone" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIMEZONES.map((tz) => (
-                      <SelectItem key={tz} value={tz}>
-                        {tz.replace(/_/g, " ")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ws-currency">Default currency</Label>
-                <Select
-                  value={settingsRow?.default_currency ?? "USD"}
-                  onValueChange={(value) => void changeSettingsField({ default_currency: value })}
-                  disabled={!settingsLoaded || !canManage || fieldSaving}
-                >
-                  <SelectTrigger id="ws-currency" aria-label="Default currency">
-                    <SelectValue placeholder="Select currency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CURRENCIES.map((currency) => (
-                      <SelectItem key={currency} value={currency}>
-                        {currency}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {!canManage && settingsLoaded && (
-                <p className="text-xs text-muted-foreground sm:col-span-2">
-                  Only workspace owners and admins can change workspace preferences.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </DashboardSection>
 
-        <DashboardSection title="Team">
-          <Card>
-            <CardContent className="pt-4">
+        <div className="min-w-0 flex-1">
+          <TabsContent value="general" className="mt-0 flex flex-col gap-5">
+            <MainCard
+              title="Workspace preferences"
+              subheader="Time zone for every date on this workspace, and the currency new quotes and invoices start in."
+            >
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="ws-timezone">Timezone</Label>
+                  <Select
+                    value={settingsRow?.timezone ?? "Africa/Harare"}
+                    onValueChange={(value) => void changeSettingsField({ timezone: value })}
+                    disabled={!settingsLoaded || !canManage || fieldSaving}
+                  >
+                    <SelectTrigger id="ws-timezone" aria-label="Timezone">
+                      <SelectValue placeholder="Select timezone" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIMEZONES.map((tz) => (
+                        <SelectItem key={tz} value={tz}>
+                          {tz.replace(/_/g, " ")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="ws-currency">Default currency</Label>
+                  <Select
+                    value={settingsRow?.default_currency ?? "USD"}
+                    onValueChange={(value) => void changeSettingsField({ default_currency: value })}
+                    disabled={!settingsLoaded || !canManage || fieldSaving}
+                  >
+                    <SelectTrigger id="ws-currency" aria-label="Default currency">
+                      <SelectValue placeholder="Select currency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CURRENCIES.map((currency) => (
+                        <SelectItem key={currency} value={currency}>
+                          {currency}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {!canManage && settingsLoaded && (
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    Only workspace owners and admins can change workspace preferences.
+                  </p>
+                )}
+              </div>
+            </MainCard>
+
+            <MainCard
+              title="Team"
+              subheader="How people get into this workspace once they are invited."
+            >
               <SettingRow
                 title="Allow team invites"
                 description="Active members can invite others with a non-admin role. Owners and admins can always invite."
@@ -425,13 +455,12 @@ export default function WorkspaceSettingsPage({
                   Only workspace owners and admins can change team settings.
                 </p>
               )}
-            </CardContent>
-          </Card>
-        </DashboardSection>
+            </MainCard>
 
-        <DashboardSection title="Notifications">
-          <Card>
-            <CardContent className="pt-4">
+            <MainCard
+              title="Notifications"
+              subheader="What this workspace sends you by email."
+            >
               <SettingRow
                 title="Email notifications"
                 description="Email updates about invites, approvals and important workspace events"
@@ -446,243 +475,223 @@ export default function WorkspaceSettingsPage({
                 onCheckedChange={(value) => void togglePreference("notify_project_updates", value)}
                 disabled={!settingsLoaded || !canManage || prefSaving !== null}
               />
-            </CardContent>
-          </Card>
-        </DashboardSection>
-        <DashboardSection title="Invite & earn">
-          <Card>
-            <CardContent className="pt-4">
+            </MainCard>
+
+            <MainCard
+              title="Invite & earn"
+              subheader="Every workspace you bring in earns credit on this one."
+            >
               <InviteEarnSection />
-            </CardContent>
-          </Card>
-        </DashboardSection>
-
-        </TabsContent>
-        <TabsContent value="secrets" className="mt-4 flex flex-col gap-8">
-        <DashboardSection title="Secrets">
-          <Card>
-            <CardContent className="space-y-5">
-              <p className="text-xs text-muted-foreground">
-                Keys for the data sources that need one. They are stored per workspace, only
-                owners and admins can read or change them, and they are never shown again once
-                saved — paste a new value to replace one. DE Africa&apos;s imagery needs no key:
-                the engine fetches it anonymously, so there is nothing to paste before a survey.
-              </p>
-              <SecretField
-                secretKey="sliderule_api_key"
-                label="SlideRule API key"
-                effect="ICESat-2 laser-altimetry cross-checks use it."
-                where="Free from slideruleearth.io — without it the ICESat-2 geodetic reading reports why it is unavailable."
-                workspaceId={workspaceId}
-                canManage={canManage}
-              />
-              <SecretField
-                secretKey="earthdata_token"
-                label="NASA Earthdata token"
-                effect="SWOT water-surface readings and PO.DAAC subsetting use it."
-                where="Free from urs.earthdata.nasa.gov — without it the SWOT reading is skipped, not failed."
-                workspaceId={workspaceId}
-                canManage={canManage}
-              />
-              {!canManage && (
-                <p className="text-xs text-muted-foreground">
-                  Only workspace owners and admins can read or change secrets.
+            </MainCard>
+          </TabsContent>
+          <TabsContent value="secrets" className="mt-0 flex flex-col gap-5">
+            <MainCard
+              title="Secrets"
+              subheader="Held per workspace, readable by owners and admins, never shown again once saved."
+            >
+              <div className="space-y-5">
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Keys for the data sources that need one. They are stored per workspace, only
+                  owners and admins can read or change them, and they are never shown again once
+                  saved — paste a new value to replace one. DE Africa&apos;s imagery needs no key:
+                  the engine fetches it anonymously, so there is nothing to paste before a survey.
                 </p>
-              )}
-            </CardContent>
-          </Card>
-        </DashboardSection>
-
-        </TabsContent>
-        <TabsContent value="storage" className="mt-4 flex flex-col gap-8">
-        <DashboardSection title="Storage">
-          <Card>
-            <CardContent className="space-y-5">
-              {storageLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 size={24} className="animate-spin text-muted-foreground" />
-                  <span className="ml-2 text-muted-foreground">Loading storage...</span>
-                </div>
-              ) : storageError ? (
-                <StatNote>{storageError}</StatNote>
-              ) : (
-                <>
-                  <div className="space-y-2">
-                    <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="text-muted-foreground">Storage used</span>
-                      <span
-                        className={
-                          isAtLimit
-                            ? "font-medium text-destructive"
-                            : isNearLimit
-                              ? "font-medium text-warning"
-                              : "font-medium text-foreground"
-                        }
-                      >
-                        {percent}%
-                      </span>
-                    </div>
-                    <div
-                      className="h-2 overflow-hidden rounded-full bg-muted"
-                      role="progressbar"
-                      aria-valuenow={Math.min(percent, 100)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label="Workspace storage used"
-                    >
-                      <div
-                        className={`h-full transition-all ${
-                          isAtLimit
-                            ? "bg-destructive"
-                            : isNearLimit
-                              ? "bg-warning"
-                              : "bg-primary"
-                        }`}
-                        style={{ width: `${Math.min(percent, 100)}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {Math.max(limitMb / 1024 - usedMb / 1024, 0).toFixed(2)} GB remaining ·{" "}
-                      {fileCount} files
-                    </p>
+                <SecretField
+                  secretKey="sliderule_api_key"
+                  label="SlideRule API key"
+                  effect="ICESat-2 laser-altimetry cross-checks use it."
+                  where="Free from slideruleearth.io — without it the ICESat-2 geodetic reading reports why it is unavailable."
+                  workspaceId={workspaceId}
+                  canManage={canManage}
+                />
+                <SecretField
+                  secretKey="earthdata_token"
+                  label="NASA Earthdata token"
+                  effect="SWOT water-surface readings and PO.DAAC subsetting use it."
+                  where="Free from urs.earthdata.nasa.gov — without it the SWOT reading is skipped, not failed."
+                  workspaceId={workspaceId}
+                  canManage={canManage}
+                />
+                {!canManage && (
+                  <p className="text-xs text-muted-foreground">
+                    Only workspace owners and admins can read or change secrets.
+                  </p>
+                )}
+              </div>
+            </MainCard>
+          </TabsContent>
+          <TabsContent value="storage" className="mt-0 flex flex-col gap-5">
+            <MainCard
+              title="Storage"
+              subheader="What this workspace is using, how the quota is built, and what expires next."
+              secondary={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 gap-2"
+                  onClick={() => onNavigate?.("billing")}
+                >
+                  <CreditCard size={14} aria-hidden="true" />
+                  Buy storage
+                </Button>
+              }
+            >
+              <div className="space-y-5">
+                {storageLoading ? (
+                  <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+                    <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                    Loading storage…
                   </div>
-
-                  {(isNearLimit || overQuota) && (
-                    <div
-                      className={
-                        overQuota
-                          ? "flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4"
-                          : "flex items-start gap-3 rounded-lg border border-warning/20 bg-warning/10 p-4"
-                      }
-                    >
-                      <HardDrive
-                        size={16}
-                        className={
-                          overQuota
-                            ? "mt-0.5 shrink-0 text-destructive"
-                            : "mt-0.5 shrink-0 text-warning"
-                        }
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium">
-                          {overQuota
-                            ? "Over quota"
-                            : isAtLimit
-                              ? "Storage limit reached"
-                              : "Storage almost full"}
-                        </p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          {overQuota
-                            ? "New uploads are blocked, but every stored file stays available. Buy more storage or free space to resume uploading."
-                            : "Buy a storage package to make more space available for projects and files."}
-                        </p>
+                ) : storageError ? (
+                  <StatNote>{storageError}</StatNote>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <div className="flex items-baseline justify-between gap-3 text-sm">
+                        <span className="text-muted-foreground">Storage used</span>
+                        <span
+                          className={
+                            isAtLimit
+                              ? "font-semibold text-destructive"
+                              : isNearLimit
+                                ? "font-semibold text-warning"
+                                : "font-semibold text-foreground"
+                          }
+                        >
+                          {percent}%
+                        </span>
                       </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              <div className="scroll-mt-24 border-t border-border/70 pt-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      How this quota is built
-                    </h3>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Base quota {limitMb - purchasedStorageMb > 0 ? `${(limitMb - purchasedStorageMb).toFixed(0)} MB` : "0 MB"}
-                      {" · "}{purchasedStorageMb.toFixed(0)} MB of purchased add-ons
-                      {expiringStorageMb > 0
-                        ? ` · ${expiringStorageMb.toFixed(0)} MB expires ${
-                            nextStorageExpiration ? dateFormatter.format(new Date(nextStorageExpiration)) : "soon"
-                          }`
-                        : ""}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0 gap-2"
-                    onClick={() => onNavigate?.("billing")}
-                  >
-                    <CreditCard size={14} />
-                    Buy storage
-                  </Button>
-                </div>
-
-                {overQuota && (
-                  <div className="mt-3 flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4">
-                    <HardDrive size={16} className="mt-0.5 shrink-0 text-destructive" />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">Over quota</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Existing files stay available. New uploads pause until the quota grows
-                        again, either by buying storage or by freeing space.
+                      <div
+                        className="ss-progress"
+                        data-tone={
+                          isAtLimit ? "danger" : isNearLimit ? "warning" : undefined
+                        }
+                        role="progressbar"
+                        aria-valuenow={Math.min(percent, 100)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label="Workspace storage used"
+                      >
+                        <span style={{ width: `${Math.min(percent, 100)}%` }} />
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {Math.max(limitMb / 1024 - usedMb / 1024, 0).toFixed(2)} GB remaining ·{" "}
+                        {fileCount} files
                       </p>
                     </div>
-                  </div>
+
+                    {(isNearLimit || overQuota) && (
+                      <div
+                        className={
+                          overQuota
+                            ? "flex items-start gap-3 rounded-[4px] border border-destructive/20 bg-destructive/10 p-4"
+                            : "flex items-start gap-3 rounded-[4px] border border-warning/20 bg-warning/10 p-4"
+                        }
+                      >
+                        <HardDrive
+                          size={16}
+                          className={
+                            overQuota
+                              ? "mt-0.5 shrink-0 text-destructive"
+                              : "mt-0.5 shrink-0 text-warning"
+                          }
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">
+                            {overQuota
+                              ? "Over quota"
+                              : isAtLimit
+                                ? "Storage limit reached"
+                                : "Storage almost full"}
+                          </p>
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            {overQuota
+                              ? "Existing files stay available. New uploads pause until the quota grows again, either by buying storage or by freeing space."
+                              : "Buy a storage package to make more space available for projects and files."}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
-                <p className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
-                  <ShieldCheck size={14} className="mt-0.5 shrink-0 text-primary" />
-                  Storage packages are timed and priced from the billing catalog. Purchases are
-                  activated by the server only after the payment is verified, and losing quota never
-                  deletes files that are already stored.
-                </p>
+                <div className="border-t border-border pt-5">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    How this quota is built
+                  </h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Base quota {limitMb - purchasedStorageMb > 0 ? `${(limitMb - purchasedStorageMb).toFixed(0)} MB` : "0 MB"}
+                    {" · "}{purchasedStorageMb.toFixed(0)} MB of purchased add-ons
+                    {expiringStorageMb > 0
+                      ? ` · ${expiringStorageMb.toFixed(0)} MB expires ${
+                          nextStorageExpiration ? dateFormatter.format(new Date(nextStorageExpiration)) : "soon"
+                        }`
+                      : ""}
+                  </p>
+
+                  <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+                    <ShieldCheck size={14} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                    Storage packages are timed and priced from the billing catalog. Purchases are
+                    activated by the server only after the payment is verified, and losing quota never
+                    deletes files that are already stored.
+                  </p>
+                </div>
               </div>
-            </CardContent>
-          </Card>
-        </DashboardSection>
+            </MainCard>
 
-
-        <DashboardSection title="Data export">
-          <Card>
-            <CardContent className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-foreground">Download workspace data</h3>
+            <MainCard
+              title="Data export"
+              subheader="Everything this workspace can read, in one JSON file or one CSV per table."
+            >
+              <div className="flex flex-col gap-4">
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Everything this workspace can read — projects, assets, quotes and invoices with
-                  their line items, contacts, jobs, time &amp; expenses and survey runs — as one
-                  JSON file, or as one CSV file per table for spreadsheets.
+                  Projects, assets, quotes and invoices with their line items, contacts, jobs,
+                  time &amp; expenses and survey runs — as one JSON file, or as one CSV file per
+                  table for spreadsheets.
                 </p>
-                {exportError ? <p role="alert" className="mt-1 text-xs text-destructive">{exportError}</p> : null}
+                {exportError ? (
+                  <p role="alert" className="text-xs text-destructive">{exportError}</p>
+                ) : null}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full gap-2 sm:w-auto"
+                    onClick={() => void handleExportData()}
+                    disabled={exporting}
+                  >
+                    {exporting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
+                    {exporting ? "Exporting…" : "Export JSON"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full gap-2 sm:w-auto"
+                    onClick={() => void handleExportCsv()}
+                    disabled={exporting}
+                    title="One CSV file per table (projects, quotes, invoices, contacts, jobs, …)"
+                  >
+                    <FileSpreadsheet size={16} aria-hidden="true" />
+                    Export CSV
+                  </Button>
+                </div>
               </div>
-              <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="w-full gap-2 sm:w-auto"
-                  onClick={() => void handleExportData()}
-                  disabled={exporting}
-                >
-                  {exporting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
-                  {exporting ? "Exporting…" : "Export JSON"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="w-full gap-2 sm:w-auto"
-                  onClick={() => void handleExportCsv()}
-                  disabled={exporting}
-                  title="One CSV file per table (projects, quotes, invoices, contacts, jobs, …)"
-                >
-                  <FileSpreadsheet size={16} aria-hidden="true" />
-                  Export CSV
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </DashboardSection>
-
-        </TabsContent>
-        {canOpenSandbox() ? (
-          <TabsContent value="sandbox" className="mt-4 flex flex-col gap-8">
-            <DashboardSection title="Sandbox engine">
-              <EngineSettingsSection />
-            </DashboardSection>
+            </MainCard>
           </TabsContent>
-        ) : null}
+          {canOpenSandbox() ? (
+            <TabsContent value="sandbox" className="mt-0 flex flex-col gap-5">
+              <MainCard
+                title="Sandbox engine"
+                subheader="Run the analysis engine against a scratch project before it touches real data."
+              >
+                <EngineSettingsSection />
+              </MainCard>
+            </TabsContent>
+          ) : null}
+        </div>
       </Tabs>
     </DashboardShell>
   );

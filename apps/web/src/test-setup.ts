@@ -1,4 +1,5 @@
 import { expect, vi } from "vitest";
+import { configure } from "@testing-library/react";
 import * as jestDomMatchers from "@testing-library/jest-dom/matchers";
 import { webcrypto } from "node:crypto";
 import { CompressionStream, DecompressionStream } from "node:stream/web";
@@ -16,6 +17,24 @@ if (typeof globalThis.CompressionStream === "undefined") {
 // same node_modules tree. npm hoists them apart whenever another workspace
 // pins a different vitest, and the whole suite then fails to load.
 expect.extend(jestDomMatchers);
+
+/**
+ * Two seconds for every `waitFor` / `findBy*`, instead of the one-second
+ * default.
+ *
+ * One second is sized for a single test file on an idle machine. This suite
+ * runs 159 files against a capped worker pool, and a page's first render —
+ * a cold module graph plus React's first commit — can overrun it while the
+ * rest of the pool is busy. The failure then reads "unable to find an
+ * element", blaming the assertion for the machine.
+ *
+ * It stays at two rather than four because these budgets are paid in
+ * sequence: a long interaction chain can spend one per step, and against the
+ * 20s `testTimeout` a four-second default turns a clear assertion failure
+ * into a bare "test timed out".
+ */
+configure({ asyncUtilTimeout: 2000 });
+
 
 // The auth plat column shows a large decorative SVG animation. Tests exercise
 // the forms, not the artwork, and parsing the full SVG in jsdom on every auth

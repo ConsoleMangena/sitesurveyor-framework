@@ -1,14 +1,12 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  Banknote,
   Check,
   Copy,
   Download,
   ExternalLink,
   Loader2,
   Plus,
-  ShieldCheck,
   Wallet,
 } from "lucide-react";
 import type { Connection, Transaction } from "@solana/web3.js";
@@ -18,13 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { DashboardHeader } from "@/components/dashboard/DashboardShell.tsx";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { DashboardHeader, DashboardShell } from "@/components/dashboard/DashboardShell.tsx";
+import { MainCard } from "@/components/ui/main-card";
 import {
   Empty,
   EmptyContent,
@@ -204,7 +197,10 @@ export default function BillingPage({
   const goSection = (next: BillingSectionId) => {
     const params = new URLSearchParams(searchParams);
     params.set("section", next);
-    setSearchParams(params, { replace: true });
+    // No `replace`: a section is a place in the page, and the rail is the
+    // only way back to the previous one. Replacing the entry made Back skip
+    // the section the reader had just left.
+    setSearchParams(params);
   };
 
   const activeSectionMeta =
@@ -805,18 +801,11 @@ export default function BillingPage({
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-6">
               {/* ── Invoice ─────────────────────────────────── */}
-              <Card className="gap-4 border-border">
-                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Banknote className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <CardTitle className="text-base">Invoice</CardTitle>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-4">
+              <MainCard
+                title="Invoice"
+                subheader="Pick the invoice this payment settles."
+              >
+                <div className="space-y-4">
                   {invoicesError ? (
                     <ErrorNotice
                       title="Invoices could not be loaded"
@@ -866,8 +855,8 @@ export default function BillingPage({
                       </p>
                     </div>
                   ) : null}
-                </CardContent>
-              </Card>
+                </div>
+              </MainCard>
 
               {recordPaymentError ? (
                 <ErrorNotice tone="danger">{recordPaymentError}</ErrorNotice>
@@ -876,18 +865,11 @@ export default function BillingPage({
               {railsMode && !invoicesError ? (
                 <>
                   {/* ── Payment rail ─────────────────────────── */}
-                  <Card className="gap-4 border-border">
-                    <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
-                      <div className="flex min-w-0 items-start gap-3">
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                          <Wallet className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <CardTitle className="text-base">Payment rail</CardTitle>
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
+                  <MainCard
+                    title="Payment rail"
+                    subheader="Accounts a payment can settle this invoice from."
+                  >
+                    <div className="space-y-4">
                       <div
                         className="grid gap-3 sm:grid-cols-2"
                         role="group"
@@ -1193,8 +1175,8 @@ export default function BillingPage({
                           ) : null}
                         </div>
                       )}
-                    </CardContent>
-                  </Card>
+                    </div>
+                  </MainCard>
 
                   {canManageBilling ? (
                     <p className="text-xs leading-relaxed text-muted-foreground">
@@ -1216,18 +1198,11 @@ export default function BillingPage({
               ) : (
                 <>
                   {/* ── Offline payment ──────────────────────── */}
-                  <Card className="gap-4 border-border">
-                    <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
-                      <div className="flex min-w-0 items-start gap-3">
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                          <Banknote className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <CardTitle className="text-base">Offline payment</CardTitle>
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent>
+                  <MainCard
+                    title="Offline payment"
+                    subheader="Record money received outside the payment rails."
+                  >
+                    <div className="space-y-0">
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
                           <Label htmlFor="payment-date">Date</Label>
@@ -1278,8 +1253,8 @@ export default function BillingPage({
                           />
                         </div>
                       </div>
-                    </CardContent>
-                  </Card>
+                    </div>
+                  </MainCard>
 
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     <button
@@ -1294,12 +1269,9 @@ export default function BillingPage({
               )}
             </div>
 
-            <aside className="h-fit space-y-6 lg:sticky lg:top-0">
-              <Card className="gap-4 border-border">
-                <CardHeader className="space-y-0 pb-2">
-                  <CardTitle className="text-base">Payment</CardTitle>
-                </CardHeader>
-                <CardContent>
+            <aside className="h-fit space-y-5 lg:sticky lg:top-0">
+              <MainCard title="Payment" subheader="What is about to be recorded.">
+                <div className="space-y-0">
                   <dl className="space-y-2 text-sm">
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-muted-foreground">Invoice</dt>
@@ -1343,8 +1315,8 @@ export default function BillingPage({
                       </div>
                     ) : null}
                   </dl>
-                </CardContent>
-              </Card>
+                </div>
+              </MainCard>
             </aside>
           </div>
         </div>
@@ -1353,16 +1325,11 @@ export default function BillingPage({
   }
 
   return (
-    <div className="space-y-4">
+    <DashboardShell className="ss-account w-full max-w-full">
       {/* ── Page header ──────────────────────────────────── */}
       <DashboardHeader
         title="Billing"
-        meta={
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 font-medium text-foreground">
-            <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-            {activeSectionMeta.label}
-          </span>
-        }
+        subtitle={activeSectionMeta.description}
         actions={
           <>
             <Button
@@ -1399,30 +1366,6 @@ export default function BillingPage({
         </ErrorNotice>
       ) : null}
 
-      {/* ── Sections ─────────────────────────────────────── */}
-      <nav
-        aria-label="Billing sections"
-        className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-border bg-muted p-1 sm:flex-wrap sm:overflow-visible"
-      >
-        {visibleSections.map((item) => (
-          <Button
-            key={item.id}
-            size="sm"
-            variant="ghost"
-            aria-current={activeSection === item.id ? "true" : undefined}
-            onClick={() => goSection(item.id)}
-            className={cn(
-              "shrink-0 rounded-full",
-              activeSection === item.id
-                ? "bg-background text-foreground shadow-sm hover:bg-background"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {item.label}
-          </Button>
-        ))}
-      </nav>
-
       {purchaseMessage ? (
         <ErrorNotice
           layout="banner"
@@ -1441,362 +1384,366 @@ export default function BillingPage({
       {notice && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm text-foreground"
+          className="flex items-center gap-2 rounded-[4px] border border-border bg-card px-4 py-3 text-sm text-foreground"
         >
           <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
           {notice}
         </div>
       )}
 
-      {activeSection === "overview" ? (
-        <div className="space-y-6">
-          <BillingOverviewSection
-            workspaceId={workspaceId}
-            refreshKey={purchaseRefresh}
-            onSection={goSection}
-          />
+      {/* ── Sections ─────────────────────────────────────── */}
+      {/* The same rail as Settings: a scroll strip on a phone, the template's
+          46px vertical list from lg. Kept as buttons rather than Radix tabs —
+          the section is a piece of the URL (`?section=`), so these are links
+          in everything but element name, and `aria-current` says which one. */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+        <nav aria-label="Billing sections" className="ss-rail ss-rail--stack">
+          {visibleSections.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={activeSection === item.id ? "true" : undefined}
+              onClick={() => goSection(item.id)}
+              className="ss-rail-item"
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
-          {paymentRails}
-
-          <section className="space-y-3" aria-label="Invoicing and settlements">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Invoicing & settlements
-              </p>
-            </div>
-            {invoicesLoading || historyLoading ? (
-              <div className="grid gap-3 sm:grid-cols-3" aria-busy="true" aria-label="Loading billing totals">
-                {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-24" />)}
-              </div>
-            ) : invoicesError || historyError ? (
-              <ErrorNotice title="Billing totals are incomplete">
-                {invoicesError ?? historyError} Successful sections remain available below.
-              </ErrorNotice>
-            ) : (
-              <MetricsTiles
-                collected={history.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)}
-                outstanding={invoices.reduce(
-                  (sum, invoice) => sum + (invoice.status === "paid" ? 0 : Number(invoice.total || 0)),
-                  0,
-                )}
-                invoiceCount={invoices.length}
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          {activeSection === "overview" ? (
+            <>
+              <BillingOverviewSection
+                workspaceId={workspaceId}
+                refreshKey={purchaseRefresh}
+                onSection={goSection}
               />
-            )}
-          </section>
-        </div>
-      ) : null}
 
-      {activeSection === "credits" ? (
-        <AiCreditsSection
-          workspaceId={workspaceId}
-          walletBalance={pesepayBalanceValue}
-          refreshKey={purchaseRefresh}
-          onMessage={setPurchaseMessage}
-          isPlatformAdmin={isPlatformAdmin}
-        />
-      ) : null}
+              {paymentRails}
 
-      {activeSection === "storage" ? (
-        <StorageSection
-          workspaceId={workspaceId}
-          walletBalance={pesepayBalanceValue}
-          refreshKey={purchaseRefresh}
-          onMessage={setPurchaseMessage}
-        />
-      ) : null}
-
-      {activeSection === "insights" ? (
-        <FinancialInsightsSection
-          workspaceId={workspaceId}
-          isPlatformAdmin={isPlatformAdmin}
-          refreshKey={purchaseRefresh}
-        />
-      ) : null}
-
-      {activeSection === "methods" ? (
-        <>
-        {/* The prepaid balance leads the methods tab: it is the account the
-            credits and storage packages are bought from, and the one an
-            invoice can be settled with, so it sits above the rails it is
-            funded through. */}
-        <PrepaidBalanceSection workspaceId={workspaceId} />
-        {paymentRails}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.62fr)_minmax(300px,1fr)] lg:items-start">
-        <div className="flex min-w-0 flex-col gap-4">
-          <WalletMethodsCard
-            workspaceId={workspaceId}
-            paymentMethods={paymentMethods}
-            canManageBilling={canManageBilling}
-            onMethodsChanged={fetchMethods}
-            onNotice={showNotice}
-          />
-
-          {/* ── Saved methods ───────────────────────────── */}
-          <Card className="gap-0 border-border" aria-labelledby="saved-methods-title">
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Saved methods
-                </p>
-                <h2 id="saved-methods-title" className="mt-1 text-base font-semibold">
-                  Receiving accounts
-                </h2>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-2"
-                onClick={scrollToWalletMethods}
-              >
-                <Plus className="h-4 w-4" />
-                {canManageBilling ? "Add wallet method" : "Connect a wallet"}
-              </Button>
-            </CardHeader>
-
-            <CardContent>
-              {methodsLoading ? (
-                <div className="space-y-2" aria-busy="true">
-                  {Array.from({ length: 2 }).map((_, i) => (
-                    <Skeleton key={i} className="h-12 w-full rounded-lg" />
-                  ))}
+              <section className="space-y-3" aria-label="Invoicing and settlements">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Invoicing &amp; settlements
+                  </p>
                 </div>
-              ) : paymentMethods.length === 0 ? (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <Wallet className="h-5 w-5" />
-                    </EmptyMedia>
-                    <EmptyTitle>No saved methods yet</EmptyTitle>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-2"
-                      onClick={scrollToWalletMethods}
-                    >
-                      <Wallet className="h-4 w-4" />
-                      Choose a wallet
-                    </Button>
-                  </EmptyContent>
-                </Empty>
-              ) : (
-                <div className="overflow-hidden rounded-lg border border-border">
-                  {paymentMethods.map((method) => {
-                    const isCrypto = method.type === "Crypto Wallet";
-                    const detail = method.detail
-                      ? isCrypto
-                        ? shorten(method.detail)
-                        : method.detail
-                      : "No detail saved";
-                    const meta = isCrypto
-                      ? clusterLabelFor(method.expiry)
-                      : method.expiry
-                        ? `Expires ${method.expiry}`
-                        : method.type;
+                {invoicesLoading || historyLoading ? (
+                  <div className="grid gap-3 sm:grid-cols-3" aria-busy="true" aria-label="Loading billing totals">
+                    {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-24" />)}
+                  </div>
+                ) : invoicesError || historyError ? (
+                  <ErrorNotice title="Billing totals are incomplete">
+                    {invoicesError ?? historyError} Successful sections remain available below.
+                  </ErrorNotice>
+                ) : (
+                  <MetricsTiles
+                    collected={history.reduce((sum, entry) => sum + Number(entry.amount || 0), 0)}
+                    outstanding={invoices.reduce(
+                      (sum, invoice) => sum + (invoice.status === "paid" ? 0 : Number(invoice.total || 0)),
+                      0,
+                    )}
+                    invoiceCount={invoices.length}
+                  />
+                )}
+              </section>
+            </>
+          ) : null}
 
-                    return (
-                      <div
-                        key={method.id}
-                        className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3 last:border-b-0"
-                        data-default={method.is_default || undefined}
+          {activeSection === "credits" ? (
+            <AiCreditsSection
+              workspaceId={workspaceId}
+              walletBalance={pesepayBalanceValue}
+              refreshKey={purchaseRefresh}
+              onMessage={setPurchaseMessage}
+              isPlatformAdmin={isPlatformAdmin}
+            />
+          ) : null}
+
+          {activeSection === "storage" ? (
+            <StorageSection
+              workspaceId={workspaceId}
+              walletBalance={pesepayBalanceValue}
+              refreshKey={purchaseRefresh}
+              onMessage={setPurchaseMessage}
+            />
+          ) : null}
+
+          {activeSection === "insights" ? (
+            <FinancialInsightsSection
+              workspaceId={workspaceId}
+              isPlatformAdmin={isPlatformAdmin}
+              refreshKey={purchaseRefresh}
+            />
+          ) : null}
+
+          {activeSection === "methods" ? (
+            <>
+              {/* The prepaid balance leads the methods tab: it is the account
+                  the credits and storage packages are bought from, and the one
+                  an invoice can be settled with, so it sits above the rails it
+                  is funded through. */}
+              <PrepaidBalanceSection workspaceId={workspaceId} />
+              {paymentRails}
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1.62fr)_minmax(300px,1fr)] lg:items-start">
+                <div className="flex min-w-0 flex-col gap-5">
+                  <WalletMethodsCard
+                    workspaceId={workspaceId}
+                    paymentMethods={paymentMethods}
+                    canManageBilling={canManageBilling}
+                    onMethodsChanged={fetchMethods}
+                    onNotice={showNotice}
+                  />
+
+                  {/* ── Saved methods ───────────────────────────── */}
+                  <MainCard
+                    title={<h2 id="saved-methods-title" className="text-sm font-semibold">Receiving accounts</h2>}
+                    subheader="Wallets and accounts a payment can be received on."
+                    secondary={
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="gap-2"
+                        onClick={scrollToWalletMethods}
                       >
-                        <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted text-xs font-semibold text-foreground">
-                          {methodIcon(method)}
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="flex items-center gap-2 text-sm font-medium">
-                            {method.label}
-                            {method.is_default && (
-                              <Badge variant="success">Default</Badge>
-                            )}
-                          </span>
-                          <span className="truncate font-mono text-xs text-muted-foreground">
-                            {isCrypto ? `${meta} · ${detail}` : `${detail} · ${meta}`}
-                          </span>
-                        </span>
-                        <span className="ml-auto flex shrink-0 items-center gap-2">
-                          {canManageBilling && !method.is_default && (
+                        <Plus className="h-4 w-4" />
+                        {canManageBilling ? "Add wallet method" : "Connect a wallet"}
+                      </Button>
+                    }
+                    content={false}
+                    role="group"
+                    aria-labelledby="saved-methods-title"
+                  >
+                    {methodsLoading ? (
+                      <div className="space-y-2 p-5" aria-busy="true">
+                        {Array.from({ length: 2 }).map((_, i) => (
+                          <Skeleton key={i} className="h-12 w-full rounded-[4px]" />
+                        ))}
+                      </div>
+                    ) : paymentMethods.length === 0 ? (
+                      <div className="p-5">
+                        <Empty>
+                          <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                              <Wallet className="h-5 w-5" />
+                            </EmptyMedia>
+                            <EmptyTitle>No saved methods yet</EmptyTitle>
+                          </EmptyHeader>
+                          <EmptyContent>
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => void setDefaultMethod(method.id)}
+                              className="gap-2"
+                              onClick={scrollToWalletMethods}
                             >
-                              Set default
+                              <Wallet className="h-4 w-4" />
+                              Choose a wallet
                             </Button>
-                          )}
-                          {canManageBilling && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-muted-foreground"
-                              onClick={() => void removeMethod(method.id)}
-                            >
-                              Remove
-                            </Button>
-                          )}
-                        </span>
+                          </EmptyContent>
+                        </Empty>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        <aside className="flex min-w-0 flex-col gap-4">
-          {/* ── Settlement ───────────────────────────────── */}
-          <Card className="gap-0 border-border" aria-labelledby="settlement-title">
-            <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-4">
-              <div className="flex min-w-0 items-start gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-                  <ShieldCheck className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Settlement
-                  </p>
-                  <h2 id="settlement-title" className="mt-1 text-sm font-semibold">
-                    How funds move
-                  </h2>
-                </div>
-              </div>
-            </CardHeader>
-
-            <CardContent className="space-y-3">
-              <dl className="flex flex-col divide-y divide-border">
-                <div className="flex items-baseline justify-between gap-4 py-2 first:pt-0">
-                  <dt className="text-xs text-muted-foreground">Network</dt>
-                  <dd className="font-mono text-xs">Solana {clusterLabel}</dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-4 py-2">
-                  <dt className="text-xs text-muted-foreground">Token</dt>
-                  <dd className="font-mono text-xs">USDC · {shorten(SOLANA_USDC_MINT, 4, 4)}</dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-4 py-2">
-                  <dt className="text-xs text-muted-foreground">Treasury</dt>
-                  <dd className="flex min-w-0 items-center justify-end gap-2 font-mono text-xs">
-                    {SOLANA_TREASURY_ADDRESS ? (
-                      <>
-                        <span className="truncate">
-                          {shorten(SOLANA_TREASURY_ADDRESS)}
-                        </span>
-                        <button
-                          type="button"
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground"
-                          onClick={() => void copyTreasuryAddress()}
-                          aria-label="Copy treasury address"
-                        >
-                          {copiedTreasury ? (
-                            <Check className="h-4 w-4" />
-                          ) : (
-                            <Copy className="h-4 w-4" />
-                          )}
-                        </button>
-                        <a
-                          href={explorerAccountUrl(SOLANA_TREASURY_ADDRESS)}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label="View treasury on Solana Explorer"
-                          className="shrink-0 text-muted-foreground hover:text-primary"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </a>
-                      </>
                     ) : (
-                      <span>Not configured</span>
+                      <div>
+                        {paymentMethods.map((method) => {
+                          const isCrypto = method.type === "Crypto Wallet";
+                          const detail = method.detail
+                            ? isCrypto
+                              ? shorten(method.detail)
+                              : method.detail
+                            : "No detail saved";
+                          const meta = isCrypto
+                            ? clusterLabelFor(method.expiry)
+                            : method.expiry
+                              ? `Expires ${method.expiry}`
+                              : method.type;
+
+                          return (
+                            <div
+                              key={method.id}
+                              className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3 last:border-b-0"
+                              data-default={method.is_default || undefined}
+                            >
+                              <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-border bg-muted text-xs font-semibold text-foreground">
+                                {methodIcon(method)}
+                              </span>
+                              <span className="flex min-w-0 flex-1 flex-col">
+                                <span className="flex items-center gap-2 text-sm font-medium">
+                                  {method.label}
+                                  {method.is_default && (
+                                    <Badge variant="success" className="rounded-[4px]">Default</Badge>
+                                  )}
+                                </span>
+                                <span className="truncate font-mono text-xs text-muted-foreground">
+                                  {isCrypto ? `${meta} · ${detail}` : `${detail} · ${meta}`}
+                                </span>
+                              </span>
+                              <span className="ml-auto flex shrink-0 items-center gap-2">
+                                {canManageBilling && !method.is_default && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => void setDefaultMethod(method.id)}
+                                  >
+                                    Set default
+                                  </Button>
+                                )}
+                                {canManageBilling && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-muted-foreground"
+                                    onClick={() => void removeMethod(method.id)}
+                                  >
+                                    Remove
+                                  </Button>
+                                )}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
-                  </dd>
+                  </MainCard>
                 </div>
-              </dl>
-            </CardContent>
-          </Card>
-        </aside>
-      </div>
-        </>
-      ) : null}
 
-      {activeSection === "transactions" ? (
-        <>
-        <BillingLedgerSection
-          workspaceId={workspaceId}
-          refreshKey={purchaseRefresh}
-          onMessage={setPurchaseMessage}
-          onSettled={reloadAfterPurchase}
-          isPlatformAdmin={isPlatformAdmin}
-        />
+                <aside className="flex min-w-0 flex-col gap-5">
+                  {/* ── Settlement ───────────────────────────────── */}
+                  <MainCard
+                    title={<h2 id="settlement-title" className="text-sm font-semibold">How funds move</h2>}
+                    subheader="Network and address a USDC transfer lands on."
+                    content={false}
+                    role="group"
+                    aria-labelledby="settlement-title"
+                  >
+                    <dl className="flex flex-col divide-y divide-border px-5 py-3">
+                      <div className="flex items-baseline justify-between gap-4 py-2 first:pt-0">
+                        <dt className="text-xs text-muted-foreground">Network</dt>
+                        <dd className="font-mono text-xs">Solana {clusterLabel}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-4 py-2">
+                        <dt className="text-xs text-muted-foreground">Token</dt>
+                        <dd className="font-mono text-xs">USDC · {shorten(SOLANA_USDC_MINT, 4, 4)}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-4 py-2">
+                        <dt className="text-xs text-muted-foreground">Treasury</dt>
+                        <dd className="flex min-w-0 items-center justify-end gap-2 font-mono text-xs">
+                          {SOLANA_TREASURY_ADDRESS ? (
+                            <>
+                              <span className="truncate">
+                                {shorten(SOLANA_TREASURY_ADDRESS)}
+                              </span>
+                              <button
+                                type="button"
+                                className="inline-flex size-6 shrink-0 items-center justify-center rounded-[4px] border border-border bg-background text-muted-foreground hover:text-foreground"
+                                onClick={() => void copyTreasuryAddress()}
+                                aria-label="Copy treasury address"
+                              >
+                                {copiedTreasury ? (
+                                  <Check className="h-4 w-4" />
+                                ) : (
+                                  <Copy className="h-4 w-4" />
+                                )}
+                              </button>
+                              <a
+                                href={explorerAccountUrl(SOLANA_TREASURY_ADDRESS)}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label="View treasury on Solana Explorer"
+                                className="shrink-0 text-muted-foreground hover:text-primary"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
+                            </>
+                          ) : (
+                            <span>Not configured</span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                  </MainCard>
+                </aside>
+              </div>
+            </>
+          ) : null}
 
-      {/* ── Payment history ──────────────────────────────── */}
-      <Card className="gap-0 border-border">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Treasury
-            </p>
-            <h2 className="mt-1 text-base font-semibold">Invoice payment history</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {filteredHistory.length} of {history.length}{" "}
-              {history.length === 1 ? "entry" : "entries"}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-2"
-            onClick={downloadStatementCsv}
-          >
-            <Download className="h-4 w-4" />
-            Export CSV
-          </Button>
-        </CardHeader>
+          {activeSection === "transactions" ? (
+            <>
+              <BillingLedgerSection
+                workspaceId={workspaceId}
+                refreshKey={purchaseRefresh}
+                onMessage={setPurchaseMessage}
+                onSettled={reloadAfterPurchase}
+                isPlatformAdmin={isPlatformAdmin}
+              />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border bg-muted/50 px-6 py-3">
-          <Input
-            placeholder="Search transactions..."
-            value={historySearch}
-            onChange={(e) => setHistorySearch(e.target.value)}
-            className="max-w-[300px]"
-            aria-label="Search transactions"
-          />
-          <div
-            className="inline-flex overflow-hidden rounded-md border border-border"
-            role="group"
-            aria-label="Sort payments"
-          >
-            {[
-              { value: "date-desc", label: "Newest" },
-              { value: "date-asc", label: "Oldest" },
-              { value: "amount-desc", label: "Highest amount" },
-            ].map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className={cn(
-                  "border-l border-border px-3 py-1.5 text-xs font-medium first:border-l-0",
-                  historySort === option.value
-                    ? "bg-foreground text-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-                aria-pressed={historySort === option.value}
-                onClick={() => setHistorySort(option.value as typeof historySort)}
+              {/* ── Payment history ──────────────────────────────── */}
+              <MainCard
+                title="Invoice payment history"
+                subheader={`${filteredHistory.length} of ${history.length} ${history.length === 1 ? "entry" : "entries"}`}
+                secondary={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                    onClick={downloadStatementCsv}
+                  >
+                    <Download className="h-4 w-4" />
+                    Export CSV
+                  </Button>
+                }
+                content={false}
+                divider={false}
               >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
+                <div className="border-b border-border bg-muted/50 px-5 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Input
+                      placeholder="Search transactions..."
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                      className="max-w-[300px]"
+                      aria-label="Search transactions"
+                    />
+                    <div
+                      className="inline-flex overflow-hidden rounded-[4px] border border-border"
+                      role="group"
+                      aria-label="Sort payments"
+                    >
+                      {[
+                        { value: "date-desc", label: "Newest" },
+                        { value: "date-asc", label: "Oldest" },
+                        { value: "amount-desc", label: "Highest amount" },
+                      ].map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={cn(
+                            "border-l border-border px-3 py-1.5 text-xs font-medium first:border-l-0",
+                            historySort === option.value
+                              ? "bg-foreground text-background"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                          aria-pressed={historySort === option.value}
+                          onClick={() => setHistorySort(option.value as typeof historySort)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
 
-        <CardContent className="pt-4">
-          <TransactionTable
-            rows={filteredHistory}
-            loading={historyLoading}
-            error={historyError}
-          />
-        </CardContent>
-      </Card>
-        </>
-      ) : null}
-    </div>
+                <div className="p-5 pt-0">
+                  <TransactionTable
+                    rows={filteredHistory}
+                    loading={historyLoading}
+                    error={historyError}
+                  />
+                </div>
+              </MainCard>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </DashboardShell>
   );
 }

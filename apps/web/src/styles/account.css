@@ -1,0 +1,293 @@
+/**
+ * Account surfaces — the settings and billing pages.
+ *
+ * These screens show the Mantis template's *account area*: a rail of sections
+ * beside panels, and nothing else.
+ *
+ * Two selectors are deliberately global, because they outlive any one page:
+ * `.ss-rail` / `.ss-rail-item` (the rail is markup-neutral — it is worn by a
+ * Radix tablist on Settings, a nav of buttons on Billing and a button group on
+ * the admin billing page) and `[data-slot="main-card"]` (MainCard is the
+ * template's card wherever it appears, including the sidebar's credits block).
+ * Everything else — the card corners, the table rules — is scoped to
+ * `.ss-account`, which `DashboardShell` carries on Workspace Settings, Billing,
+ * Profile and the two platform-admin pages.
+ *
+ * Three specs are ported out of `themes/overrides/`:
+ *
+ *   Tab      — `minHeight: 46`, `borderRadius: 4`, hover filled with
+ *              `primary.lighter` at 60%, `focus-visible` = a 2px outline at
+ *              `-3px` (the override names `secondary.dark`; `--foreground` is
+ *              this app's nearest equivalent to a near-black secondary);
+ *   TableHead– the head band is `grey[50]` between a 1px top rule and a 2px
+ *              bottom one, and its cells are 0.75rem, 700, uppercase;
+ *   TableCell– every cell but the last carries a 1px vertical rule drawn as a
+ *              gradient: 1px wide, `calc(100% - 30px)` tall, 16px from the
+ *              top. A border would run the full height and touch the row
+ *              rules; the gradient keeps it clear of both.
+ *
+ * Every rule here is unlayered on purpose, exactly like the auth skin: the
+ * template values have to beat the Tailwind utilities sitting on the same
+ * elements, and an unlayered rule does that without `!important`. The cost is
+ * that nothing here can be overridden per-element — so what is *not* set
+ * matters as much as what is (see the table block).
+ */
+
+/* ── Section rail ─────────────────────────────────────────────── */
+/* `.ss-rail` alone is the phone shape: a scroll strip, because a settings page
+   that opens with a 232px column of nothing is worse than a row you can swipe.
+   Two modifiers decide what it becomes once there is room:
+     --stack   row on small screens, the template's sticky 232px column from lg
+     --column  the template's column at every width, for a settings list of
+               four rows that reads as a table of contents on any screen */
+.ss-rail {
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+  /* Neutralise the shadcn TabsList this class is worn by: a 36px pill trough
+     would clip a 46px row and paint a grey band the template does not have. */
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ss-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.ss-rail-item {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  /* MuiTab: minHeight 46. */
+  min-height: 46px;
+  padding-inline: 12px;
+  border-radius: 4px;
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  background: transparent;
+  box-shadow: none;
+  transition:
+    background-color 160ms cubic-bezier(0.2, 0, 0, 1),
+    color 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* The indicator is always in the box and always the same width: it is
+   transparent until the row is chosen, then filled. Generated only for the
+   selected state it would insert 3px plus its gap on selection and shift the
+   label by 9px — a visible reflow on every tab change.
+
+   It is this app's addition, not a port: `Tabs.js` only overrides
+   `vertical: { overflow: visible }`, and MUI's own vertical indicator is a 2px
+   bar on the tablist's edge. The tint alone would carry the state, but a bar
+   gives it a shape cue that does not depend on colour vision. */
+.ss-rail-item::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 3px;
+  height: 18px;
+  margin-inline-start: -4px;
+  border-radius: 4px;
+  background: transparent;
+  transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Ink is `--brand-text`, not `--primary`. The template puts `primary.main` on
+   a `primary.lighter` hover, which works for a mid-blue; Rausch on its own 8%
+   tint is 3.16:1, under AA for 14px text. `--brand-text` is the darker Rausch
+   this app already reserves for text (4.6:1 on the tint, and it has a dark-mode
+   twin). The `transparent` declaration before each `color-mix` is the floor:
+   Lightning CSS otherwise derives an opaque `var(--primary)` fallback, which
+   would paint a solid red block with red text on an engine without
+   `color-mix`. */
+.ss-rail-item:hover {
+  background: transparent;
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  color: var(--brand-text);
+}
+
+.ss-rail-item:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -3px;
+}
+
+/* Presence, not value: `aria-current` is a token ("page", "true", "step"), and
+   matching on `="true"` would drop the highlight the moment a caller used the
+   more precise one. */
+.ss-rail-item[aria-selected="true"],
+.ss-rail-item[aria-current]:not([aria-current="false"]),
+.ss-rail-item[aria-pressed="true"] {
+  background: transparent;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--brand-text);
+  font-weight: 600;
+}
+
+.ss-rail-item[aria-selected="true"]::before,
+.ss-rail-item[aria-current]:not([aria-current="false"])::before,
+.ss-rail-item[aria-pressed="true"]::before {
+  background: var(--primary);
+}
+
+/* `.ss-rail.ss-rail--stack`, not `.ss-rail--stack`: both classes sit on the
+   same element, so a bare modifier would win the `flex-direction` fight by
+   source order alone and quietly flip back to a row the day that block moves. */
+.ss-rail.ss-rail--column {
+  flex-direction: column;
+  overflow: visible;
+}
+
+.ss-rail.ss-rail--column .ss-rail-item {
+  white-space: normal;
+}
+
+@media (min-width: 1024px) {
+  .ss-rail.ss-rail--column {
+    position: sticky;
+    top: 0;
+    flex: none;
+    align-self: flex-start;
+    width: 232px;
+  }
+
+  .ss-rail.ss-rail--column .ss-rail-item {
+    width: 100%;
+  }
+
+  .ss-rail.ss-rail--stack {
+    position: sticky;
+    top: 0;
+    /* `flex: none` plus a width, never `flex: 0 0 232px`: that is the
+       block-axis basis the moment a parent stops being a row, and a 232px-tall
+       stripe is not a rail. */
+    flex: none;
+    align-self: flex-start;
+    width: 232px;
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .ss-rail.ss-rail--stack .ss-rail-item {
+    width: 100%;
+    white-space: normal;
+  }
+}
+
+/* The rail's rows are touch targets, so they borrow the coarse pointer's
+   minimum height rather than looking cramped on a tablet. */
+@media (pointer: coarse) {
+  .ss-rail-item {
+    min-height: 48px;
+  }
+}
+
+/* ── Card ─────────────────────────────────────────────────────── */
+/* `borderRadius: 1` (4px) and customShadows.z1 — `0 1px 4px` at 8%. Scoped:
+   the rest of the app keeps its 12px corner, and the card that is meant to be
+   the template's is MainCard (below). Kept to the radius and the lift, so a
+   card in here keeps whatever border it had. */
+.ss-account [data-slot="card"] {
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgb(20 20 20 / 0.08);
+}
+
+.dark .ss-account [data-slot="card"],
+[data-theme="dark"] .ss-account [data-slot="card"] {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    0 1px 4px rgb(0 0 0 / 0.4);
+}
+
+/* MainCard is the template's card, so it wears the template's geometry
+   wherever it is used — the sidebar's credits block, and every account page.
+   The template has two card forms and this is the shadowed one: `MainCard`
+   defaults to `border` + no lift, and `sections/auth/AuthCard.jsx` opts out of
+   that (`border={false} boxShadow shadow={customShadows.z1}`), which is what
+   the auth screens here already do. Same reasoning: on the `#fafafb` canvas a
+   white sheet needs the lift to read, and a hairline is what keeps the edge
+   visible in the dark, where a shadow on a near-black ground disappears. */
+[data-slot="main-card"] {
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgb(20 20 20 / 0.08);
+}
+
+.dark [data-slot="main-card"],
+[data-theme="dark"] [data-slot="main-card"] {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.08),
+    0 1px 4px rgb(0 0 0 / 0.4);
+}
+
+/* ── Table ────────────────────────────────────────────────────── */
+.ss-account thead {
+  background: var(--muted);
+  border-top: 1px solid var(--border);
+  border-bottom: 2px solid var(--border);
+}
+
+/* No `color` here: TableHead already sets `text-foreground`, and the muted ink
+   that looks right in the template measures 4.24:1 on this `--muted` band —
+   under AA. Uppercase, weight and tracking are the template's; the size is the
+   one the app floors functional text at. */
+.ss-account thead th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* Deliberately no `padding` or `font-size`: the template's TableCell sets 12px
+   on a 0.875rem cell, but an unlayered rule wins over every utility, so
+   copying it here would collapse each `py-8` empty-state row to 12px and
+   silently reset `text-xs` cells across the admin tables. The component's own
+   `p-4` on an inherited 0.875rem is four pixels off the template and loses
+   nothing. */
+.ss-account tbody td {
+  border-color: var(--border);
+}
+
+/* The template's hairline cell rule: 1px wide, 30px shorter than the cell,
+   16px down from its top edge — 16px below the head rule and 14 above the row
+   rule. Drawn as a background so it can be shorter than the cell without a
+   pseudo-element per cell. */
+.ss-account thead th:not(:last-of-type),
+.ss-account tbody td:not(:last-of-type) {
+  background-image: linear-gradient(var(--border), var(--border));
+  background-repeat: no-repeat;
+  background-size: 1px calc(100% - 30px);
+  background-position: right 16px;
+}
+
+/* ── Quota bar ────────────────────────────────────────────────── */
+/* MuiLinearProgress: `height: 6`, `borderRadius: 100`. Used for the storage
+   meter, so the two pages agree on what a progress bar looks like. */
+.ss-progress {
+  height: 6px;
+  border-radius: 100px;
+  background: var(--muted);
+  overflow: hidden;
+}
+
+.ss-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 100px;
+  background: var(--primary);
+  transition: width 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ss-progress[data-tone="warning"] > span {
+  background: var(--warning);
+}
+
+.ss-progress[data-tone="danger"] > span {
+  background: var(--destructive);
+}

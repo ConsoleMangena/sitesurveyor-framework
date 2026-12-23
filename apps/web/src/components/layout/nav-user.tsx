@@ -175,14 +175,14 @@ export function NavUser({ user, onProfile, onLogout }: NavUserProps) {
                 <SidebarMenuButton
                   size="lg"
                   aria-label={`User account menu for ${user.name}`}
-                  className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                  className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
                 >
                   <AccountMenuAvatar user={user} />
-                  <div className="grid flex-1 text-start text-sm leading-tight">
+                  <div className="grid flex-1 text-start text-sm leading-tight group-data-[collapsible=icon]:hidden">
                     <span className="truncate font-semibold">{user.name}</span>
                     <span className="truncate text-xs">{user.email}</span>
                   </div>
-                  <ChevronsUpDown className="ms-auto size-4" />
+                  <ChevronsUpDown className="ms-auto size-4 group-data-[collapsible=icon]:hidden" />
                 </SidebarMenuButton>
               }
             >

@@ -24,7 +24,7 @@ describe("SignUpPage responsive structure", () => {
   it("uses a responsive two-column form without changing field focus order", () => {
     renderPage();
 
-    const submit = screen.getByRole("button", { name: "Create account" });
+    const submit = screen.getByRole("button", { name: "Create Account" });
     const form = submit.closest("form");
     expect(form).toHaveClass("grid", "grid-cols-1", "items-start", "min-[520px]:grid-cols-2");
     expect(submit).toHaveClass("col-span-full", "w-full");
@@ -42,7 +42,7 @@ describe("SignUpPage responsive structure", () => {
       "confirmPassword",
     ]);
 
-    const emailItem = within(form!).getByLabelText("Email").closest("[data-slot='form-item']");
+    const emailItem = within(form!).getByLabelText("Email Address").closest("[data-slot='form-item']");
     expect(emailItem).not.toHaveClass("col-span-full");
 
     fireEvent.click(screen.getByRole("radio", { name: /Business Firm/ }));
@@ -55,7 +55,7 @@ describe("SignUpPage responsive structure", () => {
       "password",
       "confirmPassword",
     ]);
-    expect(within(form!).getByLabelText("Survey firm / organization")).toBeInTheDocument();
+    expect(within(form!).getByLabelText("Company")).toBeInTheDocument();
     expect(emailItem).toHaveClass("col-span-full");
   });
 });
@@ -64,29 +64,35 @@ describe("SignUpPage validation feedback", () => {
   it("summarises a failed submit and points each field at its own message", async () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
 
     const summary = await screen.findByRole("alert", { name: "Check the form" });
     expect(
-      within(summary).getByRole("button", { name: /^Email:/ }),
+      within(summary).getByRole("button", { name: /^Email Address:/ }),
     ).toBeInTheDocument();
     expect(
-      within(summary).getByRole("button", { name: /^Confirm password:/ }),
+      within(summary).getByRole("button", { name: /^Confirm Password:/ }),
     ).toBeInTheDocument();
 
     const password = screen.getByLabelText("Password");
     expect(password).toHaveAttribute("aria-invalid", "true");
-    expect(password).toHaveAttribute("aria-describedby", "signup-password-error");
+    // The strength meter's hint is named alongside the error, so the field is
+    // read out with both its message and its guidance.
+    const describedBy = (password.getAttribute("aria-describedby") ?? "").split(
+      /\s+/,
+    );
+    expect(describedBy).toContain("signup-password-error");
+    expect(describedBy).toContain("signup-password-hint");
     expect(document.getElementById("signup-password-error")).toHaveTextContent(
       "Password must be at least 8 characters.",
     );
 
     fireEvent.click(
-      within(summary).getByRole("button", { name: /^Confirm password:/ }),
+      within(summary).getByRole("button", { name: /^Confirm Password:/ }),
     );
 
     await waitFor(() =>
-      expect(screen.getByLabelText("Confirm password")).toHaveFocus(),
+      expect(screen.getByLabelText("Confirm Password")).toHaveFocus(),
     );
   });
 
@@ -94,23 +100,40 @@ describe("SignUpPage validation feedback", () => {
     document.title = "SiteSurveyor";
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
 
     await waitFor(() => expect(document.title).toBe("Error: SiteSurveyor"));
 
-    fireEvent.change(screen.getByLabelText("Full name / surveyor title"), {
+    fireEvent.change(screen.getByLabelText("Full Name"), {
       target: { value: "Samuel Vance, PLS" },
     });
-    fireEvent.change(screen.getByLabelText("Email"), {
+    fireEvent.change(screen.getByLabelText("Email Address"), {
       target: { value: "sam@example.com" },
     });
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "correct horse" },
     });
-    fireEvent.change(screen.getByLabelText("Confirm password"), {
+    fireEvent.change(screen.getByLabelText("Confirm Password"), {
       target: { value: "correct horse" },
     });
 
     await waitFor(() => expect(document.title).toBe("SiteSurveyor"));
+  });
+});
+
+describe("SignUpPage consent line", () => {
+  it("links the terms of service and the privacy policy at their public routes", () => {
+    renderPage();
+
+    const terms = screen.getByRole("link", { name: "Terms of Service" });
+    const privacy = screen.getByRole("link", { name: "Privacy Policy" });
+
+    expect(terms).toHaveAttribute("href", "/terms");
+    expect(privacy).toHaveAttribute("href", "/privacy");
+
+    // The sentence the reader sees, in one paragraph, under the submit button.
+    expect(terms.closest("p")).toHaveTextContent(
+      "By signing up, you agree to our Terms of Service and Privacy Policy.",
+    );
   });
 });

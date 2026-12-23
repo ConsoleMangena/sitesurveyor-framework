@@ -1,7 +1,4 @@
-import { useEffect, useState } from "react";
-
-import { Separator } from "@/components/ui/separator";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
 type HeaderProps = React.HTMLAttributes<HTMLElement> & {
@@ -9,38 +6,38 @@ type HeaderProps = React.HTMLAttributes<HTMLElement> & {
   ref?: React.Ref<HTMLElement>;
 };
 
+/**
+ * The app bar, on the Mantis shell's measure: 60px tall, one hairline under
+ * it, no elevation and no shadow that appears on scroll. The template's bar is
+ * deliberately flat — the border is what separates it from the canvas, and a
+ * second cue (a shadow, a blur) would only compete with the cards below.
+ *
+ * The fold control copies the template's drawer toggle: a 36px square that
+ * sits on a filled ground while the drawer is closed and goes transparent once
+ * it is open, so the button reads as "there is hidden navigation" only when
+ * that is true.
+ */
 export function Header({ className, fixed, children, ...props }: HeaderProps) {
-  const [offset, setOffset] = useState(0);
-
-  useEffect(() => {
-    const onScroll = () => {
-      setOffset(document.body.scrollTop || document.documentElement.scrollTop);
-    };
-
-    document.addEventListener("scroll", onScroll, { passive: true });
-    return () => document.removeEventListener("scroll", onScroll);
-  }, []);
+  const { state, isMobile } = useSidebar();
+  const folded = state === "collapsed" && !isMobile;
 
   return (
     <header
       className={cn(
-        "z-50 h-16 w-full",
-        fixed && "header-fixed peer/header sticky top-0",
-        offset > 10 && fixed ? "shadow" : "shadow-none",
+        "z-50 h-[60px] w-full shrink-0 border-b border-border bg-background",
+        fixed && "sticky top-0",
         className,
       )}
       {...props}
     >
-      <div
-        className={cn(
-          "relative flex h-full w-full items-center gap-1.5 px-2.5 sm:gap-3 sm:px-4",
-          offset > 10 &&
-            fixed &&
-            "after:absolute after:inset-0 after:-z-10 after:bg-background/20 after:backdrop-blur-lg",
-        )}
-      >
-        <SidebarTrigger variant="outline" className="shrink-0 max-md:scale-105" />
-        <Separator orientation="vertical" className="h-5 sm:h-6 shrink-0" />
+      <div className="relative flex h-full w-full items-center gap-2 px-3 sm:gap-3 sm:px-4">
+        <SidebarTrigger
+          className={cn(
+            "size-9 shrink-0 rounded-md border border-transparent text-foreground transition-colors",
+            "hover:bg-accent hover:text-accent-foreground",
+            folded && "border-border bg-secondary",
+          )}
+        />
         {children}
       </div>
     </header>
