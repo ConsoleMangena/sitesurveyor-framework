@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import AuthBackground from "../AuthBackground";
 import SessionExpiredBanner from "../SessionExpiredBanner";
 import AuthStoreNotice from "./AuthStoreNotice";
+import AuthDownloads from "./AuthDownloads";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +26,11 @@ export interface AuthShellProps {
    * brand in their own content pass false and render it themselves.
    */
   showBrand?: boolean;
-  /** Extra content rendered in the band under the card (cross-links, escapes). */
+  /**
+   * Extra content rendered in the band under the card, after the downloads
+   * (cross-links, escapes). The band itself is always drawn: it carries the
+   * white paper and the desktop build on every screen.
+   */
   footer?: ReactNode;
   className?: string;
 }
@@ -42,6 +47,10 @@ export interface AuthShellProps {
  * Each page supplies its own content so it can own its form state, validation
  * and loading states; this component owns only the chrome around it, which is
  * what keeps the eight screens visually identical.
+ *
+ * The band under the card holds the two things a visitor can take without an
+ * account — the white paper and the Windows build — so a reader who arrived to
+ * sign in can still read the method or install the app.
  */
 export default function AuthShell({
   title,
@@ -110,7 +119,10 @@ export default function AuthShell({
         </div>
       </main>
 
-      {footer ? <footer className="auth-foot">{footer}</footer> : null}
+      <footer className="auth-foot">
+        <AuthDownloads />
+        {footer}
+      </footer>
     </div>
   );
 }

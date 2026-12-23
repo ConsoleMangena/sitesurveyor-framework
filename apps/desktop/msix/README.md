@@ -135,6 +135,13 @@ whether the public URL serves a file. Both are easy to get wrong:
    `v2.2.1` are different prefixes, and the old MSI was published under the
    first while the version is written without a leading zero everywhere else.
 
+The auth screens link this mirror directly (the "Download for Windows" action under the card),
+built from `VITE_SUPABASE_URL` plus the path above, so an upload that skips the bucket leaves a
+button that downloads a JSON 404. The web bundle probes the object once with `HEAD`: a definitive
+404 swaps the button for "not published yet", anything else leaves it in place. Bump
+`DESKTOP_RELEASE.version` in `apps/web/src/config/links.ts` with every release — it is the one copy
+of the version the browser cannot read from `tauri.conf.json`.
+
 Upload with the CLI (needs a service-role key or the dashboard):
 
 ```bash

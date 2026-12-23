@@ -64,8 +64,25 @@ describe("AuthShell", () => {
     expect(screen.getByText("Card body")).toBeInTheDocument();
   });
 
-  it("omits the footer band when none is supplied", () => {
+  it("always draws the footer band, carrying the downloads", () => {
+    // The band is no longer conditional: it holds the two things a visitor can
+    // take without an account, so a band with nothing in it cannot happen.
     const { container } = renderShell();
-    expect(container.querySelector("footer")).not.toBeInTheDocument();
+
+    const band = container.querySelector("footer");
+    expect(band).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /download white paper/i }),
+    ).toBeInTheDocument();
+    expect(band).toHaveTextContent(/download white paper/i);
+  });
+
+  it("keeps a page's own footer content alongside the downloads", () => {
+    renderShell({ footer: <p>New to SiteSurveyor?</p> });
+
+    expect(screen.getByText("New to SiteSurveyor?")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /download white paper/i }),
+    ).toBeInTheDocument();
   });
 });
