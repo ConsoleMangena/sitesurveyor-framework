@@ -93,6 +93,12 @@ export default function AuthShell({
         <div className={cn("auth-col", wide && "auth-col--wide", className)}>
           {showBrand ? <h1 className="sr-only">SiteSurveyor</h1> : null}
 
+          {/* Landing here with a stale token is the commonest way a reader
+              meets this page, so the reason is stated once, at the top of the
+              card and above the heading — the first thing read, not an
+              interruption between the title and the form. */}
+          <SessionExpiredBanner />
+
           {/* The heading is independent of the brand block: pages that render
               their own brand (the wallet screen) still need one. */}
           {title || description ? (
@@ -109,10 +115,6 @@ export default function AuthShell({
             </div>
           ) : null}
 
-          {/* Landing here with a stale token is the commonest way a reader
-              meets this page, so the reason is stated in the card, above the
-              form, rather than as an overlay over it. */}
-          <SessionExpiredBanner />
           <AuthStoreNotice />
 
           {children}

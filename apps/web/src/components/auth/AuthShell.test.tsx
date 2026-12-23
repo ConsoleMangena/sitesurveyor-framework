@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import AuthShell from "./AuthShell";
+import { useAuthStore } from "../../lib/auth/auth-store";
 
 function renderShell(
   props: Partial<React.ComponentProps<typeof AuthShell>> = {},
@@ -12,6 +13,12 @@ function renderShell(
     </MemoryRouter>,
   );
 }
+
+afterEach(() => {
+  act(() => {
+    useAuthStore.setState({ sessionExpired: false });
+  });
+});
 
 describe("AuthShell", () => {
   it("renders the brand block, page heading, children and footer", () => {
@@ -75,6 +82,26 @@ describe("AuthShell", () => {
       screen.getByRole("link", { name: /download white paper/i }),
     ).toBeInTheDocument();
     expect(band).toHaveTextContent(/download white paper/i);
+  });
+
+  it("puts a stale session at the top of the card, above the heading", () => {
+    useAuthStore.setState({ sessionExpired: true });
+    renderShell({ title: "Welcome back to the field." });
+
+    const notice = screen.getByText("Session Expired").closest("[data-tone]");
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "Welcome back to the field.",
+    });
+
+    expect(notice).not.toBeNull();
+    // It explains the page, not the form, so it is read before the title — and
+    // inside the card, which settles with auto margins and therefore scrolls
+    // into view from the top rather than above it.
+    expect(
+      (notice as HTMLElement).compareDocumentPosition(heading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("keeps a page's own footer content alongside the downloads", () => {
