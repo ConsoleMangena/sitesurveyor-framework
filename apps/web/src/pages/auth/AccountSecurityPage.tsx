@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader2, LogOut, ShieldCheck } from "lucide-react";
-import AuthShell from "../../components/auth/AuthShell";
+import { ArrowLeft, Loader2, LogOut } from "lucide-react";
+
 import AccountSecurity from "../../components/auth/AccountSecurity";
-import { Button } from "../../components/ui/button";
+import { DashboardHeader, DashboardShell } from "../../components/dashboard/DashboardShell.tsx";
 import ErrorNotice from "../../components/errors/ErrorNotice";
+import SessionExpiredBanner from "../../components/SessionExpiredBanner";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { MainCard } from "../../components/ui/main-card";
+import { Skeleton } from "../../components/ui/skeleton";
 import { getCurrentUser, signOut } from "../../lib/auth/session.ts";
 import { useAuthStore } from "../../lib/auth/auth-store";
 
@@ -14,7 +19,30 @@ import { useAuthStore } from "../../lib/auth/auth-store";
  * Reads the live user object rather than the mapped `UiUser` (which carries
  * no identities), and re-reads it after every link/unlink so the method list
  * reflects what Auth actually has on record.
+ *
+ * The page wears the account surface — DashboardShell, DashboardHeader and
+ * MainCard, the frame Profile and Workspace Settings wear — rather than
+ * AuthShell. It is a settings screen that happens to sit outside the workspace
+ * sidebar, not a sign-in screen, and until the other account pages moved across
+ * it was still wearing the sign-in screen's chrome: a centred card over the
+ * auth backdrop, with the white-paper and desktop-download band under it.
+ *
+ * Two things are kept from the old frame deliberately. The session-expired
+ * notice is rendered here because AuthShell used to supply it and nothing else
+ * reaches this route — WorkspaceShell supplies it inside the workspace, and
+ * this page is not in the workspace. And the panel title carries an explicit
+ * heading role rather than a bare <h2>, because index.css styles every h2 at
+ * 17px with a bottom margin, unlayered, which would override MainCard's title
+ * and leave this one panel reading larger than every other one in the app.
+ *
+ * The route itself is unchanged and still outside the workspace shell. Moving
+ * it into the view registry would change its address and its navigation, which
+ * is a separate decision from how it looks.
  */
+
+const METHODS_SUBHEADER =
+  "Any one of these gets you in. Keep at least one — the last one can't be removed.";
+
 export default function AccountSecurityPage() {
   const navigate = useNavigate();
   const setUser = useAuthStore((s) => s.setUser);
@@ -62,72 +90,83 @@ export default function AccountSecurityPage() {
     }
   }
 
+  const displayName =
+    cachedUser?.name || user?.user_metadata?.full_name || "Your account";
+  const email = user?.email ?? cachedUser?.email ?? null;
+
   return (
-    <AuthShell
-      wide
-      title="Account security"
-      description="Choose how you sign in to SiteSurveyor."
-      showBrand={false}
-      footer={
-        <Link
-          to="/workspace"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          Back to workspace
-        </Link>
-      }
-    >
-      <div className="auth-content">
-        <div className="auth-identity">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">
-              {cachedUser?.name || user?.user_metadata?.full_name || "Your account"}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              {user?.email || "No email on record"}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-muted-foreground"
-            onClick={() => void handleLogout()}
+    <DashboardShell className="ss-account w-full max-w-full">
+      <SessionExpiredBanner />
+
+      <DashboardHeader
+        badge={<Badge variant="secondary">{displayName}</Badge>}
+        title="Account security"
+        subtitle="Choose how you sign in to SiteSurveyor."
+        meta={email ?? "No email on record"}
+        actions={
+          <>
+            <Button asChild variant="outline" size="sm" className="gap-1.5">
+              <Link to="/workspace">
+                <ArrowLeft className="size-4" aria-hidden="true" />
+                Back to workspace
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="gap-1.5 text-muted-foreground"
+              onClick={() => void handleLogout()}
+            >
+              <LogOut className="size-3.5" aria-hidden="true" />
+              Sign out
+            </Button>
+          </>
+        }
+      />
+
+      {error ? (
+        <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
+          {error}
+        </ErrorNotice>
+      ) : null}
+
+      {loading || !user ? (
+        <MainCard title="How you sign in" subheader={METHODS_SUBHEADER}>
+          <div
+            className="space-y-3"
+            aria-busy="true"
+            aria-label="Loading your sign-in methods"
           >
-            <LogOut className="size-3.5" />
-            Sign out
-          </Button>
-        </div>
-
-        {error ? (
-          <ErrorNotice tone="danger" onDismiss={() => setError(null)}>
-            {error}
-          </ErrorNotice>
-        ) : null}
-
-        {loading || !user ? (
-          <p role="status" className="auth-status">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+          <p
+            role="status"
+            className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"
+          >
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             Loading your sign-in methods…
           </p>
-        ) : (
-          <div className="auth-slab">
-            <h2 className="auth-section-head">
-              <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+        </MainCard>
+      ) : (
+        <MainCard
+          title={
+            <span role="heading" aria-level={2}>
               How you sign in
-            </h2>
-            <div className="auth-slab-body">
-              <AccountSecurity
-                user={user}
-                onChanged={async () => {
-                  await load();
-                }}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    </AuthShell>
+            </span>
+          }
+          subheader={METHODS_SUBHEADER}
+        >
+          <AccountSecurity
+            user={user}
+            onChanged={async () => {
+              await load();
+            }}
+          />
+        </MainCard>
+      )}
+    </DashboardShell>
   );
 }

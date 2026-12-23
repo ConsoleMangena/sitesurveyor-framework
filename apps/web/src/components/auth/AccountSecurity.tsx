@@ -190,15 +190,11 @@ export default function AccountSecurity({
       ) : null}
 
       <div>
-        <div className="border-b pb-3">
-          <h3 className="text-sm font-semibold">Sign-in methods</h3>
-          <p className="text-xs text-muted-foreground">
-            Any one of these gets you in. Keep at least one — the last one
-            can&apos;t be removed.
-          </p>
-        </div>
+        {/* The panel's title and subheader are supplied by MainCard on the page,
+            so this block carries only the label the list itself needs. */}
+        <h3 className="text-sm font-semibold">Sign-in methods</h3>
 
-        <ul className="divide-y">
+        <ul className="mt-2 divide-y">
           {list.methods.map((method) => (
             <li
               key={method.id}
