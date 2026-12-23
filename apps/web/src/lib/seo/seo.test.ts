@@ -7,6 +7,7 @@ import {
   faqJsonLd,
   itemListJsonLd,
   organizationJsonLd,
+  paperCitationTags,
   websiteJsonLd,
 } from "./meta.ts";
 import { buildRobotsTxt } from "./robots.ts";
@@ -25,10 +26,21 @@ describe("public route table", () => {
   it("gives every public page a title and a description a search result can show", () => {
     for (const route of PUBLIC_ROUTES) {
       expect(route.title.length).toBeGreaterThan(10);
+      expect(route.title.length).toBeLessThanOrEqual(60);
       expect(route.description.length).toBeGreaterThan(50);
       expect(route.description.length).toBeLessThanOrEqual(160);
       expect(route.path.startsWith("/")).toBe(true);
     }
+  });
+
+  it("lists the white paper and the two legal drafts, in sitemap order", () => {
+    // The table is the rule: a path in it is a public page, and nothing else
+    // in the app is. Order is sitemap order, so the paper leads.
+    expect(PUBLIC_ROUTES.map((route) => route.path)).toEqual([
+      "/paper",
+      "/terms",
+      "/privacy",
+    ]);
   });
 
   it("lists each path once", () => {
@@ -43,10 +55,10 @@ describe("public route table", () => {
     }
   });
 
-  it("finds a route by path", () => {
-    // The public site moved to its own repositories: the table is empty and
-    // every lookup is undefined, including the app-only surfaces.
-    expect(PUBLIC_ROUTES).toEqual([]);
+  it("finds a public page by path, and nothing else", () => {
+    for (const path of ["/paper", "/terms", "/privacy"]) {
+      expect(findPublicRoute(path)?.path).toBe(path);
+    }
     expect(findPublicRoute("/about")).toBeUndefined();
     expect(findPublicRoute("/workspace")).toBeUndefined();
   });
@@ -81,6 +93,18 @@ describe("structured data", () => {
     expect(organization["@type"]).toBe("Organization");
     expect(organization.url).toBe(ORIGIN);
 
+    // The repository and the record are the ones CITATION.cff publishes, and
+    // the founder is the person it names as the author: a crawler can tie this
+    // organisation to that work and not merely to the name.
+    expect(organization.sameAs).toEqual([
+      "https://github.com/ConsoleMangena/sitesurveyor-framework",
+      "https://doi.org/10.5281/zenodo.24288094",
+    ]);
+    expect(organization.founder).toEqual({
+      "@type": "Person",
+      name: "Consolation Mangena",
+    });
+
     const website = websiteJsonLd(ORIGIN);
     expect(website["@type"]).toBe("WebSite");
     expect(website.publisher).toMatchObject({ "@type": "Organization" });
@@ -96,11 +120,10 @@ describe("structured data", () => {
     });
     expect(article["@type"]).toBe("BlogPosting");
     expect(article.datePublished).toBe("2026-05-02");
-    expect(article.image).toEqual([
-      `${ORIGIN}${DEFAULT_SHARE_IMAGE}`,
-    ]);
+    expect(article.image).toEqual([`${ORIGIN}${DEFAULT_SHARE_IMAGE}`]);
     const mainEntity = article.mainEntityOfPage as { "@id": string };
-    expect(mainEntity["@id"]).toContain("/journal/hash-anchors-explained");  });
+    expect(mainEntity["@id"]).toContain("/journal/hash-anchors-explained");
+  });
 
   it("numbers the breadcrumb trail from one", () => {
     const trail = breadcrumbJsonLd(ORIGIN, [
@@ -129,6 +152,51 @@ describe("structured data", () => {
   });
 });
 
+describe("paper citation tags", () => {
+  it("publishes the Highwire set a scholar index reads, in order", () => {
+    const tags = paperCitationTags(ORIGIN);
+    expect(tags.map((tag) => tag.name)).toEqual([
+      "citation_title",
+      "citation_author",
+      "citation_publication_date",
+      "citation_pdf_url",
+      "citation_doi",
+      "citation_language",
+      "dc.title",
+      "dc.creator",
+      "dc.date",
+    ]);
+  });
+
+  it("takes every value from the citation record", () => {
+    const tags = paperCitationTags(ORIGIN);
+    const value = (name: string) =>
+      tags.find((tag) => tag.name === name)?.content;
+
+    expect(value("citation_author")).toBe("Mangena, Consolation");
+    expect(value("citation_publication_date")).toBe("2026");
+    expect(value("citation_doi")).toBe("10.5281/zenodo.24288094");
+    expect(value("citation_language")).toBe("en");
+    expect(value("citation_title")).toContain("SiteSurveyor");
+
+    // The Dublin Core trio repeats the citation record instead of collecting
+    // values of its own: one paper, two vocabularies.
+    expect(value("dc.title")).toBe(value("citation_title"));
+    expect(value("dc.creator")).toBe(value("citation_author"));
+    expect(value("dc.date")).toBe(value("citation_publication_date"));
+  });
+
+  it("gives the index an absolute address for the file", () => {
+    const tags = paperCitationTags(ORIGIN);
+    const pdf = tags.find((tag) => tag.name === "citation_pdf_url");
+
+    // A relative address is discarded by the index, so the origin has to be in
+    // it — and a trailing slash on the origin must not double up.
+    expect(pdf?.content).toBe(`${ORIGIN}/paper/sitesurveyor-preprint.pdf`);
+    expect(paperCitationTags(`${ORIGIN}/`)).toEqual(tags);
+  });
+});
+
 describe("sitemap", () => {
   it("lists whatever the route table holds, and nothing app-only", () => {
     const entries = buildSitemapEntries(PUBLIC_ROUTES, ORIGIN, [
@@ -136,10 +204,23 @@ describe("sitemap", () => {
     ]);
     const locations = entries.map((entry) => entry.loc);
 
-    // The static table is empty now, so only the per-post entries remain.
     expect(locations).toContain(`${ORIGIN}/journal/hash-anchors-explained`);
+    // There is no landing route in the table, so the site root is not listed
+    // and neither is a signed-in surface.
     expect(locations).not.toContain(`${ORIGIN}/`);
     expect(locations).not.toContain(`${ORIGIN}/workspace`);
+  });
+
+  it("carries the address, priority and frequency the table sets for a page", () => {
+    const entries = buildSitemapEntries(PUBLIC_ROUTES, ORIGIN);
+    const locations = entries.map((entry) => entry.loc);
+    for (const route of PUBLIC_ROUTES) {
+      expect(locations).toContain(`${ORIGIN}${route.path}`);
+    }
+
+    const paper = entries.find((entry) => entry.loc === `${ORIGIN}/paper`);
+    expect(paper?.priority).toBe(0.8);
+    expect(paper?.changefreq).toBe("yearly");
   });
 
   it("records the journal date as the last modification", () => {
@@ -165,6 +246,7 @@ describe("sitemap", () => {
     expect(xml).toContain(
       "<loc>https://sitesurveyor.tech/journal/hash-anchors-explained</loc>",
     );
+    expect(xml).toContain("<loc>https://sitesurveyor.tech/paper</loc>");
     expect(xml).toContain("<lastmod>2026-05-02</lastmod>");
     expect(xml.trimEnd().endsWith("</urlset>")).toBe(true);
   });
@@ -183,5 +265,42 @@ describe("robots", () => {
     expect(robots).toContain("Allow: /");
     expect(robots).toContain("Disallow: /workspace");
     expect(robots).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+  });
+
+  it("allows every public route explicitly, ahead of the disallow list", () => {
+    const robots = buildRobotsTxt(
+      ORIGIN,
+      APP_ONLY_PREFIXES,
+      PUBLIC_ROUTES,
+    );
+    const lines = robots.split("\n");
+
+    for (const route of PUBLIC_ROUTES) {
+      expect(lines).toContain(`Allow: ${route.path}`);
+    }
+
+    // The explicit allow is what keeps a public page crawlable if it ever sits
+    // under a prefix that is disallowed later, so it has to be written before
+    // that block rather than after it.
+    const firstDisallow = lines.findIndex((line) =>
+      line.startsWith("Disallow: "),
+    );
+    expect(firstDisallow).toBeGreaterThan(0);
+    for (const route of PUBLIC_ROUTES) {
+      expect(lines.indexOf(`Allow: ${route.path}`)).toBeLessThan(firstDisallow);
+    }
+
+    expect(lines).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+    expect(robots.trimEnd().endsWith(`Sitemap: ${ORIGIN}/sitemap.xml`)).toBe(
+      true,
+    );
+  });
+
+  it("writes the same document when the table lists no public route", () => {
+    // The third argument is optional so an older call site keeps the document
+    // it used to get.
+    expect(buildRobotsTxt(ORIGIN, APP_ONLY_PREFIXES)).toBe(
+      buildRobotsTxt(ORIGIN, APP_ONLY_PREFIXES, []),
+    );
   });
 });

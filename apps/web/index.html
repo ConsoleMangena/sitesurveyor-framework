@@ -25,20 +25,35 @@
       crossorigin
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#fafafb" />
     <meta name="color-scheme" content="light dark" />
     <!--
-      The head below is the fallback for crawlers that do not run the app.
-      At build time this block is rewritten from the route table, so the
-      title, the share card and the canonical address here always match the
-      landing page the app itself renders.
+      The head below is the fallback for crawlers that do not run the app: it
+      is what the server sends for a path that is not a public page. At build
+      time this block is rewritten from the route table when that table has a
+      landing page to point it at.
+
+      There is no rel=canonical and no og:url on purpose. This one document
+      answers /login, /workspace and every address that does not exist, so a
+      canonical would claim all of them are the same page — and that page would
+      be none of them. robots is noindex for the same reason: the route table
+      in src/lib/seo/routes.ts lists every page a search engine is meant to
+      find, and a path outside it is kept out of the index.
     -->
     <!-- seo-head:start -->
     <meta name="description" content="One open workspace that runs a survey job from quote to cash, with the crew, site files and evidence connected throughout." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta property="og:site_name" content="SiteSurveyor" />
+    <meta property="og:type" content="website" />
     <meta property="og:title" content="SiteSurveyor" />
     <meta property="og:description" content="One open workspace that runs a survey job from quote to cash, with the crew, site files and evidence connected throughout." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="https://sitesurveyor.tech/og/site.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SiteSurveyor" />
+    <meta name="twitter:description" content="One open workspace that runs a survey job from quote to cash, with the crew, site files and evidence connected throughout." />
+    <meta name="twitter:image" content="https://sitesurveyor.tech/og/site.jpg" />
     <title>SiteSurveyor</title>
     <!-- seo-head:end -->
     <script>
@@ -55,7 +70,7 @@
           root.setAttribute("data-theme", dark ? "dark" : "light");
           root.style.colorScheme = dark ? "dark" : "light";
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", dark ? "#1e293b" : "#0f172a");
+          if (meta) meta.setAttribute("content", dark ? "#141414" : "#fafafb");
 
           // Same treatment for the UI typeface: the choice lives in a `font`
           // cookie and the class must exist before the first paint, or a saved

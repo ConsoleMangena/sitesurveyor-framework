@@ -32,23 +32,72 @@ export const SITE_NAME = "SiteSurveyor";
 
 export const SITE_TAGLINE = "Plan the work. Prove the survey.";
 
+/**
+ * What the site is, in one sentence.
+ *
+ * This is the description the committed head in `index.html` carries, kept here
+ * so the document the build script writes for a site with no landing route and
+ * the one committed in the template say the same thing.
+ */
+export const SITE_DESCRIPTION =
+  "One open workspace that runs a survey job from quote to cash, with the crew, site files and evidence connected throughout.";
+
 /** The share card used when a route has no image of its own. */
 export const DEFAULT_SHARE_IMAGE = "/og/site.jpg";
 
 /**
- * The canonical, indexable pages, in sitemap order. The app is a system now:
- * the marketing pages moved to the standalone description repositories
- * (sitesurveyor-portfolio, sitesurveyor-marketplace, sitesurveyor-academy),
- * and the only public surface left — the shared-survey token view — is
- * per-token, so it cannot be listed. The table stays the single source of
- * truth; when a static public page returns, it returns here first.
+ * Every page that is meant to be found by a search engine, in sitemap order.
+ *
+ * Membership is the rule. A path listed here is public: it gets a canonical of
+ * its own, a head built from the record below, a line in `sitemap.xml` and an
+ * explicit `Allow:` in `robots.txt` — all of them from this one edit. A path
+ * that is not listed is treated as a signed-in surface and kept out of the
+ * index: a `noindex` tag written by the app, and a `Disallow` line in
+ * `robots.txt` built from {@link APP_ONLY_PREFIXES}.
+ *
+ * What the table cannot express is a per-token page, such as the shared-survey
+ * view, where there is one address per token and nothing static to list.
+ *
+ * Descriptions are lifted from what the pages actually say. Nothing here
+ * promises a feature that is not shipped.
  */
-export const PUBLIC_ROUTES: PublicRoute[] = [];
+export const PUBLIC_ROUTES: PublicRoute[] = [
+  {
+    path: "/paper",
+    title: "The SiteSurveyor white paper",
+    description:
+      "The SiteSurveyor white paper: an evidence-anchoring record for professional service work, with a wallet-signed SHA-256 digest recorded per delivered file.",
+    priority: 0.8,
+    changefreq: "yearly",
+  },
+  {
+    path: "/terms",
+    title: "Terms of Service — SiteSurveyor",
+    description:
+      "Draft terms for using SiteSurveyor: your account, workspace data, payments, AI features, survey accuracy and liability.",
+    priority: 0.3,
+    changefreq: "yearly",
+  },
+  {
+    path: "/privacy",
+    title: "Privacy Policy — SiteSurveyor",
+    description:
+      "Draft privacy policy for SiteSurveyor: what is collected, who receives it, how long it is kept, and the choices you have.",
+    priority: 0.3,
+    changefreq: "yearly",
+  },
+];
 
 /**
- * Paths that exist only for signed-in people. They are disallowed in
- * `robots.txt` and answered with `X-Robots-Tag: noindex` by the server, so a
- * crawler never lists the sign-in pages as results.
+ * Paths that exist only for signed-in people. Every one of them is written as
+ * a `Disallow:` line in `robots.txt`, and the app also marks anything outside
+ * {@link PUBLIC_ROUTES} `noindex`, so a crawler neither spends its budget on
+ * the sign-in pages nor lists them as results.
+ *
+ * A `Disallow:` line alone would not stop a bare URL appearing in the results,
+ * which is why the tag matters: a crawler that never fetches the page cannot
+ * read a directive on it. Nothing in this repository sends `X-Robots-Tag` — if
+ * the deployment ever adds one, it takes precedence over both.
  */
 export const APP_ONLY_PREFIXES = [
   "/login",

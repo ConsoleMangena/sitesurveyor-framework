@@ -44,6 +44,10 @@ export function absoluteUrl(origin: string, path: string): string {
 /**
  * The organisation the site belongs to. Search engines use this to connect the
  * pages to each other and to the brand.
+ *
+ * The repository and the record are the addresses `CITATION.cff` publishes, so
+ * a crawler can tie this name to that work and not just to the name; the
+ * founder is the person the same file names as its author.
  */
 export function organizationJsonLd(origin: string): JsonLd {
   return {
@@ -53,6 +57,11 @@ export function organizationJsonLd(origin: string): JsonLd {
     url: origin,
     slogan: SITE_TAGLINE,
     logo: absoluteUrl(origin, "/logo.svg"),
+    sameAs: [
+      "https://github.com/ConsoleMangena/sitesurveyor-framework",
+      "https://doi.org/10.5281/zenodo.24288094",
+    ],
+    founder: { "@type": "Person", name: "Consolation Mangena" },
   };
 }
 
@@ -157,4 +166,42 @@ export function itemListJsonLd(
       url: absoluteUrl(origin, item.path),
     })),
   };
+}
+
+/**
+ * The preprint's Highwire tags, which are what Google Scholar reads.
+ *
+ * Scholar does not run the app and ignores Open Graph: it looks for
+ * `citation_*` in the bytes the server sent. Every value here is the one
+ * `CITATION.cff` publishes for its preferred citation, so the page and the
+ * record cannot disagree about which paper this is.
+ */
+export function paperCitationTags(origin: string): {
+  name: string;
+  content: string;
+}[] {
+  const title =
+    "SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems";
+  const author = "Mangena, Consolation";
+  const date = "2026";
+  const doi = "10.5281/zenodo.24288094";
+
+  return [
+    { name: "citation_title", content: title },
+    { name: "citation_author", content: author },
+    { name: "citation_publication_date", content: date },
+    // Absolute, never a path: Scholar discards a record whose PDF address is
+    // relative, because it has no host to fetch the file from.
+    {
+      name: "citation_pdf_url",
+      content: absoluteUrl(origin, "/paper/sitesurveyor-preprint.pdf"),
+    },
+    { name: "citation_doi", content: doi },
+    { name: "citation_language", content: "en" },
+    // The Dublin Core tags repeat the citation ones: a consumer that reads the
+    // older vocabulary has to see the same paper, not a second one.
+    { name: "dc.title", content: title },
+    { name: "dc.creator", content: author },
+    { name: "dc.date", content: date },
+  ];
 }
