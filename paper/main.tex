@@ -101,20 +101,20 @@
 
 A survey engagement yields more than just coordinates. It produces a quotation, a schedule,
 a crew assignment, field observations, photographs, CAD drawings, cost records, an invoice,
-and ultimately payment. In common practice, these artifacts are scattered across separate
+and ultimately payment. In common practice, these artefacts are scattered across separate
 systems for data collection, pricing, photo sharing, presenting results, and invoicing.
 They are only linked by a project identifier, and that identifier is routinely re-entered at
 each boundary.
 
 Two problems follow. The first is \emph{operational}: the state of a job must be
-reconstructed from multiple partial views, and that reconstruction is often stale. The
+reconstructed from multiple partial views, and the result is often stale. The
 second is \emph{evidential}: once a file is delivered to a client or regulator, it is difficult
-to prove that it is the same file that was produced in the field. Both problems are often
-addressed by purchasing additional software, which preserves the established boundaries
+to prove that it matches the file produced in the field. Practitioners often address both
+problems by purchasing additional software, which preserves the established boundaries
 rather than eliminating them.
 
 SiteSurveyor does the opposite: one workspace contains the continuous record, and external
-systems are only used for capabilities that the workspace itself cannot provide. The
+systems are used only for capabilities that the workspace itself cannot provide. The
 contributions are:
 
 \begin{enumerate}
@@ -123,8 +123,8 @@ contributions are:
         row-level security (not only by application code);
   \item a mechanism for evidence integrity with two modes: a hash-only anchor that publishes
         only an attachment identifier and a SHA-256 digest, and an opt-in full-file mode
-        that encrypts in the browser before upload and stores only ciphertext, both
-        recorded in an append-only operation ledger that database triggers make
+        that encrypts in the browser before upload and stores only ciphertext. Both modes
+        are recorded in an append-only operation ledger that database triggers make
         tamper-evident;
   \item an AI agent treated as an \emph{operational} actor: it calls a typed, allowlisted tool
         surface, reads its own writes back before reporting success, and requires explicit
@@ -134,27 +134,27 @@ contributions are:
 \end{enumerate}
 
 Two commitments follow from the second problem. First, the weaker guarantee is the
-honest one: an anchor binds bytes to a time and a wallet, so it proves neither authorship,
-nor correctness, nor availability, and this paper says so where a reader will meet the
-claim rather than in a footnote. Second, restraint is a control: the agent that reads
+honest one. An anchor binds bytes to a time and a wallet, so it proves neither authorship,
+nor correctness, nor availability. This paper says so where a reader will meet the
+claim, rather than in a footnote. Second, restraint is a control. The agent that reads
 and writes these records is bounded by an allowlist, a workspace scope and a
 confirmation gate, because the record it touches is the record a dispute turns on.
 
 The first three contributions are separable on purpose. The data core, the anchoring service and
-the agent tool surface do not depend on surveying: any practice that must keep a private
+the agent tool surface do not depend on surveying. Any practice that must keep a private
 operational record and later prove what it produced can reuse them. A container-hosted
 raster engine (Appendix~\ref{sec:eo}) appears once in what follows, as the heaviest
-workload the chain has to carry: a program that writes files a client will dispute the
-meaning of. It appears as a workload, not as a claim of its own; its evaluation is
+workload the chain has to carry. It writes files whose meaning a client will dispute. The
+engine appears as a workload, not as a claim of its own; its evaluation is
 reported separately.
 
-The paper follows the order we would explain the system to a colleague: what already
-exists (Section~\ref{sec:related}), the requirements and the adversary (Section~\ref{sec:req}
-and~\ref{sec:threat}), the architecture (Section~\ref{sec:arch}) and the data and identity
-model (Section~\ref{sec:data}) with settlement treated as one of its controls. Then the two
-actors that touch the record: the agent (Section~\ref{sec:agent}) and the anchoring service
-(Section~\ref{sec:evidence}), and the controls with their residuals
-(Section~\ref{sec:security}), including a table that names, per threat, the test that
+The paper follows the order we would explain the system to a colleague. It opens with
+what already exists (Section~\ref{sec:related}), the requirements and the adversary
+(Section~\ref{sec:req} and~\ref{sec:threat}), and the architecture (Section~\ref{sec:arch}).
+The data and identity model (Section~\ref{sec:data}) comes next, with settlement treated
+as one of its controls. Two actors then touch the record: the agent (Section~\ref{sec:agent})
+and the anchoring service (Section~\ref{sec:evidence}). The controls and their residuals
+follow (Section~\ref{sec:security}), including a table that names, per threat, the test that
 exercises the control. The walkthrough (Section~\ref{sec:tour}) shows the two behaviours a
 reader cannot see in code: the ledger and the agent. Sections~\ref{sec:eval},
 \ref{sec:limits} and~\ref{sec:availability} give the engineering
@@ -167,14 +167,13 @@ what it writes, not how it interpolates.
 
 Two threads of prior work set this paper's terms, and a third is the alternative it
 rejects. The first is the systems security tradition of verify-later public logs, which
-established that a relying party can check an event without trusting the operator, and
-which is where our adaptation is judged: an anchor on an existing ledger instead of a log
-we operate. The second is the literature on blockchain in land administration,
-which is the closest domain work and also the sharpest contrast: it anchors ownership
-records, we anchor the evidence a survey produces. The third is the literature on
-tool-using agents, whose objective (reach for as many tools as you can use) is the one this
-design inverts. Table~\ref{tab:related} summarises the comparison
-developed below.
+established that a relying party can check an event without trusting the operator. That
+tradition is where our adaptation is judged: an anchor on an existing ledger instead of a
+log we operate. The second is the literature on blockchain in land administration, the
+closest domain work and also the sharpest contrast: it anchors ownership records, while
+we anchor the evidence a survey produces. The third is the literature on tool-using
+agents, whose objective (reach for as many tools as you can use) is the one this design
+inverts. Table~\ref{tab:related} summarises the comparison developed below.
 
 \begin{table*}[t]
 \centering
@@ -219,17 +218,17 @@ SiteSurveyor &
 \paragraph{Verifiable logs and signing systems.}
 Certificate Transparency \citep{rfc6962} established the pattern of a public, append-only,
 auditably consistent log that lets a relying party verify an event later without trusting
-the operator. Sigstore deployments study what it takes for practitioners actually to adopt
+the operator. Sigstore deployments study what it takes for practitioners to adopt
 such mechanisms \citep{sigstore2025}, finding that usability dominates cryptographic
 elegance. SiteSurveyor borrows the verify-later posture but not the infrastructure: it
-anchors to an existing public ledger rather than operating its own log, accepts the weaker
-inclusion guarantee of a Memo instruction instead of a Merkle inclusion proof, and treats
-wallet signing as the user-facing experience precisely because prior work shows that
-adoption collapses when the signing step is foreign to the practitioner's workflow.
-The failure predates the tooling: Whitten and Tygar~\citeyearpar{whitten1999}
+anchors to an existing public ledger rather than operating its own log. It accepts the
+weaker inclusion guarantee of a Memo instruction instead of a Merkle inclusion proof.
+The design treats wallet signing as the user-facing experience precisely because prior
+work shows that adoption collapses when the signing step is foreign to the practitioner's
+workflow. The failure predates the tooling: Whitten and Tygar~\citeyearpar{whitten1999}
 found that a cryptographically sound program failed its users once they could not
-form a correct model of what the key did, and a wallet signature is exposed to the
-same distance between what it proves and what a surveyor takes it to prove.
+form a correct model of what the key did. A wallet signature is exposed to the same
+distance between what it proves and what a surveyor takes it to prove.
 
 \paragraph{Blockchain in land administration.}
 Zein and Twinomurinzi \citeyearpar{zein2023} review blockchain deployments in land registration
@@ -237,7 +236,7 @@ across low-income countries and find that interest outpaces implementation: pilo
 but adoption is limited by institutional resistance and scarce local skills. Their survey
 also shows where the field's attention has gone. The systems described target the
 \emph{registry}: ownership records, transfers and titles. Sladi\'c et al.~\citeyearpar{sladic2021}
-build an architecture for Serbian property transactions at national scale, and Torun
+build an architecture for Serbian property transactions at national scale. Torun
 \citeyearpar{torun2018} proposes a hierarchical chain for resolving boundary conflicts between
 successive cadastral surveys. All of these anchor \emph{transactions about land}. None
 addresses the operational workflow that produces the underlying evidence: the quote, the
@@ -247,31 +246,31 @@ inside the same workspace that runs the commercial workflow, rather than anchori
 ownership records after the fact.
 
 \paragraph{Storing records on-chain versus anchoring digests.}
-BACP-LRS \citep{boumezbeur2025} is representative of the genre that stores everything on chain:
-land records are replicated to IPFS, Ethereum smart contracts log transactions and enforce
-access control, and the authors argue the combination is secure and feasible. The design
-takes the opposite position on the central trade-off. Putting record content on a chain or
-a content-addressed store maximises verifiability for outsiders but publishes or exposes
-the very material, namely coordinates, valuations and client documents, that a surveying practice
-is contractually obliged to keep confidential (Section~\ref{sec:req}). SiteSurveyor
-therefore publishes nothing but an attachment identifier and a SHA-256 digest, and keeps
-plaintext, even encrypted plaintext, under the user's own key in storage the operator does
-not index. The residual limitation is stated rather than hidden: a third party can verify
+BACP-LRS \citep{boumezbeur2025} represents the genre that stores everything on chain:
+land records are replicated to IPFS, and Ethereum smart contracts log transactions and
+enforce access control. The authors argue the combination is secure and feasible. The
+design takes the opposite position on the central trade-off. Putting record content on a
+chain or a content-addressed store maximises verifiability for outsiders, but it publishes
+or exposes the very material that a surveying practice is contractually obliged to keep
+confidential (Section~\ref{sec:req}). That material is coordinates, valuations and client
+documents. SiteSurveyor therefore publishes nothing but an attachment identifier and a
+SHA-256 digest, and keeps plaintext, even encrypted plaintext, under the user's own key
+in storage the operator does not index. The residual limitation is stated rather than
+hidden: a third party can verify
 that bytes existed at a slot, not read them, and recovery depends on key custody
 (Section~\ref{sec:evidence}).
 
 \paragraph{Tool-using agents built on language models.}
 ReAct \citep{react2023} interleaves chain-of-thought reasoning with actions against an
-environment, and Toolformer \citep{toolformer2023} trains models to decide when to call
+environment. Toolformer \citep{toolformer2023} trains models to decide when to call
 external APIs. Both optimise for capability: the agent should reach for as many tools as
 it can use. SiteSurveyor's agent inverts the objective. Because the agent writes to a
 shared production database, the design optimises for restraint: an allowlisted tool
-surface, workspace-scoped reads and writes, read-back verification before success is
-reported, and explicit confirmation for destructive operations
+surface, workspace-scoped reads and writes, read-back verification before reporting
+success, and explicit confirmation for destructive operations
 (Section~\ref{sec:agent}). The contribution is not a better agent loop but a bounded one:
 the interesting question for an operational agent is not what the model can do, but what
 it is allowed to do unsupervised.
-
 \section{Requirements}
 \label{sec:req}
 
@@ -279,14 +278,12 @@ Five constraints, observed in small and mid-sized surveying practices, drive the
 
 \begin{description}
   \item[Confidentiality.] Client identities, coordinates, valuations and drawings are
-        commercially sensitive. They must not be published to a public ledger, and
-        they must not be sent to a model provider unless a user explicitly supplies
-        them.
+        commercially sensitive. They must not be published to a public ledger. They
+        must not be sent to a model provider unless a user explicitly supplies them.
   \item[Continuity.] A record created in one stage must remain attached to the same
         project in every later stage, including after a device change.
-  \item[Verifiability.] It must be possible to show, later and to a third party, that
-        a presented file is the file that was recorded, without revealing the file
-        to that third party.
+  \item[Verifiability.] A third party must be able to verify, later, that a presented
+        file is the file that was recorded, without seeing the file itself.
   \item[Field use.] The interface has to work on a phone in daylight, survive poor
         connectivity, and remain keyboard-operable in the office.
   \item[Honest state.] Sandbox payments, development clusters and unimplemented
@@ -297,27 +294,28 @@ Five constraints, observed in small and mid-sized surveying practices, drive the
 \section{Threat model and non-goals}
 \label{sec:threat}
 
-The adversary we design against is not a single attacker but four: a malicious client with an account of their own, a
-legitimate member reaching past their own workspace, an unprivileged network attacker who
-steals a session, and a model that has been steered by text it was asked to read. What we
-do not assume: a compromised database, a compromised wallet, or an honest operator. A
-party with direct database access is inside this boundary and outside the claims, and
-Section~\ref{sec:limits} says so again where a reviewer will look for it.
-The model was built with the four questions Shostack~\citeyearpar{shostack2014}
-sets out: what we are working on, what can go wrong, what we will do about it, and
-whether we did enough. It is written down here so that a reviewer can dispute the
-answers rather than inherit them.
+We design against four adversaries, not one. The first is a malicious client with an
+account of their own. The second is a legitimate member reaching past their own
+workspace. The third is an unprivileged network attacker who steals a session. The
+fourth is a model steered by text it was asked to read. We do not assume a compromised
+database, a compromised wallet, or an honest operator. A party with direct database
+access is inside this boundary and outside the claims. Section~\ref{sec:limits} says so
+again where a reviewer will look for it. We built the threat model with the four
+questions Shostack~\citeyearpar{shostack2014} sets out. They ask what we are working on,
+what can go wrong, what we will do about it, and whether we did enough. We write the
+threat model down here so that a reviewer can dispute the answers rather than inherit
+them.
 
 \paragraph{Risks as the practice experiences them.}
 A surveying practice is not a generic web tenant. Its assets are evidence of physical
 work, its clients are identifiable from the data itself, and its staff work from
 vehicles and sites on shared and personal devices. Table~\ref{tab:threats} is the threat
-model this paper works from: one row per threat, the party who acts, the control in this
-architecture that answers it, and the residual a deployment still carries. The taxonomy
-explains the design decisions: content stays off-chain because a breach of client
-coordinates is a commercial injury, the agent is bounded because it writes to the same
-record a dispute would rely on, and sandbox state is labelled because a forged settlement
-confirmation is a familiar fraud in this trade.
+model this paper works from. It has one row per threat: the party who acts, the control
+in this architecture that answers it, and the residual a deployment still carries. The
+taxonomy explains the design decisions. Content stays off-chain because a breach of
+client coordinates is a commercial injury. The agent is bounded because it writes to the
+same record a dispute would rely on. Sandbox state is labelled because a forged
+settlement confirmation is a familiar fraud in this trade.
 
 \begin{table*}[!t]
 \centering
@@ -422,24 +420,23 @@ Out of scope; ground-truth evaluation is named as future work \\
 
 \paragraph{Non-goals, stated before the mechanism.} Four things this design does not
 claim. A digest is not authorship: it binds bytes to a signing wallet, and who held the
-wallet is a social and legal question. A digest is not correctness: a survey can be wrong
-and anchored, which is why the workload of Appendix~\ref{sec:eo} writes a sidecar saying
-how a surface was made. An anchor is not availability: if the file is lost, the ledger
-records that a file existed, not that it can be produced. And an anchor is not
-confidentiality by itself: the hash-only mode publishes a digest and an identifier, and the
-full-file mode encrypts before it leaves the client
-(Section~\ref{sec:evidence}). The two modes exist because those are different promises.
-
+wallet is a social and legal question. A digest is not correctness: a survey can be
+wrong and anchored. That is why the workload of Appendix~\ref{sec:eo} writes a sidecar
+saying how a surface was made. An anchor is not availability: if the file is lost, the
+ledger records that a file existed, not that it can be produced. And an anchor is not
+confidentiality by itself: the hash-only mode publishes a digest and an identifier. The
+full-file mode encrypts before it leaves the client (Section~\ref{sec:evidence}). The
+two modes exist because they are different promises.
 \section{Architecture}
 \label{sec:arch}
 
 The implemented system is a responsive React single-page application, installable as
-a progressive web app, backed by Supabase \citep{supabase} (PostgreSQL, Storage, Auth
-and edge functions) with Solana \citep{yakovenko2017} for identity, settlement and file
-digests. A Tauri \citep{tauri} (Rust) shell packages the same frontend as a desktop
-window. The architecture is
-\emph{hybrid by default} (Figure~\ref{fig:arch}): operational and confidential data stay in the database,
-and the chain carries only explicit transactions and a minimal digest statement.
+a progressive web app. Supabase \citep{supabase} (PostgreSQL, Storage, Auth and edge
+functions) provides the backend, and Solana \citep{yakovenko2017} handles identity,
+settlement and file digests. A Tauri \citep{tauri} (Rust) shell packages the same
+frontend as a desktop window. The architecture is \emph{hybrid by default}
+(Figure~\ref{fig:arch}). Operational and confidential data stay in the database,
+while the chain carries only explicit transactions and a minimal digest statement.
 
 \begin{figure*}[t]
 \centering
@@ -469,7 +466,7 @@ and the chain carries only explicit transactions and a minimal digest statement.
   \draw[ar] (fn) -- (fiat);
 \end{tikzpicture}
 \caption{Trust boundaries. Confidential records never leave the database boundary
-except as explicitly supplied context; the chain receives only an attachment
+except as explicitly supplied context. The chain receives only an attachment
 identifier and a digest, or a user-signed transfer.}
 \label{fig:arch}
 \end{figure*}
@@ -494,16 +491,16 @@ AI gateway & Optional self-hosted alternate host for the agent contract \\
 \end{table*}
 
 The market registry that earlier versions of this system published has been removed
-rather than hidden: a migration drops its listings, orders, reviews and wallet
-artifacts, the anonymous concierge that read them was frontend code removed by the
-commits that retired the market (no schema object by that name exists), and
-Table~\ref{tab:components} deliberately does not list them. What the workspace does not carry in the browser is the raster
-engine of Appendix~\ref{sec:eo}, which runs in the desktop sandbox. Two
-deployment shapes are supported from the same source: a static host that publishes the
-built bundle, and the optional Node gateway that additionally serves the agent
-endpoint. Build-time variables become browser configuration, which is why no server
-secret may be supplied through them; the repository documents this boundary and a
-secret scan enforces it.
+rather than hidden. A migration drops its listings, orders, reviews and wallet
+artefacts. The anonymous concierge that read them was frontend code, and the commits
+that retired the market removed it (no schema object by that name exists).
+Table~\ref{tab:components} deliberately does not list them. The workspace does not
+carry the raster engine of Appendix~\ref{sec:eo} in the browser. The engine runs in
+the desktop sandbox. The same source supports two deployment shapes: a static host
+that publishes the built bundle, and the optional Node gateway that additionally
+serves the agent endpoint. Build-time variables become browser configuration, which
+is why no server secret may be supplied through them. The repository documents this
+boundary, and a secret scan enforces it.
 
 \section{Data, identity and tenancy}
 \label{sec:data}
@@ -511,10 +508,10 @@ secret scan enforces it.
 \paragraph{Schema as source of truth.}
 The database is described by 100 ordered migrations. The first is a dump of the
 deployed schema; the rest are incremental. Together they rebuild an empty database
-into the current state. The TypeScript types the client compiles against are a
-committed file that CI typechecks; nothing regenerates them from the migrations and
-compares, so the guarantee is that the client builds against the committed types, not
-that those types match the SQL.
+into the current state. The TypeScript types that the client compiles against form a
+committed file that CI typechecks. Nothing regenerates the types from the migrations
+and compares the result against the committed file. So the guarantee is that the
+client builds against the committed types, not that those types match the SQL.
 
 \paragraph{Workspaces.}
 An account belongs to one or more workspaces: a \emph{personal} workspace for an
@@ -522,10 +519,10 @@ independent professional, a \emph{business} workspace for a firm with dispatch a
 staff, and a \emph{platform operator} view for administration. Row-level security
 \citep{pg-rls} policies key on workspace membership, so the same tables serve all three
 shells and authorisation does not depend on which screen the client happens to render.
-Many tenants in one set of tables, distinguished by a tenant key, is the
-shared-schema placement Aulbach et al.~\citeyearpar{aulbach2008} analyse; what
-differs here is where the predicate is enforced, which is in the database rather
-than in the caller.
+Having many tenants in one set of tables, distinguished by a tenant key, is the
+shared-schema placement that Aulbach et al.~\citeyearpar{aulbach2008} analyse. What
+differs here is where the predicate is enforced: in the database rather than in the
+caller.
 
 \begin{figure*}[t]
 \centering
@@ -556,25 +553,24 @@ started it.}
 
 \paragraph{Identity.}
 Email and GitHub sign-in are supported alongside Sign In With Solana, where the user
-signs a random nonce with a wallet \citep{walletstandard}. Sessions are held by the Supabase client;
-restoration from a cached session is treated as presentation only and never as
+signs a random nonce with a wallet \citep{walletstandard}. The Supabase client holds
+sessions. A session restored from cache is treated as presentation only and never as
 evidence that a remote operation succeeded. The desktop build cannot receive OAuth
 redirects directly, so a bridge page on the web origin forwards the callback to a
-registered application protocol; the PKCE verifier then completes the exchange
+registered application protocol. The PKCE verifier then completes the exchange
 exactly as it would in a browser. A wallet account that arrives without a name,
-email or account type is not admitted silently: it is routed to a finish-setup step
+email or account type is not admitted silently. It is routed to a finish-setup step
 before any workspace is loaded.
-
 \section{The agent as an operational actor}
 \label{sec:agent}
 
 The assistant is not a chat window bolted onto the product. A user's bearer token is
-sent to an edge function that authenticates the caller, checks conversation
+sent to an edge function. The function authenticates the caller, checks conversation
 ownership, resolves the workspace, runs a shared agent core and streams events as
 newline-delimited JSON (\texttt{status}, \texttt{tool}, \texttt{delta},
-\texttt{final}, \texttt{error}, \texttt{citations}). A self-hosted Node gateway implements the same
-contract, and an MCP server mirrors the tool surface so an external MCP host can use
-it \citep{mcp}.
+\texttt{final}, \texttt{error}, \texttt{citations}). A self-hosted Node gateway
+implements the same contract. An MCP server mirrors the tool surface so an external
+MCP host can use it \citep{mcp}.
 
 The controls that make this safe are structural rather than prompt-based
 (Figure~\ref{fig:agentpath}):
@@ -631,15 +627,14 @@ confirmation flag. Reads follow the same path without the write stages.}
 \end{itemize}
 
 The allowlist is per surface, not global. An anonymous concierge for the public market
-runs the same agent core against the published market views only: it has the read-only
+runs the same agent core against the published market views only. It has the read-only
 tool trio, no workspace tables and no write tools, so an unauthenticated caller
 cannot reach tenant data through the agent even in principle.
 That is least privilege as Saltzer and Schroeder~\citeyearpar{saltzer1975}
-defined it: each surface holds only the authority its own task requires, and the
-reduction is written into the tool contract rather than left to the model's
-judgement.
+defined it: each surface holds only the authority its own task requires. The tool
+contract sets that limit rather than leaving it to the model's judgement.
 
-CAD operations are read-only by design in the tool surface: the agent can inspect
+CAD operations are read-only by design in the tool surface. The agent can inspect
 drawings, layers and entity counts, but geometry changes are emitted as command blocks
 that the user executes in the project workspace, with an extra confirmation for
 erasing. This keeps a generative component away from the authoritative drawing.
@@ -663,46 +658,46 @@ ssv2:<id>:sha256:<digest>
     :<manifest>:<chunks>
 \end{verbatim}
 
-\noindent Here \texttt{<id>} is the 36-character attachment UUID and each digest is
-64 lowercase hex characters, so a complete statement is 113 bytes in \texttt{ssv1}
-and about 180 bytes in \texttt{ssv2}: small enough to travel as one Memo instruction
-whose fee payer is the signing wallet, creating no program state.
+\noindent Here \texttt{<id>} is the 36-character attachment UUID, and each digest is
+64 lowercase hex characters. A complete statement is 113 bytes in \texttt{ssv1}
+and about 180 bytes in \texttt{ssv2}. That is small enough to travel as one Memo
+instruction whose fee payer is the signing wallet, creating no program state.
 
-Because the identifier is an opaque UUID, a reader can associate the proof with an
-attachment without learning anything about its contents or its owner. In the opt-in
+A reader can associate the proof with an attachment without learning anything about
+its contents or its owner, because the identifier is an opaque UUID. In the opt-in
 \emph{full-file} mode the plaintext is encrypted with AES-256-GCM
 \citep{sp800-38d} under a key derived by PBKDF2-SHA256 \citep{rfc8018} from a
-user-supplied passphrase, split into ordered 256\,KiB chunks
-with per-chunk digests, and stored with a manifest under
+user-supplied passphrase. It is split into ordered 256\,KiB chunks
+with per-chunk digests and stored with a manifest under
 \texttt{<workspace-id>/anchors/<operation-id>/}. The chain receives the manifest hash
 and chunk count, never the chunk digests and never the file. Recovery downloads,
-decrypts, re-hashes and reassembles, so key custody remains with the user: losing the
+decrypts, re-hashes and reassembles, so key custody remains with the user. Losing the
 passphrase costs the redundant chunk copies, not the original.
 
-Transactions are signed and the fee is paid by the connected wallet, and the recorded
+The connected wallet signs transactions and pays the fee. The recorded
 signature, slot and fee make the anchor auditable. A digest proves byte equivalence
 at a point in time. It does not prove authorship, ownership, survey accuracy or legal
-validity (Table~\ref{tab:proves}), and the product copy says so wherever an anchor is
+validity (Table~\ref{tab:proves}). The product copy says so wherever an anchor is
 shown.
 
 \paragraph{An append-only operation ledger.}
-Every anchoring attempt, successful or not, is a row in an operations table that
-moves through an explicit lifecycle: \texttt{preparing}, \texttt{uploading},
+Every anchoring attempt, successful or not, is a row in an operations table. The
+operation moves through an explicit lifecycle: \texttt{preparing}, \texttt{uploading},
 \texttt{ready}, \texttt{submitting}, \texttt{submitted}, \texttt{confirming},
 \texttt{anchored}, with \texttt{failed} and \texttt{cancelled} as the terminal
 alternatives (Figure~\ref{fig:lifecycle}). For every operation that reached the chain,
-the lifecycle is enforced in the database rather than in the client: a trigger forbids
-deleting it, forbids resetting it to a pre-submission state, and forbids reassigning its
+the lifecycle is enforced in the database rather than in the client. A trigger forbids
+deleting it, resetting it to a pre-submission state, and reassigning its
 workspace, attachment or creator. The reset rule still allows moves among the chain
-states themselves; from the chain states \texttt{submitted}, \texttt{confirming} and
+states themselves. From the chain states \texttt{submitted}, \texttt{confirming} and
 \texttt{anchored}, only \texttt{failed} is reachable outside them. An operation that never reached the
-chain is ordinary mutable state, and that is the boundary the design draws. Chunk records are immutable once written and
+chain is ordinary mutable state. That is the boundary the design draws. Chunk records are immutable once written and
 cannot be removed while an on-chain anchor covers them, so the manifest cannot be
 quietly repointed at different bytes. A unique index on the transaction signature
 prevents one transaction from being counted as two anchors. Verification status
 (\texttt{unverified}, \texttt{verified}, \texttt{mismatch}) is tracked separately
-from the lifecycle, and failed attempts retain their error message. The table is
-therefore a ledger of failures as well as successes: an anchor that failed
+from the lifecycle. Failed attempts retain their error message. The table is
+therefore a ledger of failures as well as successes. An anchor that failed
 verification is recorded as a mismatch, not hidden.
 
 \begin{figure}[t]
@@ -735,8 +730,8 @@ verification is recorded as a mismatch, not hidden.
 \caption{Anchoring lifecycle enforced by database triggers. Dashed transitions mark
 failure or abort; before submission any state may fail or be cancelled. Once an
 operation is \texttt{submitted}, \texttt{confirming} or \texttt{anchored}, moves among
-those chain states remain allowed, the only state outside them that remains reachable
-is \texttt{failed}, and the row can never be deleted or reassigned.}
+those chain states remain allowed. The only state outside them that remains reachable
+is \texttt{failed}. The row can never be deleted or reassigned.}
 \label{fig:lifecycle}
 \end{figure}
 
@@ -752,13 +747,13 @@ A third party needs no account and no access to the operator's database
   \item Obtain the file bytes from the holder, recompute SHA-256, and compare with
         the digest in the memo. Equality proves the presented file is the anchored
         file.
-  \item For \texttt{ssv2}, additionally request the manifest, check its hash and
-        chunk count against the memo, and, if the plaintext is wanted, decrypt with
+  \item For \texttt{ssv2}, additionally request the manifest and check its hash and
+        chunk count against the memo. If the plaintext is wanted, decrypt with
         the holder's passphrase and re-hash each chunk against the manifest.
 \end{enumerate}
 
 \noindent The verifier trusts the public ledger, not the operator. The holder can
-of course refuse to hand over the file; in that case existence at a slot remains
+of course refuse to hand over the file. In that case existence at a slot remains
 provable, but byte equivalence cannot be checked. This is the deliberate trade-off
 of confidentiality over public readability (Section~\ref{sec:related}).
 
@@ -808,31 +803,31 @@ The manifest identifies the chunk set & Confidentiality of the plaintext \\
 \bottomrule
 \end{tabular}
 \end{table*}
-
 \section{Controls and residual risk}
 \label{sec:security}
 
 What follows is the control set, written as controls with their residuals rather than as
 features: for each mechanism, what it stops and what it leaves. The threat model those
-controls answer is stated once, in Table~\ref{tab:threats}, which also names the party who
-acts behind each threat and the residual the control leaves behind;
+controls answer appears once, in Table~\ref{tab:threats}, which also names the party who
+acts behind each threat and the residual the control leaves behind.
 Table~\ref{tab:controls-tests} lists the checks that exercise them.
 
 \paragraph{Settlement, as one control among the others.}
 Money is where a record either closes or is challenged, so the workspace carries its own
 payment path rather than delegating it. Fiat checkout runs through a production gateway
 with a sandbox mode, and its transactions move through an explicit
-\texttt{pending} $\rightarrow$ \texttt{completed} state machine with
-\texttt{failed}, \texttt{cancelled} and \texttt{refunded} as terminal alternatives; the
-interface labels sandbox and pending states so that nothing pending is ever presented as
-settled. On-chain settlement uses stablecoin transfers whose signature and slot anyone can
-verify, exactly as for a file anchor. Metered operations are rows in an append-only credit
-ledger; the balance itself is a stored column on the workspace's credit account,
-mutated in place by the same functions that write the ledger rows, and each row
-records the balance after it applied (\texttt{balance\_after}).
+\texttt{pending} $\rightarrow$ \texttt{completed} state machine, with
+\texttt{failed}, \texttt{cancelled} and \texttt{refunded} as terminal alternatives.
+The interface labels sandbox and pending states, so that nothing pending is ever
+presented as settled. On-chain settlement uses stablecoin transfers whose signature and
+slot anyone can verify, exactly as for a file anchor. Metered operations are rows in an
+append-only credit ledger. The balance itself is a stored column on the workspace's
+credit account, and the same functions that write the ledger rows mutate it in place.
+Each row records the balance after it applied (\texttt{balance\_after}).
 That is the whole of the payment design this paper needs: a state machine with honest
-labels, kept in the same tenant-scoped record as the work it pays for, which is what makes
-a delivery dispute and a payment dispute arguments about the same rows.
+labels, kept in the same tenant-scoped record as the work it pays for. Sharing the
+record with the work is what makes a delivery dispute and a payment dispute arguments
+about the same rows.
 
 
 \paragraph{Attack surface.}
@@ -840,9 +835,9 @@ The architecture assumes an attacker who can register an account, reach any
 client-side code path, submit arbitrary files, and send arbitrary requests to the
 edge functions with a valid token. It does not assume a compromised database, a
 compromised wallet, or a hostile operator. Table~\ref{tab:threats} holds the resulting
-model; its residual column is the part a deployment is expected to address at the
-infrastructure layer, and it is where a reviewer should look for what this design does
-not stop.
+model. Its residual column is the part a deployment is expected to address at the
+infrastructure layer. That column is also where a reviewer should look for what this
+design does not stop.
 
 \begin{table*}[t]
 \centering
@@ -874,20 +869,20 @@ An anonymous caller enumerates registered addresses & The pre-authentication ema
 \paragraph{Steganography, stated plainly.}
 A system that accepts survey photographs, drone imagery and client-supplied
 documents cannot promise to detect hidden payloads. Reliable steganalysis needs the
-original carrier or a statistical baseline the platform does not have, and
-re-encoding every upload would destroy the very byte-identity the anchoring mechanism
-exists to prove. The design response is therefore not detection but containment:
-bytes are opaque, served from a separate storage origin, never parsed by the
-application origin, and always accompanied by their digest so the file cannot be
-altered after the fact without the change being visible. A deployment that needs more
-should add scanning at ingest, re-encode where the evidence contract allows it and
-record that re-encoding in the manifest, and treat any file that leaves the workspace
-as untrusted input at its destination.
+original carrier or a statistical baseline the platform does not have. Re-encoding
+every upload would destroy the very byte-identity the anchoring mechanism exists to
+prove. The design response is therefore not detection but containment: bytes are opaque, served
+from a separate storage origin, and never parsed by the application origin. Every file
+is accompanied by its digest, so it cannot be altered after the fact without the
+change being visible. A deployment that needs more should add scanning at ingest. It
+should re-encode where the evidence contract allows it, record that re-encoding in the
+manifest, and treat any file that leaves the workspace as untrusted input at its
+destination.
 
 \paragraph{Data classification.}
 Table~\ref{tab:classification} is maintained as part of the design, and new tools must
-update it. It is the document a reviewer reads before enabling a deployment, because
-it states where each class of data is allowed to appear.
+update it. A reviewer reads it before enabling a deployment, because it states where
+each class of data is allowed to appear.
 
 \begin{table}[t]
 \centering
@@ -913,36 +908,35 @@ Payment records & yes & no & supplied only & transfers only \\
 
 \paragraph{Privileged functions are closed.}
 Maintenance jobs write through a service-role client, because their rows belong to
-other tenants. A job that is merely ``authenticated'' is therefore a cross-tenant
-write primitive. Every function that needs that reach calls one shared check, \texttt{hasServiceKey}, which
-compares the presented credential with the configured secret in constant time and
-accepts either key format. It deliberately does not inspect the token's JWT payload: an
-unverified \texttt{role} claim is attacker-controlled, and honouring it would let any
-caller forge a service token. The edge-function suite pins all four cases by name,
-including a forged JWT that claims the service role.
-Holding privileged work on its own credential, rather than widening the ordinary
-one, is the separation SP 800-53 records as AC-6, least privilege
+other tenants. A job that is merely ``authenticated'' is therefore a cross-tenant write
+primitive. Every function that needs that reach calls one shared check,
+\texttt{hasServiceKey}, which compares the presented credential with the configured
+secret in constant time and accepts either key format. It deliberately does not
+inspect the token's JWT payload: an unverified \texttt{role} claim is
+attacker-controlled, and honouring it would let any caller forge a service token. The
+edge-function suite pins all four cases by name, including a forged JWT that claims
+the service role. Privileged work keeps its own credential rather than widening the
+ordinary one. SP 800-53 records that separation as AC-6, least privilege
 \citep{sp800-53r5}.
 
 \paragraph{Enumeration.}
 The pre-authentication email check needs to answer ``is this address already
-registered?''. Left uncapped it is an enumeration oracle, so the lookup is rate-limited
+registered?''. Left uncapped, it is an enumeration oracle. The lookup is rate-limited
 in the database rather than in the client, where a limit could be bypassed.
 
 \paragraph{Secrets.}
 Only public configuration is compiled into the bundle. Server secrets live in the
 function and engine environments. Continuous integration runs a pinned secret scanner
-over the full history on every push and weekly, with a narrowly scoped allowlist for
-values that are public by design, such as publishable API keys.
+over the full history on every push and weekly. The scanner uses a narrowly scoped
+allowlist for values that are public by design, such as publishable API keys.
 
 \paragraph{Non-claims.}
 The repository states plainly what the system does not do: it does not certify
 accuracy, it does not make a sandbox payment settled, and it does not treat a hash as
-proof of authorship. Reviewers of a deployment are given a checklist covering
-row-level security, storage policies, function authorisation, cluster consistency and
-payment reconciliation. No external security audit or penetration test has been
-performed; the checks described here are our own, and an independent audit is
-named as future work.
+proof of authorship. Reviewers of a deployment receive a checklist covering row-level
+security, storage policies, function authorisation, cluster consistency and payment
+reconciliation. No external security audit or penetration test has been performed.
+The checks described here are our own. An independent audit is named as future work.
 
 \onecolumn
 \section{Guided walkthrough of the working system}
@@ -951,22 +945,22 @@ named as future work.
 Everything above is mechanism. This section shows the two behaviours a reader cannot
 infer from code: the ledger a client would be shown, and the agent working a record
 without being trusted with it. The screenshots are the production web bundle rendered
-offline against a fixture transport, with a fixture workspace (``Moyo Geomatics'', a
-sole practitioner) supplying the projects, files, anchor operations and chat history; the
-production database ships empty, the real repositories and components run unchanged, and
-nothing live is contacted. Names, hashes, signatures, slots and amounts are synthetic.
-Read this as a guide to behaviour, not a record of a deployment.
+offline against a fixture transport. A fixture workspace (``Moyo Geomatics'', a sole
+practitioner) supplies the projects, files, anchor operations and chat history. The
+production database ships empty, the real repositories and components run unchanged,
+and nothing live is contacted. Names, hashes, signatures, slots and amounts are
+synthetic. Read this as a guide to behaviour, not a record of a deployment.
 
 \subsection{Reading the anchor ledger}
 
 Open a file's actions menu and choose ``File details'' to reach the ledger
-(Fig.~\ref{fig:tour-anchors}): every anchor attempt for that file, newest first, with
-mode, cluster, signing wallet, fee in lamports, slot and an explorer link. The specimen
-file shows both outcomes at once. A settled hash anchor carries a Verify action;
-beneath it an earlier failed attempt is kept with its reason and a Retry action.
-Failures are never deleted or overwritten (Section~\ref{sec:evidence}). A corrupt or
-expired attempt stays in the record, because the record, not the success rate, is the
-product.
+(Fig.~\ref{fig:tour-anchors}). The ledger lists every anchor attempt for that file,
+newest first, with mode, cluster, signing wallet, fee in lamports, slot and an
+explorer link. The specimen file shows both outcomes at once. A settled hash anchor
+carries a Verify action. Beneath it, the ledger keeps an earlier failed attempt with
+its reason and a Retry action. Failures are never deleted or overwritten
+(Section~\ref{sec:evidence}). A corrupt or expired attempt stays in the record,
+because the record, not the success rate, is the product.
 
 \begin{figure}[H]
   \centering
@@ -982,11 +976,11 @@ product.
 
 The assistant (Fig.~\ref{fig:tour-assistant}) answers from workspace rows, not from
 improvisation. Asked which files still need anchoring, it enumerates the ledger state
-file by file and offers a clarifying question with quick reply options instead of
-guessing intent. A summary of a scored run carries the method's caveat with the number,
-and a handoff button links to the exact job and project the answer is about. Tool
-activity streams live during a turn, the persisted history keeps prose and structured
-blocks, and a write is read back before success is reported
+file by file. It offers a clarifying question with quick reply options instead of
+guessing intent. A summary of a scored run carries the method's caveat with the
+number. A handoff button links to the exact job and project the answer is about. Tool
+activity streams live during a turn. The persisted history keeps prose and structured
+blocks. The assistant reads each write back before reporting success
 (Section~\ref{sec:agent}).
 
 \begin{figure}[H]
@@ -1001,12 +995,12 @@ blocks, and a write is read back before success is reported
 \subsection{What the walkthrough does not show}
 
 The fixtures stop at the edges of the offline transport, and those edges are worth
-naming. No wallet is connected, so nothing is signed or broadcast and the devnet
-signatures in the figures are placeholders that do not resolve on mainnet. No payment is
-initiated: what the figures show of settlement is the labelled state machine, not a
-settled transfer. The mobile shell is a placeholder (Section~\ref{sec:limits}), and it is
-not exercised here. What the walkthrough does show is the behaviour of the real
-components against realistic rows: a ledger that keeps its failures, and an agent whose
+naming. No wallet is connected, so nothing is signed or broadcast. The devnet
+signatures in the figures are placeholders that do not resolve on mainnet. No payment
+is initiated: what the figures show of settlement is the labelled state machine, not a
+settled transfer. The mobile shell is a placeholder (Section~\ref{sec:limits}), and we
+do not exercise it here. What the walkthrough does show is the behaviour of the real
+components against realistic rows. The ledger keeps its failures, and the agent's
 answers are traceable to the rows it read. That is the claim this section makes, and
 no more.
 
@@ -1014,20 +1008,20 @@ no more.
 \section{Engineering evidence}
 \label{sec:eval}
 
-We trust the checks more than the demo. The system described above is held to account
-by continuous engineering checks:
+We trust the checks more than the demo. Continuous engineering checks hold the
+system described above to account:
 
 \begin{itemize}
   \item TypeScript project checks and a strict lint pass over the web application;
   \item 1,392 automated TypeScript tests, 173 edge-function test cases, 38
         protocol-server tests, and 90 assertions planned across seven pgtap database
-        suites, which are not wired into CI and whose committed headers record that
-        they have not been executed under \texttt{supabase test db}
-        (Appendix~\ref{sec:repro}); the service-key gate and the agent workspace
-        scoping, with injection attempts that try to widen the tenant predicate, are
-        pinned by the Deno edge-function suites, the payment state machine by the
-        client-side billing tests, and the anchoring state machine by the client-side
-        anchor tests;
+        suites. The pgtap suites are not wired into CI, and their committed headers
+        record that they have not been executed under \texttt{supabase test db}
+        (Appendix~\ref{sec:repro}). The Deno edge-function suites pin the service-key
+        gate and the agent workspace scoping, with injection attempts that try to
+        widen the tenant predicate. The client-side billing tests pin the payment
+        state machine, and the client-side anchor tests pin the anchoring state
+        machine;
   \item a production build, which also generates the sitemap and copies the security
         contact file;
   \item deterministic evaluation scripts for the agent: tool shape consistency,
@@ -1036,21 +1030,23 @@ by continuous engineering checks:
   \item the Rust engine's test suite (272 tests), covering the criterion vocabulary,
         the grid, mask and resampling rules, the run sidecar, the sensitivity band for
         the weights and the point series the workload of Appendix~\ref{sec:eo} relies on;
-  \item \texttt{cargo clippy} and \texttt{cargo fmt -{}-check} over the Rust engine and desktop shell, and a secret scan over the entire commit history.
+  \item \texttt{cargo clippy} and \texttt{cargo fmt -{}-check} over the Rust engine
+        and desktop shell, and a secret scan over the entire commit history.
 
 \end{itemize}
 
 Table~\ref{tab:controls-tests} is the part of this list that matters for the
-security argument: every threat in Section~\ref{sec:threat} is answered by a
-control except the one the threat table marks as claiming none, and each control is
-exercised by a named check or carries a note where no automated case covers it yet.
-A passing suite is evidence about the policy, not about the caller: the pgtap suites
-are written to run inside a real session and attempt the widening themselves.
+security argument. Every threat in Section~\ref{sec:threat} is answered by a
+control, except the one the threat table marks as claiming none. Each control is
+exercised by a named check, or carries a note where no automated case covers it
+yet. A passing suite is evidence about the policy, not about the caller. The pgtap
+suites are written to run inside a real session and attempt the widening
+themselves.
 
-These are engineering checks, not a user study. No claim is made here about
-productivity, accuracy of the geospatial screening against ground truth, or usability
-measured with practitioners; those are the obvious next evaluations, and we name them as
-future work rather than let a demo imply them.
+These are engineering checks, not a user study. We make no claim here about
+productivity, accuracy of the geospatial screening against ground truth, or
+usability measured with practitioners. Those are the obvious next evaluations, and
+we name them as future work rather than let a demo imply them.
 
 \section{Limitations and threats to validity}
 \label{sec:limits}
@@ -1062,28 +1058,28 @@ Each claim above stops somewhere. These are the stopping points:
         slot. Identity behind the wallet, authorship and correctness remain social and
         legal questions.
   \item \textbf{On-chain statements are immutable.} A malformed or corrupted memo
-        cannot be repaired in place. The ledger records the failure or mismatch and
-        re-anchoring is the only remedy; immutability protects evidence and preserves
+        cannot be repaired in place. The ledger records the failure or mismatch, and
+        re-anchoring is the only remedy. Immutability protects evidence and preserves
         mistakes alike.
   \item \textbf{Model behaviour is bounded, not proved.} Allowlists, schema validation
-        and read-back verification reduce the failure surface; they do not guarantee
+        and read-back verification reduce the failure surface. They do not guarantee
         that every agent statement is true, which is why writes are verified and
         deletes confirmed.
   \item \textbf{Development-cluster defaults.} Committed defaults point the on-chain
-        rail at the Solana development cluster; the live deployment additionally runs
+        rail at the Solana development cluster. The live deployment additionally runs
         fiat capture on the production PesePay gateway. The interface distinguishes
         pending, sandbox/devnet and settled states, so unconfirmed settlement is never
         presented as settled.
   \item \textbf{Policy is the perimeter.} Tenant isolation rests on row-level security.
-        A missing or wrong policy is a vulnerability; the deployment checklist and
+        A missing or wrong policy is a vulnerability. The deployment checklist and
         tests target this class of error but cannot prove its absence.
   \item \textbf{Incomplete surfaces.} The mobile shell is a placeholder, and the
         fixtures behind the walkthrough are synthetic. The interface labels each of these.
   \item \textbf{Scope.} This paper claims nothing about the accuracy of the imagery
-        screening it uses as a workload: the engine's evaluation, its four methods and
-        their claim ceilings are a separate report. What is claimed here is that a
-        surface produced by that pipeline arrives with provenance a reviewer can read and
-        bytes a third party can verify, and no more than that.
+        screening it uses as a workload. The engine's evaluation, its four methods and
+        their claim ceilings are a separate report. We claim only that a surface
+        produced by that pipeline arrives with provenance a reviewer can read and
+        bytes a third party can verify.
   \item \textbf{Single-region demonstration.} The public deployment is a reference
         implementation, not a multi-region service with measured availability.
 \end{itemize}
@@ -1093,49 +1089,49 @@ Each claim above stops somewhere. These are the stopping points:
 
 \begin{sloppypar}
 The implementation is released under the MIT licence at
-\url{https://github.com/ConsoleMangena/sitesurveyor-framework}, and the repository
+\url{https://github.com/ConsoleMangena/sitesurveyor-framework}. The repository
 carries citation metadata so that a release can be cited without consulting this
-paper. The manuscript describes the release line of the code on \texttt{main}; every count
-quoted in this paper is taken at commit \texttt{f882cae}, tagged \texttt{v2.3.0}. Its
-source lives in the repository under \texttt{paper/}, which git-ignores the built
-\texttt{main.pdf}; the committed built copy is
+paper. The manuscript describes the release line of the code on \texttt{main}.
+Every count quoted in this paper is taken at commit \texttt{f882cae}, tagged
+\texttt{v2.3.0}. Its source lives in the repository under \texttt{paper/}, which
+git-ignores the built \texttt{main.pdf}. The committed built copy is
 \texttt{apps/web/\allowbreak public/\allowbreak paper/\allowbreak sitesurveyor-preprint.pdf}, served at
-\url{https://sitesurveyor.tech/paper/sitesurveyor-preprint.pdf}. The
-repository does not ship a shared hosted
-instance: an adopter supplies their own database project and model provider keys, while
-the earth observation imagery needs no token at all, since the coverage service answers
-anonymously and acquisition falls back to public STAC catalogues. The documentation
-states which configuration values are public.
+\url{https://sitesurveyor.tech/paper/sitesurveyor-preprint.pdf}. The repository
+does not ship a shared hosted instance. An adopter supplies their own database
+project and model provider keys. The earth observation imagery needs no token at
+all, since the coverage service answers anonymously and acquisition falls back to
+public STAC catalogues. The documentation states which configuration values are
+public.
 \end{sloppypar}
 
-Building the paper requires only a standard \LaTeX{} installation; the source and
-the figure assets are in the \texttt{paper/} directory of the repository. The walkthrough
-screenshots regenerate offline in \texttt{apps/web/.tour-harness/} against a fixture
-transport, in three steps: \texttt{npx vite build}, then \texttt{npx vite preview}
-(serving the bundle on \texttt{http://localhost:4175}), then \texttt{node capture.mjs},
-which only drives a headless Chrome at that address and builds nothing itself; the
-script hardcodes a Windows Chrome path, so it runs as written only where Chrome is
-installed at that path. The manuscript no longer carries imagery figures: the retained
-image assets are material for a separate companion report on the engine, while
-Appendix~\ref{sec:eo} of this manuscript describes the engine in prose and tables and
-contains no figures.
+Building the paper requires only a standard \LaTeX{} installation. The source and
+the figure assets are in the \texttt{paper/} directory of the repository. The
+walkthrough screenshots regenerate offline in \texttt{apps/web/.tour-harness/}
+against a fixture transport, in three steps: \texttt{npx vite build}, then
+\texttt{npx vite preview} (serving the bundle on \texttt{http://localhost:4175}),
+then \texttt{node capture.mjs}. It only drives a headless Chrome at that address
+and builds nothing itself. The script hardcodes a Windows Chrome path, so it runs
+as written only where Chrome is installed at that path. The manuscript no longer
+carries imagery figures. The retained image assets are material for a separate
+companion report on the engine. Appendix~\ref{sec:eo} of this manuscript describes
+the engine in prose and tables and contains no figures.
 
 \section{Conclusion}
 
-Survey practices are not short of software. They are short of continuity, and of a way to
-prove what they handed over. Keeping the operational record in one tenant-scoped
-workspace removes the re-entry boundaries that lose context; reserving the chain for wallet
-identity, settlement and a minimal digest keeps confidential content where it belongs,
-while still letting a third party confirm that a delivered file is the file that was
-recorded. The same architecture treats an AI agent as an actor with a narrow tool contract
-and verified writes rather than as an oracle, and it puts its limitations where a user will
-read them.
+Survey practices are not short of software. They are short of continuity, and of a
+way to prove what they handed over. Keeping the operational record in one
+tenant-scoped workspace removes the re-entry boundaries that lose context.
+Reserving the chain for wallet identity, settlement and a minimal digest keeps
+confidential content where it belongs. A third party can still confirm that a
+delivered file is the file that was recorded. The same architecture treats an AI
+agent as an actor with a narrow tool contract and verified writes rather than as
+an oracle. It puts its limitations where a user will read them.
 
-We have tried to make the claims match the checks, which is also why this paper is narrower
-than the system: a raster engine, a market registry and a payment path have all shipped in
-it at some point, but only the record, the anchor and the bounded agent are argued here. What remains is the evaluation we
-cannot do alone: a practitioner study of whether this continuity is worth its
-constraints.
+We have tried to make the claims match the checks, which is also why this paper is
+narrower than the system. A raster engine, a market registry and a payment path
+have all shipped in it at some point, but only the record, the anchor and the
+bounded agent are argued here. What remains is the evaluation we cannot do alone:
+a practitioner study of whether this continuity is worth its constraints.
 
 \section*{Declarations}
 
@@ -1154,30 +1150,41 @@ was used.
 the MIT licence.
 
 \appendix
-
 \section{Earth observation engine}
 \label{sec:eo}
 
-The heaviest writer in the workspace is not a person. It is a raster engine that fetches
-imagery, derives the criteria of a survey method, scores them, and writes a surface
+% The engine's own mark, kept beside the project mark on the front page. It is the
+% sandbox icon the desktop app uses, scaled to 512px in assets/ so the PDF stays
+% small; the source artwork is apps/web/public/rustengine.png.
+\begin{figure}[t]
+\centering
+\includegraphics[height=2.6cm]{assets/rustengine.png}
+\caption{The mark of the raster engine. It runs in the desktop sandbox and writes the
+surfaces whose digests Section~\ref{sec:evidence} anchors.}
+\label{fig:engine-mark}
+\end{figure}
+
+The heaviest writer in the workspace is not a person. It is a raster engine, shown in
+Figure~\ref{fig:engine-mark}, that fetches imagery, derives the criteria of a survey
+method, scores them, and writes a surface
 together with a file explaining how it was made. It appears in this paper for one
-reason: it is the clearest case of the problem this paper is about, a file produced by
-a process the client never sees and delivered as evidence. It also exercises the chain end
-to end, because every surface it writes is a file whose digest can be anchored and whose
-sidecar a reviewer can read. Its own evaluation is reported separately; nothing in this
-section is an accuracy claim.
+reason: it is the clearest case of the problem this paper is about. That case is a file
+produced by a process the client never sees and delivered as evidence. It also exercises
+the chain end to end, because every surface it writes is a file whose digest can be
+anchored and whose sidecar a reviewer can read. Its own evaluation is reported
+separately; nothing in this section is an accuracy claim.
 
 The engine runs as a Rust binary in a container image whose tag is the application's own
-version, published on loopback and reached with a per-session bearer token; it holds no
+version, published on loopback and reached with a per-session bearer token. It holds no
 credentials and mounts one workspace. Imagery arrives over the Digital Earth Africa Web
-Coverage Service \citep{dea}, which answers anonymously, with a fallback to public STAC
+Coverage Service \citep{dea}, which answers anonymously. The fallback is public STAC
 catalogues: Sentinel-2 L2A surface reflectance \citep{drusch2012} with its
 scene-classification band, the 30\,m Copernicus digital elevation model
-\citep{copernicusdem} and ESA WorldCover \citep{zanaga2021}. Radar backscatter, Landsat
-water observations and monthly rainfall are deliberately not fetched: where a method's
-design calls for one, its card names the file to prepare, and a run without it is refused
-rather than scored on a proxy. Table~\ref{tab:eo-methods} lists the four methods and
-where each one's claim stops.
+\citep{copernicusdem} and ESA WorldCover \citep{zanaga2021}. The engine deliberately does
+not fetch radar backscatter, Landsat water observations or monthly rainfall. Where a
+method's design calls for one, its card names the file to prepare. A run without that
+file is refused rather than scored on a proxy. Table~\ref{tab:eo-methods} lists the four
+methods and where each one's claim stops.
 
 \begin{table}[t]
 \centering
@@ -1208,35 +1215,36 @@ Flood and slope failure & \texttt{flood\_inundation} \(0.40\), \texttt{slope\_fa
 \end{table}
 
 Two rules make the output trustworthy enough to anchor. The first is masking. NoData is
-contagion, not zero: the scene's own classification mask is applied before the overlay, a
-pixel missing from any criterion scores nothing at all, and the sidecar counts each kind
-of absence per criterion. The number a reviewer should read first is therefore how much of
-the area did not survive to have a score, not the mean of those that did. A cloud is not
-a reading, and a pipeline that averages it in produces a number nobody can defend in a
-dispute.
+contagion, not zero. The scene's own classification mask is applied before the overlay,
+and a pixel missing from any criterion scores nothing at all. The sidecar counts each
+kind of absence per criterion. The number a reviewer should read first is therefore how
+much of the area did not survive to have a score. It is not the mean of those that did. A
+cloud is not a reading, and a pipeline that averages it in produces a number nobody can
+defend in a dispute.
 
 The second is calibration. A weighted overlay answers where the ground is good and hides
 how much of that answer is the weights. A run can ask for a sensitivity band for the
 weights (\texttt{\{"spread": true\}}), written beside the surface. It is the per-pixel
-population standard deviation of the score across a fixed family of perturbations: each
-criterion's weight multiplied by \(1.1\) and then by \(0.9\) in turn, then every weight by
-\(1.05\) and \(0.95\). Four properties, each pinned by a test, keep it readable: a single
-criterion cannot move under its own perturbation, so a calibration resting on one
-criterion has no band; two equal criteria on equal weights do not move under a uniform
-nudge; rescaling the whole calibration leaves the band unchanged; and a pixel missing any
-criterion is NoData there too. We call it a sensitivity rather than a confidence interval
-because it carries no probability and does not know whether the weights were right
-(Section~\ref{sec:limits}). It does answer the question a client actually asks about a
-scored map, which is how much of it is the model rather than the ground.
+population standard deviation of the score across a fixed family of perturbations. In
+that family, each criterion's weight is multiplied by \(1.1\) and then by \(0.9\) in
+turn, then every weight by \(1.05\) and \(0.95\). Four properties, each pinned by a test,
+keep it readable. A single criterion cannot move under its own perturbation, so a
+calibration resting on one criterion has no band. Two equal criteria on equal weights do
+not move under a uniform nudge. Rescaling the whole calibration leaves the band
+unchanged. A pixel missing any criterion is NoData there too. We call it a sensitivity
+rather than a confidence interval because it carries no probability and does not know
+whether the weights were right (Section~\ref{sec:limits}). It does answer the question a
+client actually asks about a scored map: how much of it is the model rather than the
+ground.
 
 What the engine writes is then of the same kind as everything else here: a surface, a
-sidecar naming the method and its version, the weights, the per-criterion summaries, what
-was resampled and what was masked, the inputs and the limitations, a printable PDF field
-report, and optionally the workspace as a ZIP. Each of those files is anchorable, and the
-sidecar is what makes an anchor worth anything: a digest proves the file did not change,
-while the sidecar says what the file means. A practice that anchors a GeoTIFF and keeps
-the unreadable JSON beside it has proved the bytes, which is exactly as much as
-Section~\ref{sec:evidence} claims and no more.
+sidecar, a printable PDF field report and optionally the workspace as a ZIP. The sidecar
+names the method and its version, the weights, the per-criterion summaries, what was
+resampled and what was masked, the inputs and the limitations. Each of those files is
+anchorable, and the sidecar is what makes an anchor worth anything. A digest proves the
+file did not change, while the sidecar says what the file means. A practice that anchors
+a GeoTIFF and keeps the unreadable JSON beside it has proved the bytes. That is exactly
+as much as Section~\ref{sec:evidence} claims and no more.
 
 \section{Reproducing the evidence}
 \phantomsection\label{sec:repro}
@@ -1245,10 +1253,10 @@ The counts of Section~\ref{sec:eval} and the checks of
 Table~\ref{tab:controls-tests} are meant to be re-derived rather than believed.
 Table~\ref{tab:repro} gives the directory, the command, and the result each check
 supports from this repository at tag \texttt{v2.3.0} (commit \texttt{f882cae}) on
-16 December 2026, with
-Node 26.3.0, Deno 2.9.5, Rust 1.100.1, Supabase CLI 2.122.1 and Docker 29.9.2. The
-result is the line the tool printed where a run is quoted, and an explicit note where no
-run is claimed. A different number is a difference worth reporting.
+16 December 2026. The tool versions are Node 26.3.0, Deno 2.9.5, Rust 1.100.1, Supabase
+CLI 2.122.1 and Docker 29.9.2. The result is the line the tool printed where a run is
+quoted, and an explicit note where no run is claimed. A different number is a difference
+worth reporting.
 
 \begin{table}[H]
 \centering
@@ -1301,28 +1309,28 @@ Database assertions (90 planned) & repository root\newline
 \end{tabular}
 \end{table}
 
-Six of the eight checks need no container, no credential and, after
-\texttt{npm ci} and \texttt{cargo fetch}, no network. The edge functions need no
-container but reach the network once, for their JSR imports; the database suite needs
-a Docker daemon and a local stack. The web suite is the slow one, 1,392 tests in
-154 files, 55\,s warm and 160\,s from a cold cache, and the only place we saw
-flakiness: the failures read \texttt{Test timed out in 10000ms}, not assertion
-failures, and they move with machine load, so no clean run with all tests passing is
-claimed. We report that rather than raise the timeout, because a loaded machine will
-produce it.
+Six of the eight checks need no container, no credential and, after \texttt{npm ci} and
+\texttt{cargo fetch}, no network. The edge functions need no container but reach the
+network once, for their JSR imports. The database suite needs a Docker daemon and a local
+stack. The web suite is the slow one: 1,392 tests in 154 files, 55\,s warm and 160\,s
+from a cold cache. It is also the only place we saw flakiness. The failures read
+\texttt{Test timed out in 10000ms}, not assertion failures. They move with machine load,
+so no clean run with all tests passing is claimed. We report that rather than raise the
+timeout, because a loaded machine will produce it.
 
 The database suite is the exception: no run of it is quoted, because the repository
-contains no run log and CI never invokes \texttt{supabase test db} (its database job
+contains no run log and CI never invokes \texttt{supabase test db}. CI's database job
 applies the migrations to an empty database and checks the schema with its own SQL
-instead). It needs a Docker daemon and a local stack that applies the 100 migrations
-first; the root \texttt{package.json} pins the CLI at \texttt{\^{}2.98.0}, which stops
-at migration \texttt{20270107000000}, while CI pins 2.122.1, the version the command
-row above names, so a reader following it gets a working command. What the repository
-supports is this: eight files exist in \texttt{supabase/tests/database/}, seven of them
-pgtap suites planning 90 assertions between them, and \texttt{pricing\_harness.sql} a
-fixture file with no plan. Five of the eight carry committed headers recording that
-they were not executed under \texttt{supabase test db}, the authoring machine having no
-running Docker daemon. Three record a replay against a hosted project instead:
+instead. The suite needs a Docker daemon and a local stack that applies the 100
+migrations first. The root \texttt{package.json} pins the CLI at
+\texttt{\^{}2.98.0}, which stops at migration \texttt{20270107000000}. CI pins 2.122.1,
+the version the command row above names, so a reader following it gets a working
+command. What the repository supports is this: eight files exist in
+\texttt{supabase/tests/database/}. Seven of them are pgtap suites planning 90
+assertions between them, and \texttt{pricing\_harness.sql} is a fixture file with no
+plan. Five of the eight carry committed headers recording that they were not
+executed under \texttt{supabase test db}, because the authoring machine had no running
+Docker daemon. Three record a replay against a hosted project instead:
 \texttt{profiles\_self\_write\_policies} (every case, via
 \texttt{supabase db query -{}-linked} inside a rolled-back transaction),
 \texttt{security\_hardening\_20261202}, and the collision case of
@@ -1332,7 +1340,7 @@ Those are the numbers Section~\ref{sec:eval} adds up: 24, 23, 16, 10, 7, 6 and 4
 ninety assertions written. We quote them as written, not as a passing run.
 
 Table~\ref{tab:controls-tests} quotes the repository's own test titles. They are
-verbatim, and they are found here:
+verbatim and appear here:
 
 \begin{itemize}
   \item \texttt{supabase/functions/\allowbreak \_shared/\allowbreak ai-agent\_test.ts}
@@ -1357,12 +1365,11 @@ verbatim, and they are found here:
         mismatch even when every chunk passes}.
 \end{itemize}
 
-Nothing needs a model key, a wallet or a secret: the agent tests stub the model and the
+Nothing needs a model key, a wallet or a secret. The agent tests stub the model and the
 database at \texttt{fetch}, so they assert on the exact request with no network. The one
-optional route that does need a secret, replaying a suite against a hosted project with
-\texttt{supabase test db -{}-linked}, needs a linked project and an access token; the
-repository ships neither.
-
+optional route that does need a secret is replaying a suite against a hosted project
+with \texttt{supabase test db -{}-linked}. It needs a linked project and an access
+token, and the repository ships neither.
 \begin{thebibliography}{36}
 
 \bibitem[Aulbach et al.(2008)]{aulbach2008}

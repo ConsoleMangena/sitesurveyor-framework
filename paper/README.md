@@ -7,8 +7,8 @@ LaTeX build never touches the JS toolchain.
 The manuscript is **"SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure
 and Verifiable Surveying Systems"**. It is written for a security-engineering audience:
 the record, the anchor and the bounded agent are argued, surveying is the working
-case, and the earth observation engine is Appendix A. As built it is 17 pages, with
-7 figures, 8 tables and 26 references, every one of them cited in the text. Sections
+case, and the earth observation engine is Appendix A. As built it is 18 pages, with
+8 figures, 8 tables and 26 references, every one of them cited in the text. Sections
 1 to 14 run Introduction, Related work, Requirements, Threat model and non-goals,
 Architecture, Data/identity/tenancy, The agent as an operational actor, Evidence
 integrity and anchoring, Controls and residual risk, Guided walkthrough, Engineering
@@ -28,7 +28,7 @@ software and must not be published as the paper's abstract.
 | `references.bib` | Deleted: the bibliography has been inline `thebibliography` (Harvard author–date via `natbib` labels) since the numeric-citation draft, so no BibTeX file is needed |
 | `Makefile` | `make` builds with `tectonic`, falling back to `latexmk` |
 | `assets/logo.png` | The project mark, set above the title on the front page. Copied from `apps/web/public/logo.png`; refresh it from there if the logo changes |
-| `assets/*.png` | Only three are referenced by the manuscript: `logo.png` on the front page, and `tour-anchors.png` plus `tour-assistant.png` in the walkthrough. The six `eo-*.png` and the six other `tour-*.png` files are retained, unreferenced, as material for the companion report on the raster engine. They document the pipeline that `apps/engine-rs` replaced and cannot be regenerated here. Every screenshot was rendered offline: the tour shots from the fixture harness in `apps/web/.tour-harness/` (production web bundle, no live database, wallet or tile host). Regenerate the tour shots with that harness; never edit the PNGs by hand |
+| `assets/*.png` | Four are referenced by the manuscript: `logo.png` on the front page, `tour-anchors.png` and `tour-assistant.png` in the walkthrough, and `rustengine.png` as the engine mark in Appendix A. The last is the sandbox icon from `apps/web/public/rustengine.png`, scaled to 512px here so the PDF stays small. The six `eo-*.png` and the six other `tour-*.png` files are retained, unreferenced, as material for the companion report on the raster engine. They document the pipeline that `apps/engine-rs` replaced and cannot be regenerated here. Every screenshot was rendered offline: the tour shots from the fixture harness in `apps/web/.tour-harness/` (production web bundle, no live database, wallet or tile host). Regenerate the tour shots with that harness; never edit the PNGs by hand |
 | `related/` | Open-access related-work reading pile with gap notes (`related/README.md`). Not part of the manuscript |
 | `.fragments/` | Replacement LaTeX blocks applied to `main.tex` by hand; working material, not part of the build or of `paper-source.zip`. `tables.tex` holds the consolidated threat table (`tab:threats`, one row per threat with the party who acts) that replaces `tab:risks` and `tab:attacks`; its own header lists the line ranges and the splice order. `refs.tex` held five bibliography additions (aulbach2008, sp800-53r5, saltzer1975, shostack2014, whitten1999); all five are already spliced into `main.tex`, so the fragment is retained as a record of where each entry was verified rather than as a queue |
 
