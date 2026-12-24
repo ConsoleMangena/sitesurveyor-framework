@@ -23,12 +23,32 @@ const ORCID_LABEL = PAPER.author.orcid.replace(/^https:\/\/orcid\.org\//, "");
 /**
  * The abstract, as paragraphs.
  *
- * `CITATION.cff` folds the abstract into one block, so it arrives here as one
- * string. It is split at sentence ends and nothing else: no word is rewritten,
- * reordered or dropped, so what a reader and a crawler get is the deposited
- * text — divided so the reading column is not a single wall of type.
+ * The manuscript sets the abstract as one block, so it arrives here as one
+ * string. It is split at sentence ends and then grouped into paragraphs of a
+ * readable length: no word is rewritten, reordered or dropped, so what a reader
+ * and a crawler get is the deposited text, divided so the reading column is not
+ * a single wall of type and no paragraph is a lone short sentence.
  */
-const ABSTRACT_PARAGRAPHS = PAPER.abstract.split(/(?<=\.)\s+/);
+const ABSTRACT_PARAGRAPHS = groupSentences(PAPER.abstract, 420);
+
+function groupSentences(text: string, maxChars: number): string[] {
+  const sentences = text.split(/(?<=\.)\s+/).filter((s) => s.trim().length > 0);
+  const paragraphs: string[] = [];
+  let current = "";
+
+  for (const sentence of sentences) {
+    const candidate = current ? `${current} ${sentence}` : sentence;
+    if (current && candidate.length > maxChars) {
+      paragraphs.push(current);
+      current = sentence;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) paragraphs.push(current);
+
+  return paragraphs;
+}
 
 /**
  * The Harvard form `README.md` publishes, word for word, with the year and the

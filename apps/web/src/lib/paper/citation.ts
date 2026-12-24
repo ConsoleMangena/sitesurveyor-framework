@@ -2,18 +2,26 @@
  * The preprint's own record: what it is called, who wrote it, where it lives
  * and what it says.
  *
- * Every value here is copied from `CITATION.cff` at the repository root, which
- * is the machine-readable deposit record — the `preferred-citation` block for
- * the paper, the top-level `authors` block for the author and her ORCID, and
- * the abstract verbatim. Nothing is inferred and nothing is completed: a field
- * the citation file does not carry is left out of this object rather than
- * filled in from somewhere else.
+ * Two sources, and they have to agree. The bibliographic values come from
+ * `CITATION.cff` at the repository root, which is the machine-readable deposit
+ * record: the `preferred-citation` block for the paper, and the top-level
+ * `authors` block for the author and her ORCID. The abstract comes from the
+ * manuscript itself, `paper/main.tex`, because it is the text printed on the
+ * paper's front page.
  *
- * Both places therefore have to change together. Editing the title, the DOI,
- * the year or the abstract means editing `CITATION.cff` and this file in the
- * same breath; the paper page and the citation tags an index reads are both
- * built from this object, so a value that drifts here is a value that drifts
- * on the page and in the citation record at once.
+ * That distinction matters. The top-level `abstract` in `CITATION.cff`
+ * describes the software, not the paper, so it must not be published as the
+ * paper's abstract: a reader would be shown one abstract while the PDF they
+ * download opens with another, and a citation index would record the wrong
+ * one. The paper's abstract lives in `preferred-citation.abstract` instead.
+ *
+ * All three places therefore change together: the manuscript, `CITATION.cff`
+ * and this file. Editing the title, the DOI, the year or the abstract means
+ * editing all three in the same breath, because the paper page and the
+ * citation tags an index reads are both built from this object.
+ *
+ * Nothing is inferred and nothing is completed: a field the sources do not
+ * carry is left out of this object rather than filled in from somewhere else.
  */
 
 import { WHITE_PAPER_PDF_URL, WHITE_PAPER_URL } from "../../config/links.ts";
@@ -79,14 +87,31 @@ export const PAPER: PaperMetadata = {
   repositoryUrl: "https://github.com/ConsoleMangena/sitesurveyor-framework",
   siteUrl: "https://sitesurveyor.tech",
   abstract:
-    "A reference implementation of an evidence-anchoring record for professional " +
-    "service work: projects, jobs, quotes, invoices, evidence and payments kept in one " +
-    "tenant-scoped PostgreSQL workspace guarded by row-level security, with wallet " +
-    "sign-in, stablecoin settlement and a wallet-signed SHA-256 anchor for each " +
-    "delivered file recorded in an append-only ledger. An AI assistant reaches the same " +
-    "records only through a typed, allowlisted tool surface, reads its own writes back " +
-    "and confirms destructive operations. The raster engine that produces most of the " +
-    "anchored files runs in a desktop sandbox and appears as an appendix to the " +
-    "accompanying paper; the service marketplace earlier versions of this software " +
-    "shipped has been removed from the schema rather than hidden.",
+    "A field survey leaves a trail: a quote, a crew schedule, observations, " +
+    "photographs, CAD drawings, an invoice, a payment. In most practices that " +
+    "trail is broken across paper field books, spreadsheets, shared drives and " +
+    "separate accounting software, so the deliverable handed to a client can no " +
+    "longer be tied to the record it came from. We built SiteSurveyor to close " +
+    "that gap, and this paper reports it as a security-engineering problem " +
+    "rather than a geospatial one: who can reach a record, what a third party " +
+    "can verify about a file once it leaves, and how much a model may do to the " +
+    "record unattended. The system is an open-source reference architecture, " +
+    "released as a multi-tenant workspace where projects, jobs, quotes, " +
+    "invoices, evidence and payments share one PostgreSQL database guarded by " +
+    "row-level security. Confidential files stay off-chain. Solana is used only " +
+    "where the database cannot give the guarantee on its own: wallet sign-in, " +
+    "stablecoin settlement, and wallet-signed SHA-256 digests that let a third " +
+    "party confirm a file is byte-identical to the one anchored, without seeing " +
+    "its contents. Every anchoring attempt, success or failure, lands in an " +
+    "append-only ledger whose chain-reached rows database triggers refuse to " +
+    "delete, reset or reassign. An AI assistant works the same records through " +
+    "a typed, allowlisted tool surface, reads back what it wrote, and asks " +
+    "before deleting anything. This paper gives the design, maps the " +
+    "cybersecurity risks of surveying practice onto the controls that answer " +
+    "them, states plainly what an anchored digest does not prove, and lists the " +
+    "automated checks (1,392 TypeScript tests, 173 edge-function test cases, " +
+    "272 engine tests, 38 protocol-server tests and 53 model-contract checks, " +
+    "at commit f882cae) that hold those claims to account. Three pieces are " +
+    "meant to be lifted out and reused: the tenant-scoped data core, the " +
+    "anchoring service, and the allowlisted agent tool surface.",
 };

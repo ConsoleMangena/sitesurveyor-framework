@@ -21,8 +21,8 @@ authors:
 repository-code: "https://github.com/ConsoleMangena/sitesurveyor-framework"
 url: "https://sitesurveyor.tech"
 license: MIT
-version: 0.1.0
-date-released: "2026-11-16"
+version: 2.3.0
+date-released: "2026-12-16"
 keywords:
   - surveying
   - software provenance
@@ -40,3 +40,30 @@ preferred-citation:
       given-names: Consolation
   year: 2026
   url: "https://sitesurveyor.tech/paper/sitesurveyor-preprint.pdf"
+  abstract: >-
+    A field survey leaves a trail: a quote, a crew schedule, observations,
+    photographs, CAD drawings, an invoice, a payment. In most practices that
+    trail is broken across paper field books, spreadsheets, shared drives and
+    separate accounting software, so the deliverable handed to a client can no
+    longer be tied to the record it came from. We built SiteSurveyor to close
+    that gap, and this paper reports it as a security-engineering problem rather
+    than a geospatial one: who can reach a record, what a third party can verify
+    about a file once it leaves, and how much a model may do to the record
+    unattended. The system is an open-source reference architecture, released as
+    a multi-tenant workspace where projects, jobs, quotes, invoices, evidence
+    and payments share one PostgreSQL database guarded by row-level security.
+    Confidential files stay off-chain. Solana is used only where the database
+    cannot give the guarantee on its own: wallet sign-in, stablecoin settlement,
+    and wallet-signed SHA-256 digests that let a third party confirm a file is
+    byte-identical to the one anchored, without seeing its contents. Every
+    anchoring attempt, success or failure, lands in an append-only ledger whose
+    chain-reached rows database triggers refuse to delete, reset or reassign. An
+    AI assistant works the same records through a typed, allowlisted tool
+    surface, reads back what it wrote, and asks before deleting anything. This
+    paper gives the design, maps the cybersecurity risks of surveying practice
+    onto the controls that answer them, states plainly what an anchored digest
+    does not prove, and lists the automated checks (1,392 TypeScript tests, 173
+    edge-function test cases, 272 engine tests, 38 protocol-server tests and 53
+    model-contract checks, at commit f882cae) that hold those claims to account.
+    Three pieces are meant to be lifted out and reused: the tenant-scoped data
+    core, the anchoring service, and the allowlisted agent tool surface.
