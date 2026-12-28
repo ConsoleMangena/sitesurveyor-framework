@@ -142,6 +142,34 @@ export interface ListedObject {
 export interface ListResult {
   objects: ListedObject[];
   commonPrefixes: string[];
+  /**
+   * Present and true only when a bounded listing (maxPages) stopped before
+   * the provider's listing was exhausted. Absent otherwise, so unbounded
+   * results keep their exact previous shape.
+   */
+  truncated?: boolean;
+}
+
+export interface ListOptions {
+  delimiter?: string;
+  /** Provider-side per-page bound, sent as the S3 `max-keys` query parameter. */
+  maxKeys?: number;
+  /**
+   * Hard cap on the number of list requests. When the cap is reached while
+   * the provider still reports truncation, pagination stops and the result
+   * is marked `truncated: true`. Without this option, listing follows
+   * continuation tokens until complete (the historical behavior, kept for
+   * backup/restore/retention which need complete listings).
+   */
+  maxPages?: number;
+}
+
+/** Bounds must be positive integers; validated before any request is sent. */
+function validateListBound(name: string, value: number | undefined): void {
+  if (value === undefined) return;
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`listObjects ${name} must be a positive integer, got ${value}`);
+  }
 }
 
 function decodeXmlEntities(text: string): string {
@@ -288,11 +316,20 @@ export class S3Client {
    * List objects under a prefix, following continuation tokens until the
    * listing is complete. With delimiter set, commonPrefixes contains the
    * "folders" directly under the prefix.
+   *
+   * Bounded mode: pass maxKeys (provider-side per-page bound) and/or
+   * maxPages (hard request cap). When maxPages stops the walk early, the
+   * result carries `truncated: true` so the caller knows the listing is
+   * partial; the continuation token is never followed past the cap.
    */
-  async listObjects(prefix: string, options: { delimiter?: string } = {}): Promise<ListResult> {
+  async listObjects(prefix: string, options: ListOptions = {}): Promise<ListResult> {
+    validateListBound("maxKeys", options.maxKeys);
+    validateListBound("maxPages", options.maxPages);
     const objects: ListedObject[] = [];
     const commonPrefixes: string[] = [];
     let token: string | undefined;
+    let pages = 0;
+    let truncated = false;
     do {
       const query: [string, string][] = [
         ["list-type", "2"],
@@ -300,18 +337,28 @@ export class S3Client {
         ["encoding-type", "url"],
       ];
       if (options.delimiter) query.push(["delimiter", options.delimiter]);
+      if (options.maxKeys !== undefined) {
+        query.push(["max-keys", String(options.maxKeys)]);
+      }
       if (token) query.push(["continuation-token", token]);
       const response = await this.request("GET", `/${this.settings.bucket}`, query, null);
       const xml = await response.text();
       const page = parseListObjectsXml(xml);
       objects.push(...page.objects);
       commonPrefixes.push(...page.commonPrefixes);
+      pages++;
       token = page.truncated ? page.nextToken : undefined;
       if (page.truncated && !token) {
         throw new Error("S3 listing is truncated but returned no continuation token");
       }
+      if (token && options.maxPages !== undefined && pages >= options.maxPages) {
+        // Request cap reached: stop rather than following the continuation
+        // token, and report the listing as partial.
+        truncated = true;
+        token = undefined;
+      }
     } while (token);
-    return { objects, commonPrefixes };
+    return truncated ? { objects, commonPrefixes, truncated: true } : { objects, commonPrefixes };
   }
 
   /** Delete up to 1000 keys per request, batching larger sets. */

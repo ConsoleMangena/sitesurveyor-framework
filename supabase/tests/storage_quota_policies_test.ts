@@ -120,6 +120,13 @@ const SCHEMA = `
     ) * 1048576;
   $$;
 
+  -- RLS must be enabled on storage.objects for the policies to bind when we
+  -- SET ROLE. The migration no longer issues ALTER TABLE ... ENABLE ROW LEVEL
+  -- SECURITY on storage.objects (Supabase owns the table and already enables
+  -- RLS; the ALTER fails with SQLSTATE 42501 on a fresh stack), so the test
+  -- fixture enables it here.
+  alter table storage.objects enable row level security;
+
   -- Grant the roles the privileges Supabase grants them, so that RLS (not
   -- missing privileges) is what allows or denies each operation.
   grant usage on schema storage to anon, authenticated, service_role;
@@ -351,6 +358,131 @@ Deno.test("storage RLS policies for workspace-private and workspace-public", asy
         "delete from storage.objects where bucket_id = 'workspace-public' and name = $1",
         [`${WS_A}/my-public.pdf`],
       );
+      await resetRole(db);
+    });
+
+    await t.step("member INSERT with an uppercase-UUID prefix is rejected by WITH CHECK", async () => {
+      await actAs(db, "authenticated", MEMBER_A);
+      // WS_A in uppercase. path_first_segment_uuid parses it (case-insensitive)
+      // and MEMBER_A is a member of WS_A, so the membership check passes — but
+      // the canonical-prefix regex requires lowercase, so the write is rejected.
+      const upperA = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+      // First make MEMBER_A a member of the workspace matching that UUID.
+      await resetRole(db);
+      await db.query("insert into public.workspaces (id, name) values ($1, 'Upper') on conflict (id) do nothing", [upperA.toLowerCase()]);
+      await db.query(
+        "insert into public.workspace_members (workspace_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing",
+        [upperA.toLowerCase(), MEMBER_A],
+      );
+      await actAs(db, "authenticated", MEMBER_A);
+
+      await assertRejects(
+        () =>
+          db.query(
+            "insert into storage.objects (bucket_id, name, metadata) values ('workspace-private', $1, $2)",
+            [`${upperA}/evil-upper.pdf`, JSON.stringify({ size: 1 * MB })],
+          ),
+        Error,
+        "row-level security",
+        "uppercase UUID prefix must be rejected by the canonical-prefix WITH CHECK",
+      );
+      await resetRole(db);
+    });
+
+    await t.step("member INSERT with a bare UUID (no slash) is rejected by WITH CHECK", async () => {
+      await actAs(db, "authenticated", MEMBER_A);
+      // Name is exactly the workspace UUID with no `/` suffix. Membership
+      // check passes (path_first_segment_uuid returns the UUID), but the
+      // canonical prefix requires a trailing slash.
+      await assertRejects(
+        () =>
+          db.query(
+            "insert into storage.objects (bucket_id, name, metadata) values ('workspace-private', $1, $2)",
+            [WS_A, JSON.stringify({ size: 1 * MB })],
+          ),
+        Error,
+        "row-level security",
+        "bare UUID without slash must be rejected",
+      );
+      await resetRole(db);
+    });
+
+    await t.step("member INSERT with a non-UUID first segment is rejected by WITH CHECK", async () => {
+      await actAs(db, "authenticated", MEMBER_A);
+      await assertRejects(
+        () =>
+          db.query(
+            "insert into storage.objects (bucket_id, name, metadata) values ('workspace-private', $1, $2)",
+            ["not-a-uuid/file.pdf", JSON.stringify({ size: 1 * MB })],
+          ),
+        Error,
+        "row-level security",
+      );
+      await resetRole(db);
+    });
+
+    await t.step("member UPDATE to a noncanonical name is rejected by WITH CHECK", async () => {
+      // Seed a canonical object as superuser, then try to rename it to an
+      // uppercase-UUID name as the member. The USING side sees the row
+      // (membership-based), but the WITH CHECK rejects the new noncanonical name.
+      // Set up the uppercase UUID's lowercase-form workspace and membership
+      // explicitly (idempotent) so this step does not depend on earlier steps:
+      // the membership clause then passes and only the canonical-prefix regex
+      // can be what rejects the write.
+      const upperA = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+      const lowerA = upperA.toLowerCase();
+      await db.query("insert into public.workspaces (id, name) values ($1, 'Upper') on conflict (id) do nothing", [lowerA]);
+      await db.query(
+        "insert into public.workspace_members (workspace_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing",
+        [lowerA, MEMBER_A],
+      );
+      await seedObject(db, "workspace-private", `${WS_A}/rename-me.pdf`, 1 * MB);
+      await actAs(db, "authenticated", MEMBER_A);
+      await assertRejects(
+        () =>
+          db.query(
+            "update storage.objects set name = $1 where bucket_id = 'workspace-private' and name = $2",
+            [`${upperA}/renamed.pdf`, `${WS_A}/rename-me.pdf`],
+          ),
+        Error,
+        "row-level security",
+        "UPDATE to a noncanonical name must be rejected by WITH CHECK",
+      );
+      await resetRole(db);
+      // Clean up.
+      await db.query("delete from storage.objects where bucket_id = 'workspace-private' and name = $1", [`${WS_A}/rename-me.pdf`]);
+    });
+
+    await t.step("legacy uppercase-UUID objects can still be read and deleted by members", async () => {
+      // Seed a legacy object with an uppercase-UUID name as superuser.
+      const upperA = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+      const lowerA = upperA.toLowerCase();
+      await db.query("insert into public.workspaces (id, name) values ($1, 'Legacy') on conflict (id) do nothing", [lowerA]);
+      await db.query(
+        "insert into public.workspace_members (workspace_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing",
+        [lowerA, MEMBER_A],
+      );
+      await seedObject(db, "workspace-private", `${upperA}/legacy-file.pdf`, 5 * MB);
+
+      await actAs(db, "authenticated", MEMBER_A);
+      // SELECT policy is membership-based (path_first_segment_uuid is
+      // case-insensitive), so the member can read the legacy object.
+      const rows = await db.query<{ name: string }>(
+        "select name from storage.objects where bucket_id = 'workspace-private' and name = $1",
+        [`${upperA}/legacy-file.pdf`],
+      );
+      assertEquals(rows.rows.length, 1, "member can read legacy uppercase-UUID object");
+
+      // DELETE policy is also membership-based, so the member can remove it.
+      await db.query(
+        "delete from storage.objects where bucket_id = 'workspace-private' and name = $1",
+        [`${upperA}/legacy-file.pdf`],
+      );
+      const after = await db.query<{ name: string }>(
+        "select name from storage.objects where bucket_id = 'workspace-private' and name = $1",
+        [`${upperA}/legacy-file.pdf`],
+      );
+      assertEquals(after.rows.length, 0, "member can delete legacy uppercase-UUID object");
       await resetRole(db);
     });
 

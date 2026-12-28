@@ -12,8 +12,11 @@ built-ins only), so the tests need no install and make **no network calls**.
 > Supabase project or S3-compatible bucket has been contacted. The SigV4
 > signer is pinned to AWS's published example signature, but that does not
 > prove end-to-end behavior against any specific provider. Before relying on
-> the schedule, run a manual `--dry-run`, then a small real backup and
-> restore against your own project and destination (see
+> the schedule, follow the
+> [staged rollout](#staged-rollout-do-these-in-order-before-relying-on-the-schedule):
+> offline doctor, read-only live doctor, a small real backup, a restore
+> dry-run, then a scratch-project restore drill against your own project and
+> destination (see also
 > [Recovery limitations](#recovery-limitations-read-before-you-rely-on-this)).
 
 The backup defaults to *all* buckets returned by the Storage API, including the
@@ -23,6 +26,16 @@ six current workspace buckets: `workspace-private`, `workspace-public`,
 `20270108000000_workspace_storage_quota_all_buckets.sql` also declares reviewed
 RLS policies for all six buckets and stops for manual review if it finds an
 unrecognized Storage policy. Buckets created later are included automatically.
+
+> **Quota migration note:** the workspace quota migration
+> (`20270108000000_workspace_storage_quota_all_buckets.sql`) is maintained
+> separately from this runbook; treat the migration file as authoritative
+> for usage attribution and indexing. It documents that no custom index is
+> created on `storage.objects` (the platform does not permit one) and that
+> whether the platform's own indexes serve the quota usage queries as an
+> index range scan rather than a sequential scan is **not yet verified** —
+> check the query plan on the live project before relying on quota
+> performance at scale.
 
 ---
 
@@ -132,6 +145,10 @@ BACKUP_S3_ENDPOINT=https://minio.example.com BACKUP_S3_REGION=us-east-1
 ## Commands
 
 ```bash
+# Preflight doctor: offline checks (no network), then read-only live checks
+npm run storage:doctor
+npm run storage:doctor -- --live
+
 # Back up all buckets (encrypted; requires BACKUP_ENCRYPTION_PASSPHRASE)
 node scripts/supabase-storage-backup/backup.ts
 # or: npm run storage:backup
@@ -169,6 +186,96 @@ Run the tests (mocks/fixtures only, no network):
 node --test "scripts/supabase-storage-backup/test/*.test.ts"
 # or: npm run storage:backup:test
 ```
+
+## Preflight doctor (`doctor.ts`)
+
+`doctor.ts` is a redaction-safe preflight for this tool. It prints variable
+**names**, never values, and sweeps every line of output through a redactor
+that replaces the values of `SUPABASE_SERVICE_ROLE_KEY`,
+`BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`,
+`BACKUP_S3_SESSION_TOKEN` and `BACKUP_ENCRYPTION_PASSPHRASE` (raw and
+URL-encoded forms) with `***`, so remote error messages cannot leak
+credentials into logs.
+
+- **Offline mode (default, no network):** validates the Node version
+  (>= 22.18 for built-in TypeScript type stripping; CI pins 22.24.0), that
+  all required variables are set, that `SUPABASE_URL` and
+  `BACKUP_S3_ENDPOINT` are host-only http(s) URLs (an S3 endpoint path
+  component **fails**, mirroring config validation; a `SUPABASE_URL` path
+  only warns), and whether `BACKUP_ENCRYPTION_PASSPHRASE` is configured
+  (missing = fail, because backups refuse to run unencrypted).
+- **`--live` mode (read-only):** additionally calls Supabase `listBuckets`
+  and a **single bounded** S3 `ListObjectsV2` page (delimiter,
+  `max-keys=1000`, at most one request — continuation tokens are never
+  followed, so preflight cost stays constant no matter how large the backup
+  history grows) under the backup prefix, reporting the bucket count and the
+  backup ids visible in that page. A partial first page is reported as
+  "at least N backups visible" without claiming a newest backup (S3 lists
+  lexicographically, so a first page holds the oldest ids). It **never**
+  uploads, downloads payloads, deletes, creates buckets or restores; the
+  mocked tests (`test/doctor.test.ts`) assert that every request it makes
+  is a GET with an empty body and that the S3 listing is exactly one
+  bounded request (pagination is not followed). Live checks are skipped
+  when an offline check fails.
+
+Exit codes: `0` = no failing check, `1` = at least one failure, `2` = usage
+error.
+
+```bash
+npm run storage:doctor          # offline only
+npm run storage:doctor -- --live # offline + read-only live checks
+```
+
+## Staged rollout (do these in order before relying on the schedule)
+
+The tool is mock-tested only; each stage is a gate for the next. Do not skip
+to the schedule.
+
+1. **Offline doctor.** Run `npm run storage:doctor` locally with the real
+   environment variables loaded (never commit them). Fix every FAIL.
+2. **Read-only live doctor.** Run `npm run storage:doctor -- --live`.
+   Confirms the service role key can list buckets and the S3 credentials can
+   list the destination prefix, without writing anything.
+3. **Small real backup.** `node scripts/supabase-storage-backup/backup.ts
+   --buckets=<one-small-bucket>` (encrypted). Verify in the destination
+   console that `<prefix>/<backupId>/manifest.json.enc` and the objects
+   appear.
+4. **Restore dry-run.** `node scripts/supabase-storage-backup/restore.ts
+   --backup=<id>` (no `--apply`). Read the plan; it must list exactly what
+   you expect and change nothing.
+5. **Scratch-project restore drill.** Restore into a scratch/empty Supabase
+   project (or disposable buckets) with `--apply`, then verify object bytes,
+   sizes and hashes, and re-apply Storage RLS policies (see
+   [Restore scope](#restore-scope-data-not-security-policies)). A backup
+   that has never been restored is an assumption, not a backup.
+6. **Enable the schedule.** Only now push the workflow to the default branch
+   (or re-enable it) with every required secret set, and watch the first few
+   scheduled runs. Until then, keep the workflow disabled or unmerged;
+   missing secrets fail visibly rather than silently.
+
+## Cost model: full backups multiply bytes
+
+Every run is a **full** backup (no incremental copy or deduplication), so
+budget with:
+
+```text
+destination storage      ≈ total source bytes × retention copies kept
+egress per backup run    ≈ total source bytes (downloaded from Supabase;
+                           counts against the Pro plan's egress allowance)
+egress per restore       ≈ bytes actually restored (downloaded from the
+                           destination provider)
+provider charges         ≈ storage $/GB-month × stored GB
+                           + egress $/GB × transferred GB
+                           + request charges (PUT/GET/LIST per object)
+```
+
+Worked example with placeholder rates (substitute your provider's prices):
+40 GB of source objects, daily schedule, 30 copies retained → ~1.2 TB stored
+(40 GB × 30) and ~40 GB of source egress per run (~1.2 TB/month). If
+retention is never applied, copies grow without bound (one per run), so
+decide the keep count before enabling the schedule. Check both sides: the
+Supabase project's egress allowance (see `SUPABASE_PRO_OPERATIONS.md`) and
+the destination provider's storage/egress/request prices.
 
 ## Encryption format
 
@@ -209,6 +316,12 @@ on top of it and does not depend on it.
 - The **backup job** checks all required secrets up front; if any is absent it
   **fails clearly** with a summary note, so an unconfigured schedule cannot
   look like a successful backup.
+- After the secrets check and **before any real backup**, the backup job runs
+  a **read-only doctor preflight** (`doctor.ts --live`): Supabase
+  `listBuckets` plus one bounded S3 `ListObjectsV2` page (`max-keys=1000`,
+  single request, pagination not followed) under the backup prefix. It never
+  uploads, deletes, creates buckets or restores, and it fails the job before
+  any write when a check fails.
 - Manual and scheduled runs are **serialized** through a workflow concurrency
   group so they cannot write or prune the same backup prefix simultaneously.
 - `BACKUP_ENCRYPTION_PASSPHRASE` is a **required** secret there; the workflow
@@ -220,6 +333,29 @@ Required repository secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`,
 `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`,
 `BACKUP_ENCRYPTION_PASSPHRASE` (optional: `BACKUP_S3_SESSION_TOKEN`).
+
+## Monitoring, rollback and disabling the schedule
+
+- **Workflow runs:** watch the Actions tab. The backup job fails visibly when
+  secrets are missing, when the read-only preflight fails, or when the backup
+  itself errors; a broken configuration cannot produce a silently "successful"
+  run.
+- **Destination:** occasionally list `<prefix>/` in the provider console and
+  confirm a new `<backupId>/manifest.json.enc` appears after each scheduled
+  run, and that old copies disappear only after an explicit
+  `--apply-retention` run.
+- **Restore drills:** quarterly at minimum (see the checklist in
+  `SUPABASE_PRO_OPERATIONS.md`); record which backup id was restored and what
+  was verified.
+- **Disable the schedule (rollback):** in the GitHub Actions tab, select the
+  workflow and use **Disable workflow** (a manual dashboard step), or remove
+  the `schedule:` trigger / the workflow file through a pull request. Existing
+  backups in the destination are untouched and remain restorable with
+  `restore.ts`. Clearing the secrets instead makes every run fail visibly,
+  which is noisier but also safe.
+- **Roll back a bad backup:** restore from an earlier `<backupId>`
+  (`restore.ts --backup=<id> --apply`); never delete destination objects
+  by hand outside an explicit `--apply-retention` run.
 
 ## Restore scope: data, not security policies
 

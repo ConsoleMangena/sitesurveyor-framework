@@ -123,6 +123,7 @@ Review monthly in the dashboard. "Included/overage" figures are from
 | Auth MAU | Monthly active users against the plan's included allowance | Check the current allowance on the pricing page/dashboard; `PRICING.md` does not record it | None |
 | Realtime | Concurrent connections and message volume | Check current plan limits in the dashboard | None |
 | Edge Functions | Invocations, duration and errors for the 10 functions in `supabase/functions/` | Check current plan limits in the dashboard | Function source lives in the repo; deployment is `npm run functions:deploy`, run by a developer, not CI |
+| Storage backup runs | GitHub Actions workflow run status; destination prefix listing shows a new `<backupId>/` per run | Destination provider storage/egress/request charges (cost formula in `STORAGE_BACKUP_RESTORE.md`) | `npm run storage:doctor -- --live` (read-only); the workflow runs it as a preflight before every real backup |
 
 The dashboard does not email you about any of this unless the alerts in
 section 5 are configured, so put the monthly review on a calendar.
@@ -183,18 +184,85 @@ The migration declares reviewed RLS policies for all six buckets and resets all
 21 recognized policy definitions, so a broad policy cannot survive by reusing a
 known name. Its preflight stops for manual review if it finds **any unrecognized
 `storage.objects` policy**, including a broad `using (true)` policy that names
-no bucket; do not bypass that guard. Attribution follows the RLS UUID parser, so
-legacy mixed-case or bare-UUID object names may now be counted; review workspace
-usage after applying. Quota writes use an expression index and an `AFTER`
-trigger with a per-workspace advisory lock under `READ COMMITTED` (the Supabase
-default). Index creation and RLS alteration can take
-`ACCESS EXCLUSIVE` locks on `storage.objects`; plan a maintenance window for a
-large live table. PGlite tests cover policies, upserts and lock acquisition,
+no bucket; do not bypass that guard. Attribution and indexing behavior are owned by the migration file itself
+(`20270108000000_workspace_storage_quota_all_buckets.sql`), which is
+maintained separately from this runbook — treat it as authoritative. As that
+file documents: usage attribution follows a canonical lowercase UUID prefix
+(legacy mixed-case or bare-UUID object names are not counted), no custom
+index is created on `storage.objects` (the platform does not permit one),
+and whether the platform's own indexes serve the quota SUM queries as an
+index range scan rather than a sequential scan is **not yet verified** —
+check the query plan on the live project (for example with `EXPLAIN`)
+before relying on quota performance at scale, and review workspace usage
+after applying. Quota enforcement uses an `AFTER` trigger with a
+per-workspace advisory lock under `READ COMMITTED` (the Supabase default).
+Policy changes on `storage.objects` can take strong locks; plan a
+maintenance window for a large live table. PGlite tests cover policies, upserts and lock acquisition,
 but a full fresh-stack apply and true multi-connection concurrency still
 require live verification. A real restore drill is also
 required before relying on the backups.
 
+### Staged rollout for the Storage backup schedule [Repo + Manual]
+
+Do these in order; each stage gates the next. The Repo stages are commands
+from `STORAGE_BACKUP_RESTORE.md`; the Manual stages are dashboard steps this
+repository cannot perform.
+
+1. **Offline doctor [Repo]** — `npm run storage:doctor` with the real
+   environment loaded locally. Fix every FAIL (required variables, Node
+   version, host-only http(s) endpoints, encryption configured). Prints
+   variable names only, never values.
+2. **Read-only live doctor [Repo]** — `npm run storage:doctor -- --live`.
+   Read-only only: Supabase `listBuckets` plus one bounded S3
+   `ListObjectsV2` page (`max-keys=1000`, single request, pagination not
+   followed) under the backup prefix; never uploads, deletes, creates
+   buckets or restores.
+3. **Small real backup [Repo]** — one small bucket, encrypted; verify the
+   manifest and objects in the destination console.
+4. **Restore dry-run [Repo]** — `restore.ts --backup=<id>` without `--apply`;
+   read the plan and confirm it changes nothing.
+5. **Scratch-project restore drill [Repo + Manual]** — restore into a
+   scratch Supabase project with `--apply`, verify bytes/sizes/hashes, and
+   re-apply Storage RLS policies. Record the drill in the ops notes; a backup
+   that has never been restored is an assumption.
+6. **Confirm the Pro dashboard basics [Manual]** before the schedule runs
+   unattended: compute size and utilisation (section 2), daily Postgres
+   backups exist and are recent (section 3), the PITR decision is made and
+   recorded (section 4), and Spend Cap plus billing alerts are in the
+   intended state (section 5). The Storage backup does not cover Postgres;
+   both mechanisms must be in place.
+7. **Enable the schedule [Manual]** — set every required repository secret
+   and push/enable the workflow, then watch the first few runs. The workflow
+   runs the read-only doctor as a preflight before every real backup and
+   fails visibly when secrets are missing.
+
+**Cost formula [Repo + Manual]:** every run is a full backup, so destination
+storage ≈ total source bytes × retention copies kept, plus provider charges
+(storage $/GB-month × stored GB, egress $/GB × transferred GB, per-request
+charges); source egress also counts against the Pro plan's allowance
+(section 6). The worked formula lives in `STORAGE_BACKUP_RESTORE.md`
+("Cost model"); review it against current usage before choosing the keep
+count, because unapplied retention grows one copy per run without bound.
+
+**Monitoring and rollback:** watch workflow run status and the destination
+prefix listing (section 6 table); repeat the restore drill quarterly. To stop
+the schedule, disable the workflow in the GitHub Actions tab or remove the
+`schedule:` trigger via pull request — existing backups stay restorable.
+Rolling back a bad backup means restoring an earlier `<backupId>`, never
+hand-deleting destination objects outside an explicit `--apply-retention`
+run.
+
 ## 8. Operational checklist
+
+Before enabling the Storage backup schedule [Repo + Manual] (section 7):
+
+- [ ] Offline doctor passes (`npm run storage:doctor`)
+- [ ] Read-only live doctor passes (`npm run storage:doctor -- --live`)
+- [ ] Small real backup verified in the destination console
+- [ ] Restore dry-run reviewed and scratch-project restore drill recorded
+- [ ] Pro dashboard basics confirmed: compute (section 2), daily DB backups
+      (section 3), PITR decision (section 4), Spend Cap and alerts (section 5)
+- [ ] Cost formula reviewed against current usage (section 7)
 
 Monthly [Manual]:
 

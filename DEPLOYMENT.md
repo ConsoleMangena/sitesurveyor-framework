@@ -159,6 +159,26 @@ backup/restore automation, see [`STORAGE_BACKUP_RESTORE.md`](STORAGE_BACKUP_REST
 Its schedule is daily at 03:41 UTC; configure every required secret before
 pushing the workflow to the default branch. Missing secrets fail visibly.
 
+Roll the Storage backup out in stages, not all at once (full detail in
+`STORAGE_BACKUP_RESTORE.md`, "Staged rollout"): (1) offline doctor
+`npm run storage:doctor` — no network, prints variable names only;
+(2) read-only live doctor `npm run storage:doctor -- --live` — Supabase
+`listBuckets` plus one bounded S3 `ListObjectsV2` page (max 1000 entries,
+single request, no pagination), never any write;
+(3) one small real encrypted backup; (4) a restore dry-run;
+(5) a scratch-project restore drill; only then (6) enable the daily schedule.
+The workflow itself runs the read-only doctor as a preflight before every real
+backup. Budget with the cost formula (total bytes × retention copies kept,
+plus provider storage/egress/request charges; source egress also counts
+against the Pro plan's allowance) before choosing the keep count. To stop the
+schedule later, disable the workflow in the GitHub Actions tab or remove the
+`schedule:` trigger via pull request; existing backups stay restorable, and
+rolling back a bad backup means restoring an earlier backup id. Note: the
+workspace quota migration is maintained separately from this guide; treat
+the migration file in `supabase/migrations/` as authoritative for quota
+attribution and indexing — it documents that index query-plan verification
+on the live project is still pending.
+
 ## Deploying is a CLI action, not a git hook
 
 `release.yml` builds and checks; it does not deploy. Render deploys on push

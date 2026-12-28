@@ -16,6 +16,12 @@ name: Supabase Storage backup
 #   --allow-unencrypted, so it cannot silently create unencrypted backups.
 # - Retention deletes nothing unless the dispatch input apply_retention is
 #   explicitly true.
+# - Before any real backup, a read-only doctor preflight (doctor.ts --live)
+#   re-validates the configuration and performs READ-ONLY list calls only
+#   (Supabase listBuckets, one bounded S3 ListObjectsV2 page under the backup
+#   prefix: max-keys=1000, single request, pagination not followed); it
+#   never uploads, deletes, creates buckets or restores, and it fails the job
+#   before any backup write when a check fails.
 
 on:
   # Run the mock tests for backup-related changes without performing a backup.
@@ -120,6 +126,28 @@ jobs:
             exit 1
           fi
           echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Live preflight (read-only doctor)
+        # READ-ONLY checks only: Supabase listBuckets and one bounded S3
+        # ListObjectsV2 page under the backup prefix (max-keys=1000, single
+        # request, pagination not followed). Never uploads, deletes,
+        # creates buckets or restores. Fails the job before any real
+        # backup write when a check fails.
+        if: steps.secrets.outputs.available == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_S3_SESSION_TOKEN: ${{ secrets.BACKUP_S3_SESSION_TOKEN }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/supabase-storage-backup/doctor.ts --live
 
       - name: Run backup
         if: steps.secrets.outputs.available == 'true'

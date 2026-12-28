@@ -148,6 +148,8 @@ test("listObjects follows continuation tokens and decodes url-encoded keys", asy
     { key: "a b.txt", size: 3 },
     { key: "c.txt", size: 5 },
   ]);
+  // Unbounded listings keep their exact previous shape (no truncated flag).
+  assert.equal(result.truncated, undefined);
   assert.equal(mock.requests.length, 2);
   const secondUrl = new URL(mock.requests[1].url);
   assert.equal(secondUrl.searchParams.get("continuation-token"), "tok en");
@@ -170,6 +172,110 @@ test("listObjects with delimiter returns common prefixes", async () => {
   ]);
   const url = new URL(mock.requests[0].url);
   assert.equal(url.searchParams.get("delimiter"), "/");
+});
+
+test("listObjects sends maxKeys as the max-keys query parameter", async () => {
+  const mock = createMockFetch(() => ({
+    status: 200,
+    body: "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+  }));
+  const client = new S3Client(SETTINGS, mock.fetchImpl);
+  const result = await client.listObjects("prefix/", { maxKeys: 1000 });
+  assert.equal(mock.requests.length, 1);
+  const url = new URL(mock.requests[0].url);
+  assert.equal(url.searchParams.get("max-keys"), "1000");
+  assert.equal(result.truncated, undefined);
+});
+
+test("listObjects maxPages bounds the request count and never follows pagination", async () => {
+  // The provider always reports more pages; a bounded client must stop.
+  let call = 0;
+  const mock = createMockFetch(() => {
+    call++;
+    return {
+      status: 200,
+      body:
+        "<?xml version=\"1.0\"?><ListBucketResult>" +
+        `<Contents><Key>key-${call}.txt</Key><Size>1</Size></Contents>` +
+        "<IsTruncated>true</IsTruncated>" +
+        `<NextContinuationToken>tok-${call}</NextContinuationToken>` +
+        "</ListBucketResult>",
+    };
+  });
+  const client = new S3Client(SETTINGS, mock.fetchImpl);
+  const result = await client.listObjects("prefix/", { maxKeys: 1000, maxPages: 1 });
+  assert.equal(mock.requests.length, 1, "pagination must not be followed past the cap");
+  assert.equal(result.truncated, true);
+  assert.deepEqual(result.objects, [{ key: "key-1.txt", size: 1 }]);
+  const url = new URL(mock.requests[0].url);
+  assert.equal(url.searchParams.has("continuation-token"), false);
+  assert.equal(url.searchParams.get("max-keys"), "1000");
+});
+
+test("listObjects maxPages=2 stops after two requests on an endless listing", async () => {
+  let call = 0;
+  const mock = createMockFetch(() => {
+    call++;
+    return {
+      status: 200,
+      body:
+        "<ListBucketResult>" +
+        `<Contents><Key>key-${call}.txt</Key><Size>1</Size></Contents>` +
+        "<IsTruncated>true</IsTruncated>" +
+        `<NextContinuationToken>tok-${call}</NextContinuationToken>` +
+        "</ListBucketResult>",
+    };
+  });
+  const client = new S3Client(SETTINGS, mock.fetchImpl);
+  const result = await client.listObjects("prefix/", { maxPages: 2 });
+  assert.equal(mock.requests.length, 2);
+  assert.equal(result.truncated, true);
+  assert.deepEqual(result.objects, [
+    { key: "key-1.txt", size: 1 },
+    { key: "key-2.txt", size: 1 },
+  ]);
+  // The second request carried the first page's continuation token.
+  assert.equal(
+    new URL(mock.requests[1].url).searchParams.get("continuation-token"),
+    "tok-1",
+  );
+});
+
+test("listObjects completing within the bound is not marked truncated", async () => {
+  const mock = createMockFetch(() => ({
+    status: 200,
+    body:
+      "<ListBucketResult>" +
+      "<Contents><Key>a.txt</Key><Size>1</Size></Contents>" +
+      "<IsTruncated>false</IsTruncated></ListBucketResult>",
+  }));
+  const client = new S3Client(SETTINGS, mock.fetchImpl);
+  const result = await client.listObjects("prefix/", { maxKeys: 1000, maxPages: 1 });
+  assert.equal(mock.requests.length, 1);
+  assert.equal(result.truncated, undefined);
+  assert.deepEqual(result.objects, [{ key: "a.txt", size: 1 }]);
+});
+
+test("listObjects rejects invalid bounds before sending any request", async () => {
+  const mock = createMockFetch(() => ({ status: 200, body: "<ListBucketResult/>" }));
+  const client = new S3Client(SETTINGS, mock.fetchImpl);
+  await assert.rejects(
+    () => client.listObjects("p/", { maxKeys: 0 }),
+    /maxKeys must be a positive integer/,
+  );
+  await assert.rejects(
+    () => client.listObjects("p/", { maxKeys: 1.5 }),
+    /maxKeys must be a positive integer/,
+  );
+  await assert.rejects(
+    () => client.listObjects("p/", { maxPages: -1 }),
+    /maxPages must be a positive integer/,
+  );
+  await assert.rejects(
+    () => client.listObjects("p/", { maxPages: 0 }),
+    /maxPages must be a positive integer/,
+  );
+  assert.equal(mock.requests.length, 0);
 });
 
 test("parseListObjectsXml tolerates raw percent signs in keys", () => {

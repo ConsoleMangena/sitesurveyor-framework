@@ -31,6 +31,7 @@
     "ai:memory-check": "node scripts/ai-eval/memory-check.ts",
     "ai:models-check": "node scripts/ai-eval/models-check.ts",
     "ai:rounds-check": "node scripts/ai-eval/rounds-check.ts",
+    "storage:doctor": "node scripts/supabase-storage-backup/doctor.ts",
     "storage:backup": "node scripts/supabase-storage-backup/backup.ts",
     "storage:restore": "node scripts/supabase-storage-backup/restore.ts",
     "storage:backup:test": "node --test \"scripts/supabase-storage-backup/test/*.test.ts\""

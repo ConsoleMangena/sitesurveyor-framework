@@ -12,17 +12,46 @@
 --   survey-deliverables   {workspace_id}/{run_id}/{filename}            worker (service role)
 --   workspace-artifacts   {workspace_id}/{kind}/{site}/{cache}/{file}   engine + members
 --
--- Attribution intentionally follows the same UUID parser the RLS policies use
--- (`public.path_first_segment_uuid`), which accepts case-insensitive and
--- bare-UUID first segments. Objects whose first segment is not a UUID return
--- null from that function and match no workspace: they are deliberately
--- excluded from both usage accounting and enforcement, charged to no one.
--- Because attribution follows the RLS parser rather than the old case-sensitive
--- `LIKE '<uuid>/%'` prefix match, usage can change for legacy objects whose
--- names the parser accepts (uppercase or mixed-case UUID forms) but the old
--- case-sensitive LIKE pattern would not have matched. PostgreSQL's ::uuid cast
--- also accepts uppercase and bare UUID strings, so the parser is not stricter
--- than a cast — the difference is versus the old LIKE-based matching.
+-- ── Attribution: canonical lowercase UUID prefix ───────────────────────────
+--
+-- Objects are attributed to a workspace by a canonical lowercase UUID first
+-- path segment followed by `/`: `name LIKE '<workspace_id>::text || "/%'"`.
+-- This matches the pre-existing usage behavior (the original quota trigger
+-- used the same case-sensitive LIKE prefix match) and needs no custom
+-- expression index on storage.objects, which Supabase does not permit (the
+-- table is owned by supabase_storage_admin).
+--
+-- Legacy limitations, stated honestly:
+--
+--   * Objects whose first segment is an UPPERCASE or mixed-case UUID are NOT
+--     counted. The old `path_first_segment_uuid` parser accepted them
+--     (case-insensitive regex); the canonical prefix match does not.
+--   * Objects whose name is a bare UUID with no `/` suffix are NOT counted.
+--   * Objects whose first segment is not a UUID at all are NOT counted.
+--
+-- All three categories are "legacy" objects: they are charged to no one,
+-- excluded from both usage accounting and enforcement. Member INSERT and
+-- UPDATE WITH CHECK policies now require the canonical prefix, so new member
+-- writes cannot create additional uncounted objects. SELECT and DELETE
+-- policies remain membership-based (via `path_first_segment_uuid`, which is
+-- case-insensitive) so legacy objects can still be read and removed by
+-- members.
+--
+-- Enforcement change, stated explicitly: service-role writes that bypass RLS
+-- with a noncanonical name pass through the trigger uncounted, and this is a
+-- deliberate change from the old BEFORE trigger in
+-- 20261103120000_billing_credits.sql, not merely a match of the old usage
+-- accounting. That trigger attributed names via
+-- `(string_to_array(name, '/'))[1]::uuid`, and PostgreSQL's uuid cast accepts
+-- uppercase and bare UUID forms, so the old trigger DID quota-check
+-- uppercase/mixed-case/bare-UUID writes — its check included the new row's
+-- bytes — even though the old usage SUM never counted those objects. Only
+-- first segments that were not valid UUIDs at all passed through the old
+-- trigger. This migration deliberately does not check noncanonical writes:
+-- member writes are already blocked by the canonical-prefix WITH CHECK
+-- policies, and the only remaining noncanonical writers are the trusted
+-- service-role paths (survey worker, engine), which are trusted not to abuse
+-- the uncounted pass-through.
 --
 -- The 500 MB base allowance plus active purchased add-ons
 -- (`public.workspace_storage_limit_bytes`) is unchanged.
@@ -46,10 +75,15 @@
 --    service role) and no member delete policy for workspace-artifacts (the
 --    engine prunes with the service role).
 --
--- 3. An expression index on (bucket_id, path_first_segment_uuid(name)) so the
---    quota SUM queries do not seq-scan every object in the table.
+--    Member INSERT policies and the WITH CHECK side of member UPDATE policies
+--    additionally require the canonical lowercase UUID prefix (first segment
+--    matching `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
+--    followed by `/`), so new member writes are always counted. The USING side
+--    of UPDATE policies and all SELECT/DELETE policies remain membership-based
+--    so legacy objects can still be read, updated toward a canonical name, and
+--    removed.
 --
--- 4. The quota enforcement trigger moves from BEFORE to AFTER INSERT/UPDATE.
+-- 3. The quota enforcement trigger moves from BEFORE to AFTER INSERT/UPDATE.
 --    The AFTER design takes a transaction-scoped advisory lock keyed by
 --    workspace id, then reads the post-write total (which includes the row
 --    just written). Concurrent uploads to the same workspace serialize on the
@@ -81,6 +115,22 @@
 --    DELETE fires no trigger (deletes are not in the trigger's event list),
 --    so a client performing a move as INSERT-then-DELETE relies on the
 --    destination check alone.
+--
+-- ── No ALTER or custom INDEX on storage.objects ─────────────────────────────
+--
+-- Supabase manages storage.objects as supabase_storage_admin. RLS is already
+-- enabled on the table by the platform, and custom ALTER/INDEX statements are
+-- not permitted (they fail with SQLSTATE 42501 `must be owner of table
+-- objects` on a fresh stack). This migration therefore declares only policies,
+-- functions, and a trigger on storage.objects — no ALTER, no CREATE INDEX.
+--
+-- Index/query-plan status, stated honestly: this migration creates no index
+-- and does not verify one. Whether the canonical-prefix SUM queries
+-- (`bucket_id = any(...)` + `name LIKE '<uuid>/%'`) are served by an index
+-- range scan or a sequential scan on a given Supabase version depends on that
+-- version's storage.objects index definitions and the column collation, none
+-- of which this migration controls or has verified. No index usage is claimed
+-- here; only the absence of custom index/ALTER statements is guaranteed.
 
 -- ── 0. Preflight guard: unknown policies on storage.objects ─────────────────
 --
@@ -160,18 +210,25 @@ $$;
 -- Idempotent: on a fresh database these create the buckets; on the live
 -- database they align the public flag with the intended visibility. The other
 -- four covered buckets are created by their original migrations.
+--
+-- Note: RLS on storage.objects is already enabled by the Supabase platform
+-- (the table is owned by supabase_storage_admin). This migration does not
+-- issue `alter table storage.objects enable row level security` — it would
+-- fail with SQLSTATE 42501 on a fresh stack.
 insert into storage.buckets (id, name, public)
 values
   ('workspace-private', 'workspace-private', false),
   ('workspace-public', 'workspace-public', true)
 on conflict (id) do update set public = excluded.public;
 
-alter table storage.objects enable row level security;
-
 -- ── 2. RLS policies: workspace-private (4) ──────────────────────────────────
 --
 -- Private bucket: only active members of the workspace named by the first
 -- path segment can read or write. Anonymous users have no access at all.
+-- INSERT and UPDATE WITH CHECK additionally require the canonical lowercase
+-- UUID prefix so every new member write is quota-counted. SELECT, DELETE,
+-- and the UPDATE USING side remain membership-based so legacy objects (e.g.
+-- uppercase-UUID names) can still be read and removed.
 drop policy if exists "workspace_private_member_select" on storage.objects;
 create policy "workspace_private_member_select"
   on storage.objects for select
@@ -188,6 +245,7 @@ create policy "workspace_private_member_insert"
   with check (
     bucket_id = 'workspace-private'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "workspace_private_member_update" on storage.objects;
@@ -201,6 +259,7 @@ create policy "workspace_private_member_update"
   with check (
     bucket_id = 'workspace-private'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "workspace_private_member_delete" on storage.objects;
@@ -215,7 +274,8 @@ create policy "workspace_private_member_delete"
 -- ── 3. RLS policies: workspace-public (4) ───────────────────────────────────
 --
 -- Public bucket: anyone (anonymous or signed-in) can read. Only active
--- members of the workspace named by the first path segment can write.
+-- members of the workspace named by the first path segment can write, and
+-- only under a canonical lowercase UUID prefix.
 drop policy if exists "workspace_public_read" on storage.objects;
 create policy "workspace_public_read"
   on storage.objects for select
@@ -229,6 +289,7 @@ create policy "workspace_public_member_insert"
   with check (
     bucket_id = 'workspace-public'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "workspace_public_member_update" on storage.objects;
@@ -242,6 +303,7 @@ create policy "workspace_public_member_update"
   with check (
     bucket_id = 'workspace-public'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "workspace_public_member_delete" on storage.objects;
@@ -255,7 +317,8 @@ create policy "workspace_public_member_delete"
 
 -- ── 4. RLS policies: portfolio-media (4) ────────────────────────────────────
 --
--- Definitions reproduced exactly from 20260824140000_portfolio_richer.sql.
+-- Definitions reproduced exactly from 20260824140000_portfolio_richer.sql,
+-- with the canonical-prefix requirement added to member write WITH CHECK.
 -- Public read for anonymous market visitors; member-scoped writes.
 drop policy if exists "portfolio_media_public_read" on storage.objects;
 create policy "portfolio_media_public_read"
@@ -270,6 +333,7 @@ create policy "portfolio_media_member_insert"
   with check (
     bucket_id = 'portfolio-media'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "portfolio_media_member_update" on storage.objects;
@@ -283,6 +347,7 @@ create policy "portfolio_media_member_update"
   with check (
     bucket_id = 'portfolio-media'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "portfolio_media_member_delete" on storage.objects;
@@ -296,7 +361,8 @@ create policy "portfolio_media_member_delete"
 
 -- ── 5. RLS policies: asset-media (4) ────────────────────────────────────────
 --
--- Definitions reproduced exactly from 20260922100000_asset_photos.sql.
+-- Definitions reproduced exactly from 20260922100000_asset_photos.sql,
+-- with the canonical-prefix requirement added to member write WITH CHECK.
 drop policy if exists "asset_media_public_read" on storage.objects;
 create policy "asset_media_public_read"
   on storage.objects for select
@@ -310,6 +376,7 @@ create policy "asset_media_member_insert"
   with check (
     bucket_id = 'asset-media'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "asset_media_member_update" on storage.objects;
@@ -323,6 +390,7 @@ create policy "asset_media_member_update"
   with check (
     bucket_id = 'asset-media'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "asset_media_member_delete" on storage.objects;
@@ -339,7 +407,8 @@ create policy "asset_media_member_delete"
 -- Definitions reproduced exactly from 20261106150000_satellite_surveys.sql
 -- (read) and 20261107080000_survey_cleanup_on_job_delete.sql (delete).
 -- Intentional omission: no member insert policy. The survey worker uploads
--- deliverables with the service-role key, which bypasses RLS.
+-- deliverables with the service-role key, which bypasses RLS. SELECT and
+-- DELETE remain membership-based so legacy deliverables can be read/removed.
 drop policy if exists "survey_deliverables_member_read" on storage.objects;
 create policy "survey_deliverables_member_read"
   on storage.objects for select to authenticated
@@ -359,7 +428,8 @@ create policy "survey_deliverables_member_delete"
 -- ── 7. RLS policies: workspace-artifacts (3) ────────────────────────────────
 --
 -- Definitions reproduced exactly from 20270106000000_workspace_artifacts.sql
--- (read) and 20270107000000_artifact_member_push.sql (write, overwrite).
+-- (read) and 20270107000000_artifact_member_push.sql (write, overwrite), with
+-- the canonical-prefix requirement added to the write/overwrite WITH CHECK.
 -- Intentional omission: no member delete policy. The engine prunes raw
 -- coverage with the service role, as before.
 drop policy if exists "workspace_artifacts_member_read" on storage.objects;
@@ -377,6 +447,7 @@ create policy "workspace_artifacts_member_write"
   with check (
     bucket_id = 'workspace-artifacts'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
 drop policy if exists "workspace_artifacts_member_overwrite" on storage.objects;
@@ -390,18 +461,10 @@ create policy "workspace_artifacts_member_overwrite"
   with check (
     bucket_id = 'workspace-artifacts'
     and public.is_workspace_member(public.path_first_segment_uuid(name))
+    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/'
   );
 
--- ── 8. Expression index for quota queries ───────────────────────────────────
---
--- The quota SUM queries filter on bucket_id = any(...) and
--- path_first_segment_uuid(name) = workspace_id. This index lets PostgreSQL
--- resolve both conditions without seq-scanning every object in the table.
--- path_first_segment_uuid is IMMUTABLE, so it is valid in an index expression.
-create index if not exists storage_objects_quota_workspace_idx
-  on storage.objects (bucket_id, (public.path_first_segment_uuid(name)));
-
--- ── 9. The covered buckets, as a single source of truth ─────────────────────
+-- ── 8. The covered buckets, as a single source of truth ─────────────────────
 create or replace function public.workspace_storage_bucket_ids()
 returns text[]
 language sql
@@ -418,14 +481,18 @@ as $$
 $$;
 
 comment on function public.workspace_storage_bucket_ids() is
-  'Every Storage bucket whose objects are owned by a workspace and count against its storage quota. Ownership comes from the first path segment being the workspace UUID.';
+  'Every Storage bucket whose objects are owned by a workspace and count against its storage quota. Ownership comes from the first path segment being the workspace UUID in canonical lowercase form followed by a slash.';
 
--- ── 10. Usage RPC: same JSONB shape, now counting every covered bucket ──────
+-- ── 9. Usage RPC: same JSONB shape, now counting every covered bucket ───────
 --
--- Objects are attributed by `public.path_first_segment_uuid(name)`, the same
--- function every bucket's RLS policy uses. Objects whose first segment is not
--- a UUID return null from that function and match no workspace, so they are
--- never charged to one.
+-- Objects are attributed by canonical lowercase UUID prefix:
+-- `o.name LIKE p_workspace_id::text || '/%'`. This is the same case-sensitive
+-- prefix match the original quota used, extended to all six covered buckets.
+-- Objects whose names do not start with the canonical lowercase UUID followed
+-- by `/` (uppercase/mixed-case UUIDs, bare UUIDs without a slash, non-UUID
+-- first segments) are legacy: they match no workspace and are charged to no
+-- one. Member write policies require the canonical prefix, so new member
+-- writes are always counted.
 --
 -- `used_bytes` and `file_count` both come from storage.objects so the two
 -- numbers describe the same set of objects. Previously `file_count` read the
@@ -462,7 +529,7 @@ begin
   into v_used_bytes, v_file_count
   from storage.objects o
   where o.bucket_id = any(public.workspace_storage_bucket_ids())
-    and public.path_first_segment_uuid(o.name) = p_workspace_id;
+    and o.name like p_workspace_id::text || '/%';
 
   v_limit_bytes := public.workspace_storage_limit_bytes(p_workspace_id);
   v_limit_mb := v_limit_bytes / 1048576.0;
@@ -497,9 +564,9 @@ end;
 $$;
 
 comment on function public.get_workspace_storage_usage(uuid) is
-  'Returns file storage usage stats for a workspace across all quota-covered buckets. Requires workspace membership.';
+  'Returns file storage usage stats for a workspace across all quota-covered buckets. Requires workspace membership. Counts only objects whose name starts with the canonical lowercase workspace UUID followed by a slash.';
 
--- ── 11. Enforcement: AFTER trigger with per-workspace advisory lock ─────────
+-- ── 10. Enforcement: AFTER trigger with per-workspace advisory lock ─────────
 --
 -- The trigger fires AFTER the row is written, so the post-write total already
 -- includes the row being checked. A transaction-scoped advisory lock keyed by
@@ -516,9 +583,22 @@ comment on function public.get_workspace_storage_usage(uuid) is
 -- data that changes between calls; marking it STABLE or IMMUTABLE would be
 -- incorrect.
 --
+-- Attribution is by canonical lowercase UUID prefix, matching the usage RPC.
+-- A write whose new name does not start with the canonical lowercase UUID
+-- followed by `/` is treated as legacy: it passes through uncounted. This
+-- matches the old usage accounting (which never counted such objects) but is
+-- a deliberate enforcement change from the old BEFORE trigger, which
+-- quota-checked uppercase/bare-UUID writes via its ::uuid cast attribution
+-- (see the header). Member INSERT/UPDATE WITH CHECK policies block new
+-- noncanonical member writes at the RLS layer; this pass-through covers only
+-- trusted service-role writers and legacy rows that predate the
+-- canonical-prefix requirement.
+--
 -- The pre-write total is reconstructed as:
---   post-write total - new row's bytes + old row's bytes (same-workspace UPDATE)
---   post-write total - new row's bytes (INSERT, or cross-workspace move-in)
+--   post-write total - new row's bytes + old row's bytes (same-workspace UPDATE
+--   where the OLD name also had the canonical prefix)
+--   post-write total - new row's bytes (INSERT, cross-workspace move-in, or
+--   move-in from a noncanonical/legacy name that was never counted)
 --
 -- When the post-write total exceeds the limit, the write is allowed only if
 -- it is a strict reduction (post-write < pre-write) — an over-quota workspace
@@ -562,10 +642,13 @@ begin
     return null;
   end if;
 
+  -- Attribute by canonical lowercase UUID prefix. path_first_segment_uuid
+  -- parses case-insensitively; the LIKE check against the uuid's canonical
+  -- text form is what enforces lowercase + trailing slash. A name that fails
+  -- either check is legacy/noncanonical: no workspace owns it for quota
+  -- purposes, so it passes through uncounted.
   v_workspace_id := public.path_first_segment_uuid(new.name);
-  if v_workspace_id is null then
-    -- Legacy or unattributable object: no workspace owns it, so no quota
-    -- check applies. This is deliberate, not an oversight.
+  if v_workspace_id is null or new.name not like v_workspace_id::text || '/%' then
     return null;
   end if;
 
@@ -579,24 +662,28 @@ begin
   v_new_bytes := coalesce(nullif(new.metadata ->> 'size', '')::bigint, 0);
 
   -- Post-write total: the row just written is already visible to this
-  -- transaction, so it is included in the sum.
+  -- transaction, so it is included in the sum. Attribution uses the same
+  -- canonical prefix match as the usage RPC.
   select coalesce(sum(coalesce(nullif(o.metadata ->> 'size', '')::bigint, 0)), 0)
   into v_post_bytes
   from storage.objects o
   where o.bucket_id = any(public.workspace_storage_bucket_ids())
-    and public.path_first_segment_uuid(o.name) = v_workspace_id;
+    and o.name like v_workspace_id::text || '/%';
 
   -- Reconstruct the pre-write total for this workspace.
   if tg_op = 'UPDATE' then
     v_old_workspace_id := public.path_first_segment_uuid(old.name);
     if v_old_workspace_id = v_workspace_id
+       and old.name like v_old_workspace_id::text || '/%'
        and old.bucket_id = any(public.workspace_storage_bucket_ids()) then
-      -- Same-workspace update: the old row was counted against this workspace
-      -- before the write, so add its bytes back to reconstruct the prior total.
+      -- Same-workspace update where the old name was also canonical: the old
+      -- row was counted against this workspace before the write, so add its
+      -- bytes back to reconstruct the prior total.
       v_old_bytes := coalesce(nullif(old.metadata ->> 'size', '')::bigint, 0);
     end if;
-    -- Cross-workspace move-in: the old row was counted against a different
-    -- workspace (or not counted at all), so it contributes nothing here.
+    -- Cross-workspace move-in, or move-in from a noncanonical legacy name:
+    -- the old row was counted against a different workspace (or not counted
+    -- at all), so it contributes nothing here.
   end if;
 
   v_pre_bytes := v_post_bytes - v_new_bytes + v_old_bytes;
@@ -624,7 +711,15 @@ create trigger enforce_workspace_storage_quota
   after insert or update of bucket_id, name, metadata on storage.objects
   for each row execute function public.enforce_workspace_storage_quota();
 
--- ── 12. Grants ──────────────────────────────────────────────────────────────
+-- ── 11. Grants ──────────────────────────────────────────────────────────────
 revoke all on function public.workspace_storage_bucket_ids() from public, anon, authenticated;
 grant execute on function public.workspace_storage_bucket_ids() to service_role;
-grant execute on function public.get_workspace_storage_usage(uuid) to authenticated;
+
+-- Defense in depth: PostgreSQL grants EXECUTE on new functions to PUBLIC by
+-- default. The usage RPC performs its own membership/service-role
+-- authorisation check, but the default grant is revoked anyway and EXECUTE is
+-- given only to the intended callers (authenticated members and the service
+-- role). Anonymous clients now get a permission-denied error instead of
+-- reaching the RPC's own authorisation check.
+revoke all on function public.get_workspace_storage_usage(uuid) from public, anon;
+grant execute on function public.get_workspace_storage_usage(uuid) to authenticated, service_role;

@@ -235,14 +235,57 @@ Deno.test("all-bucket storage quota", async (t) => {
       }
     });
 
-    await t.step("the expression index on (bucket_id, path_first_segment_uuid(name)) exists", async () => {
-      const indexes = await db.query<{ indexname: string; indexdef: string }>(
-        "select indexname, indexdef from pg_indexes where schemaname = 'storage' and tablename = 'objects' and indexname = 'storage_objects_quota_workspace_idx'",
+    await t.step("no custom index or ALTER on storage.objects — the migration is storage-admin safe", async () => {
+      // The migration must not create any index on storage.objects (Supabase
+      // owns the table as supabase_storage_admin; custom indexes fail with
+      // SQLSTATE 42501 on a fresh stack). Verify none of our doing exists.
+      const indexes = await db.query<{ indexname: string }>(
+        "select indexname from pg_indexes where schemaname = 'storage' and tablename = 'objects' and indexname = 'storage_objects_quota_workspace_idx'",
       );
-      assertEquals(indexes.rows.length, 1, "index should exist");
-      const def = indexes.rows[0]!.indexdef.toLowerCase();
-      assertEquals(def.includes("bucket_id"), true, "index covers bucket_id");
-      assertEquals(def.includes("path_first_segment_uuid"), true, "index covers the attribution expression");
+      assertEquals(indexes.rows.length, 0, "no custom quota index on storage.objects");
+
+      // The migration's executable SQL must not contain ALTER TABLE or CREATE
+      // INDEX targeting storage.objects. Strip `--` line comments first: the
+      // migration's explanatory comments intentionally quote the forbidden
+      // statements (e.g. "does not issue `alter table storage.objects ...`"),
+      // and those mentions are documentation, not executable SQL. No string
+      // literal in this migration contains `--`, so naive stripping is safe
+      // here; if one ever does, switch to a real SQL tokenizer.
+      const migrationText = await Deno.readTextFile(MIGRATION);
+      const executableSql = migrationText.replace(/--[^\n]*/g, "");
+      assertEquals(
+        /alter\s+table\s+storage\.objects/i.test(executableSql),
+        false,
+        "migration must not ALTER storage.objects",
+      );
+      assertEquals(
+        /create\s+index[^;]*?storage\.objects/i.test(executableSql),
+        false,
+        "migration must not CREATE INDEX on storage.objects",
+      );
+      // Also confirm the old custom index name is gone from executable SQL.
+      assertEquals(
+        executableSql.includes("storage_objects_quota_workspace_idx"),
+        false,
+        "old custom index name must not appear in executable SQL",
+      );
+    });
+
+    await t.step("usage RPC EXECUTE is revoked from PUBLIC/anon and granted only to authenticated + service_role", async () => {
+      // Defense in depth: PostgreSQL grants EXECUTE on new functions to PUBLIC
+      // by default, so without the migration's revoke this assertion would fail
+      // for anon — which is exactly the regression it guards. The RPC keeps its
+      // own membership/service-role check; this only narrows who can call it.
+      const canExecute = async (role: string) => {
+        const { rows } = await db.query<{ ok: boolean }>(
+          "select has_function_privilege($1, 'public.get_workspace_storage_usage(uuid)', 'EXECUTE') as ok",
+          [role],
+        );
+        return rows[0]!.ok;
+      };
+      assertEquals(await canExecute("anon"), false, "anon must lack EXECUTE on the usage RPC");
+      assertEquals(await canExecute("authenticated"), true, "authenticated retains EXECUTE");
+      assertEquals(await canExecute("service_role"), true, "service_role retains EXECUTE");
     });
 
     await t.step("usage counts every covered bucket for the owning workspace", async () => {
@@ -288,6 +331,70 @@ Deno.test("all-bucket storage quota", async (t) => {
       assertEquals(a.used_bytes, 60 * MB, "unattributable objects charge no one");
       const b = await usage(db, WS_B);
       assertEquals(b.used_bytes, 175 * MB);
+    });
+
+    await t.step("canonical prefix attribution: uppercase, mixed-case, and bare UUIDs are legacy and uncounted", async () => {
+      await actAs(db, null, "service_role");
+      // Use UUIDs with hex letters (a-f) so case variations are meaningful.
+      // The id() helper produces all-digit UUIDs where toUpperCase() is a no-op.
+      const WS_UPPER = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA";
+      const WS_LOWER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      // Uppercase UUID first segment: path_first_segment_uuid parses it, but
+      // the canonical prefix match (name LIKE '<lowercase-uuid>/%') does not.
+      await putObject(db, "workspace-private", `${WS_UPPER}/upper-file.pdf`, 500 * MB);
+      // Bare lowercase UUID with no slash suffix.
+      await putObject(db, "workspace-private", WS_LOWER, 500 * MB);
+      // Mixed-case UUID.
+      await putObject(db, "portfolio-media", `AAAAAAAA-aaaa-4aaa-8aaa-aaaaaaaaaaaa/mixed.jpg`, 500 * MB);
+
+      // None of these match any workspace's canonical prefix; existing
+      // canonical usage is untouched.
+      const a = await usage(db, WS_A);
+      assertEquals(a.used_bytes, 60 * MB, "noncanonical UUID forms charge no one");
+      assertEquals(a.file_count, 6, "noncanonical objects not counted in file_count either");
+
+      // Even a workspace whose id IS the lowercase form of the uppercase UUID
+      // does not count the uppercase-named or bare-UUID objects.
+      await db.query("insert into public.workspaces (id, name) values ($1, 'CaseTest') on conflict (id) do nothing", [WS_LOWER]);
+      await db.query(
+        "insert into public.workspace_members (workspace_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing",
+        [WS_LOWER, OWNER_A],
+      );
+      const lowerUsage = await usage(db, WS_LOWER);
+      assertEquals(lowerUsage.used_bytes, 0, "uppercase-named object not counted even for the matching lowercase workspace");
+      assertEquals(lowerUsage.file_count, 0);
+
+      // Clean up the noncanonical rows and the extra workspace so later steps
+      // see a stable state.
+      await db.query("delete from storage.objects where name in ($1, $2, $3)", [
+        `${WS_UPPER}/upper-file.pdf`,
+        WS_LOWER,
+        `AAAAAAAA-aaaa-4aaa-8aaa-aaaaaaaaaaaa/mixed.jpg`,
+      ]);
+      await db.query("delete from public.workspace_members where workspace_id = $1", [WS_LOWER]);
+      await db.query("delete from public.workspaces where id = $1", [WS_LOWER]);
+    });
+
+    await t.step("a noncanonical (uppercase UUID) service-role write passes through the trigger uncounted", async () => {
+      await actAs(db, null, "service_role");
+      // Service role bypasses RLS, so the WITH CHECK canonical-prefix guard
+      // does not apply. The trigger must still pass the write through
+      // uncounted because the name does not match the canonical prefix.
+      // Use a UUID with hex letters so the case difference is real.
+      // WS_B currently holds 175 MB across 3 canonical objects.
+      const UPPER_B = "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB";
+      await putObject(db, "workspace-private", `${UPPER_B}/huge-upper.bin`, 10_000 * MB);
+      const b = await usage(db, WS_B);
+      assertEquals(b.used_bytes, 175 * MB, "uppercase-UUID write not charged to workspace B");
+      assertEquals(b.file_count, 3, "uppercase-UUID write not counted in file_count");
+      // The row exists (the write was not rejected), just uncounted.
+      const row = await db.query<{ name: string }>(
+        "select name from storage.objects where bucket_id = 'workspace-private' and name = $1",
+        [`${UPPER_B}/huge-upper.bin`],
+      );
+      assertEquals(row.rows.length, 1, "the noncanonical row was written, just not counted");
+      // Clean up so later steps see a stable state.
+      await db.query("delete from storage.objects where bucket_id = 'workspace-private' and name = $1", [`${UPPER_B}/huge-upper.bin`]);
     });
 
     await t.step("the usage RPC refuses non-members", async () => {
