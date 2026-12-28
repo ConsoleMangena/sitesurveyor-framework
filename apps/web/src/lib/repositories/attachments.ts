@@ -760,6 +760,16 @@ export async function listActivityLog(
   return (data ?? []) as ActivityLogEntry[];
 }
 
+/**
+ * Storage usage for one workspace, from `get_workspace_storage_usage`.
+ *
+ * Since migration 20270108000000, `used_bytes` and `file_count` both count
+ * storage.objects across every quota-covered bucket (workspace-private,
+ * workspace-public, portfolio-media, asset-media, survey-deliverables,
+ * workspace-artifacts), attributed by the first path segment. Previously
+ * `file_count` counted rows in the attachments table instead, so the number
+ * now includes deliverables, artifacts, and media that attachments never saw.
+ */
 export interface StorageUsage {
   used_bytes: number;
   file_count: number;

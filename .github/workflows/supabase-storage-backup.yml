@@ -1,0 +1,147 @@
+name: Supabase Storage backup
+
+# Nightly backup of every Supabase Storage bucket to an S3-compatible
+# destination (AWS S3, Cloudflare R2, Backblaze B2, MinIO, ...), plus manual
+# dispatch. The tool lives in scripts/supabase-storage-backup/ and is documented
+# in STORAGE_BACKUP_RESTORE.md.
+#
+# Safety behavior:
+# - The test job needs no secrets and runs for relevant push/PR changes and
+#   before every scheduled/manual backup; push/PR runs never back up data.
+# - The backup job checks every required secret first; when any is absent it
+#   FAILS clearly with a summary note, so an unconfigured schedule cannot look
+#   like a successful backup.
+# - BACKUP_ENCRYPTION_PASSPHRASE is required here: scheduled and dispatched
+#   backups are always encrypted. This workflow never passes
+#   --allow-unencrypted, so it cannot silently create unencrypted backups.
+# - Retention deletes nothing unless the dispatch input apply_retention is
+#   explicitly true.
+
+on:
+  # Run the mock tests for backup-related changes without performing a backup.
+  push:
+    paths:
+      - "scripts/supabase-storage-backup/**"
+      - ".github/workflows/supabase-storage-backup.yml"
+      - "package.json"
+  pull_request:
+    paths:
+      - "scripts/supabase-storage-backup/**"
+      - ".github/workflows/supabase-storage-backup.yml"
+      - "package.json"
+  workflow_dispatch:
+    inputs:
+      apply_retention:
+        description: "Actually delete backups older than the keep count (default: report only)"
+        type: boolean
+        default: false
+      keep:
+        description: "Number of backups to retain when apply_retention is true"
+        type: number
+        default: 30
+  schedule:
+    # 03:41 UTC every day, off the hour so it does not race other jobs.
+    - cron: "41 3 * * *"
+
+permissions:
+  contents: read
+
+# Manual and scheduled runs share one backup prefix. Serialize them so two
+# runs cannot write the same timestamped backup or apply retention together.
+concurrency:
+  group: supabase-storage-backup
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Unit tests (no secrets, no network)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22.24.0
+
+      - name: Run storage backup tests
+        # Pure mock/fixture tests; they make no network calls.
+        run: node --test "scripts/supabase-storage-backup/test/*.test.ts"
+
+  backup:
+    name: Backup to S3-compatible storage
+    # Push and pull request runs execute the test job only, never a real backup.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22.24.0
+
+      - name: Check required secrets
+        id: secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for var in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY \
+            BACKUP_S3_ENDPOINT BACKUP_S3_REGION BACKUP_S3_BUCKET \
+            BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY \
+            BACKUP_ENCRYPTION_PASSPHRASE; do
+            if [ -z "${!var:-}" ]; then
+              echo "::warning::required secret $var is not set"
+              missing=1
+            fi
+          done
+          if [ "$missing" = "1" ]; then
+            {
+              echo "## Storage backup configuration error"
+              echo "One or more required secrets are absent. No backup was attempted."
+              echo "Set the credentials in STORAGE_BACKUP_RESTORE.md, then rerun the workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Required Storage backup secrets are missing; see the job summary."
+            exit 1
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run backup
+        if: steps.secrets.outputs.available == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_S3_SESSION_TOKEN: ${{ secrets.BACKUP_S3_SESSION_TOKEN }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+          APPLY_RETENTION: ${{ inputs.apply_retention }}
+          KEEP: ${{ inputs.keep }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          # Schedule runs have no inputs; only an explicit dispatch can
+          # enable retention deletion.
+          if [ "${APPLY_RETENTION:-}" = "true" ]; then
+            args+=(--apply-retention --keep="${KEEP:-30}")
+          fi
+          node scripts/supabase-storage-backup/backup.ts "${args[@]}"

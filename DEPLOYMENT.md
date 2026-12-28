@@ -152,6 +152,13 @@ docker ps --filter name=sitesurveyor-engine
 `https://sitesurveyor.tech` and `https://sitesurveyor.tech/auth/callback`, or
 confirmation links and OAuth sign-ins bounce.
 
+**For Supabase Pro operations** (plan, compute, Postgres backups, billing
+alerts and monitoring), see [`SUPABASE_PRO_OPERATIONS.md`](SUPABASE_PRO_OPERATIONS.md);
+those are dashboard steps. For the repository's encrypted S3-compatible Storage
+backup/restore automation, see [`STORAGE_BACKUP_RESTORE.md`](STORAGE_BACKUP_RESTORE.md).
+Its schedule is daily at 03:41 UTC; configure every required secret before
+pushing the workflow to the default branch. Missing secrets fail visibly.
+
 ## Deploying is a CLI action, not a git hook
 
 `release.yml` builds and checks; it does not deploy. Render deploys on push

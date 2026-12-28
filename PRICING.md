@@ -13,12 +13,15 @@ on 2026-11-03. Re-check before changing any price.
 
 | Item | Rate | Source |
 | --- | --- | --- |
-| Supabase Pro project | $25 / month | supabase.com/pricing |
+| Supabase Pro organization | $25 / month | supabase.com/pricing |
 | File storage included on Pro | 100 GB | supabase.com/pricing |
 | File storage overage | $0.0213 / GB / month | supabase.com/pricing |
 | Egress included on Pro | 250 GB / month | supabase.com/pricing |
 | Egress overage | $0.09 / GB | supabase.com/pricing |
 | Database storage overage | $0.125 / GB / month | supabase.com/pricing |
+
+The Pro subscription is billed per organization, not per project:
+[Billing on Supabase](https://supabase.com/docs/guides/platform/billing-on-supabase).
 
 The Pro platform fee, database growth, Edge Function invocations and AI model
 spend are **shared** costs: no single package owns them, so no package carries
