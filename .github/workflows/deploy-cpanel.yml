@@ -146,11 +146,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - site: find
-            remote: find
+          - prefix: FIND
+            site: find
             host: find.sitesurveyor.tech
-          - site: academy
-            remote: academy
+          - prefix: ACADEMY
+            site: academy
             host: academy.sitesurveyor.tech
     steps:
       - uses: actions/checkout@v7
@@ -158,14 +158,14 @@ jobs:
       - name: Publish over FTPS
         env:
           SITE: ${{ matrix.site }}
-          REMOTE: ${{ matrix.remote }}
-          FTP_SERVER: ${{ secrets.STATIC_FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.STATIC_FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.STATIC_FTP_PASSWORD }}
+          PREFIX: ${{ matrix.prefix }}
+          FTP_SERVER: ${{ secrets[format('{0}_FTP_SERVER', matrix.prefix)] }}
+          FTP_USERNAME: ${{ secrets[format('{0}_FTP_USERNAME', matrix.prefix)] }}
+          FTP_PASSWORD: ${{ secrets[format('{0}_FTP_PASSWORD', matrix.prefix)] }}
         run: |
           set -euo pipefail
           for v in FTP_SERVER FTP_USERNAME FTP_PASSWORD; do
-            [ -n "${!v}" ] || { echo "::error::secret STATIC_$v is not set"; exit 1; }
+            [ -n "${!v}" ] || { echo "::error::secret ${PREFIX}_$v is not set"; exit 1; }
           done
           sudo apt-get update -qq
           sudo apt-get install -y -qq lftp
@@ -175,8 +175,7 @@ jobs:
           set ssl:verify-certificate yes
           set net:max-retries 3
           set net:timeout 20
-          mkdir -p "$REMOTE"
-          mirror -R --delete --verbose "sites/${SITE}/" "$REMOTE/"
+          mirror -R --delete --verbose "sites/${SITE}/" /
           bye
           LFTP
 

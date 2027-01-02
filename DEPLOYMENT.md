@@ -158,14 +158,18 @@ no build, so `npm ci` and turbo ignore them and the folder name says what they a
 Both roots sit **outside** `public_html`, which is what keeps the main site's
 `mirror --delete` from removing them: that deploy owns `public_html` and nothing
 else. A cPanel FTP account is chrooted to its home directory, so the `deploy@`
-account rooted at `public_html` cannot write to `~/sites` at all. The two pages
-therefore share one further account rooted at `~/sites`, and the workflow's
-`static-sites` job takes them in a matrix — `remote: find` and `remote: academy`
-address the two directories inside it — with three secrets:
+account rooted at `public_html` cannot write to `~/sites` at all. Each page has its
+own account instead, rooted at its own document root, which makes the mirror target
+that account's `/` — and keeps a bad deploy to one page. Six secrets in all:
 
 ```text
-STATIC_FTP_SERVER  STATIC_FTP_USERNAME  STATIC_FTP_PASSWORD
+FIND_FTP_SERVER  FIND_FTP_USERNAME  FIND_FTP_PASSWORD
+ACADEMY_FTP_SERVER  ACADEMY_FTP_USERNAME  ACADEMY_FTP_PASSWORD
 ```
+
+The account's directory and the subdomain's document root must be the same path. If
+the account is rooted at `~/sites/find` and the domain serves `~/public_html/find`,
+the deploy succeeds and the page stays empty.
 
 The job is gated on a repository **variable**, `DEPLOY_STATIC_SITES=true`, so a
 push does not fail while those accounts are still being created. Once it is on, it
