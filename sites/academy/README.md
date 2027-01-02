@@ -10,8 +10,8 @@ description sites.
 Like its siblings, it is intentionally independent of the workspace codebase:
 
 - **No build step, no dependencies.** Plain HTML, CSS and a few lines of vanilla JS.
-- **Own assets.** `assets/` carries its own copies of the logo and favicon, so
-  nothing in `apps/` is referenced at runtime.
+- **Own assets.** `assets/` carries its own copy of the brand mark, which the header
+  draws and the tab uses as its favicon, so nothing in `apps/` is referenced at runtime.
 - **It describes a design, not a shipped feature.** The Academy is not currently
   part of the app — the public site and the academy module were removed from the
   framework repository, which today ships sign-in and the workspace. This site
@@ -44,8 +44,7 @@ sitesurveyor-academy/
   styles.css     The shared DLS family tokens, plus the numbered track cards
   script.js      Mobile navigation toggle
   assets/
-    logo.svg     Brand mark (copied from apps/web/public/logo.svg)
-    favicon.svg  Favicon (copied from apps/web/public/favicon.svg)
+    logo.svg     Brand mark and favicon (copied from apps/web/public/logo.svg)
   README.md      This file
 ```
 

@@ -7,7 +7,8 @@ sibling repo [sitesurveyor-portfolio](https://github.com/ConsoleMangena/sitesurv
 Like the portfolio site, it is intentionally independent of the workspace codebase:
 
 - **No build step, no dependencies.** Plain HTML, CSS and a few lines of vanilla JS.
-- **Own assets.** `assets/` carries its own copies of the logo and favicon, so nothing
+- **Own assets.** `assets/` carries its own copy of the brand mark, which the header
+  draws and the tab uses as its favicon, so nothing
   in `apps/` is referenced at runtime. The market's CC BY-SA listing photographs are
   deliberately *not* copied: attribution for them lives with the app's
   `ATTRIBUTIONS.json`, and a description site does not need to re-host them.
@@ -43,8 +44,7 @@ marketplace/
   styles.css      DLS family tokens + the market's mono data chrome
   script.js       Mobile navigation toggle
   assets/
-    logo.svg      Brand mark (copied from apps/web/public/logo.svg)
-    favicon.svg   Favicon (copied from apps/web/public/favicon.svg)
+    logo.svg      Brand mark and favicon (copied from apps/web/public/logo.svg)
   README.md       This file
 ```
 
