@@ -1,5 +1,4 @@
-# LaTeX build artefacts. The PDF is generated and not committed here: any venue
-# compiles from source, and a checked-in PDF goes stale unnoticed.
+# Keep the published PDFs alongside their sources. Ignore intermediate files.
 *.aux
 *.bbl
 *.blg
@@ -9,7 +8,6 @@
 *.out
 *.synctex.gz
 *.toc
-main.pdf
 
 # Page previews rendered for visual verification
 .preview/

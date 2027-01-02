@@ -6,7 +6,7 @@
 
 <p align="center"><strong>SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems</strong><br />
 An open-source reference architecture.<br />
-<a href="https://sitesurveyor.tech">https://sitesurveyor.tech</a> · <a href="apps/web/public/paper/sitesurveyor-preprint.pdf">Preprint (PDF)</a></p>
+<a href="https://sitesurveyor.tech">https://sitesurveyor.tech</a> · <a href="paper/main.pdf">Preprint (PDF)</a></p>
 
 ## The problem
 
@@ -283,6 +283,8 @@ Found a vulnerability? Report it privately as described in [SECURITY.md](SECURIT
 opening a public issue.
 
 ## Citing
+
+The [research series](paper/README.md#research-series) includes working drafts on survey evidence, Earth observation and AI agents.
 
 If you use SiteSurveyor in research, cite the preprint (Harvard style; the machine-readable form is
 [CITATION.cff](CITATION.cff)):

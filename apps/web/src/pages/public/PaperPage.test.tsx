@@ -27,6 +27,16 @@ function contentOf(name: string): string | null {
 }
 
 describe("paper page", () => {
+  it("links the three working drafts separately from the deposited paper", () => {
+    renderPaper();
+    const drafts = screen.getByRole("region", { name: /Working drafts/ });
+    expect(Array.from(drafts.querySelectorAll("a"), (link) => link.pathname)).toEqual([
+      "/paper/framework.pdf",
+      "/paper/earth-observation.pdf",
+      "/paper/bounded-agents.pdf",
+    ]);
+  });
+
   it("prints the deposited abstract as body text", () => {
     renderPaper();
 

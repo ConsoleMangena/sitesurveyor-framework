@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { cpus } from 'node:os'
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +11,13 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { VitePWA } from 'vite-plugin-pwa'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const papers = new Map([
+  ['paper/sitesurveyor-preprint.pdf', 'main.pdf'],
+  ['paper/framework.pdf', 'framework.pdf'],
+  ['paper/earth-observation.pdf', 'earth-observation.pdf'],
+  ['paper/bounded-agents.pdf', 'bounded-agents.pdf'],
+])
+const readPaper = (name: string) => readFile(path.resolve(__dirname, '../../paper', name))
 const requireFromConfig = createRequire(import.meta.url)
 const reactDir = path.dirname(requireFromConfig.resolve('react/package.json'))
 const reactDomDir = path.dirname(requireFromConfig.resolve('react-dom/package.json'))
@@ -104,6 +112,45 @@ const vendorChunkGroups = [
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    {
+      name: 'research-papers',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          const name = papers.get(req.url?.split('?')[0].slice(1) ?? '')
+          if (!name) return next()
+          readPaper(name).then((pdf) => {
+            res.setHeader('Content-Type', 'application/pdf')
+            res.end(pdf)
+          }, next)
+        })
+      },
+      /**
+       * Emit the papers this checkout actually has.
+       *
+       * The four PDFs are build output: `make -C paper` writes them, and none of
+       * them are repository content. Failing the whole web build on the first
+       * one that cannot be read meant a host with no LaTeX — or one where a
+       * paper has not been written yet — could not produce a site at all. The
+       * useful outcome is a warning plus the papers that do exist: a missing one
+       * answers 404 exactly as an absent file would, and the rest of the app is
+       * unaffected.
+       */
+      async generateBundle() {
+        for (const [fileName, name] of papers) {
+          let pdf: Awaited<ReturnType<typeof readPaper>>
+          try {
+            pdf = await readPaper(name)
+          } catch (error) {
+            this.warn(
+              `research-papers: ${fileName} is not built, so it is not emitted ` +
+                `(paper/${name}: ${(error as NodeJS.ErrnoException).code ?? 'read failed'})`,
+            )
+            continue
+          }
+          this.emitFile({ type: 'asset', fileName, source: pdf })
+        }
+      },
+    },
     react(),
     tailwindcss(),
     ...(process.env.VITEST ? [] : [nodePolyfills()]),

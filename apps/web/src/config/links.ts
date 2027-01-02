@@ -8,7 +8,7 @@
 export const WHITE_PAPER_URL = "https://doi.org/10.5281/zenodo.24288094";
 
 /**
- * The same paper as a file, served from `public/paper/` by the app itself.
+ * The app serves the repository's `paper/main.pdf` at its stable download URL.
  *
  * The DOI resolves to a landing page that needs a second click and an account
  * on some networks; a surveyor who wants the method before signing up gets the
@@ -16,8 +16,7 @@ export const WHITE_PAPER_URL = "https://doi.org/10.5281/zenodo.24288094";
  */
 export const WHITE_PAPER_PDF_URL = "/paper/sitesurveyor-preprint.pdf";
 
-/** The name the browser saves it under. The served file keeps the repo's name
- *  (`sitesurveyor-preprint`), which is not what a reader expects in a folder. */
+/** The filename suggested to the browser when saving the preprint. */
 export const WHITE_PAPER_PDF_FILENAME = "SiteSurveyor-white-paper.pdf";
 
 /**

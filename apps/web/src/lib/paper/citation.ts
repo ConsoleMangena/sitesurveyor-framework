@@ -48,7 +48,7 @@ export interface PaperMetadata {
   /** The same DOI as the address a reader clicks. */
   doiUrl: string;
   /**
-   * The paper as the app serves it, from `public/paper/`.
+   * The public download URL for the repository's `paper/main.pdf`.
    *
    * The citation file gives the absolute form of this path in
    * `preferred-citation.url`; the path is what the app itself links to.

@@ -34,9 +34,6 @@ export function buildRobotsTxt(
 ): string {
   const lines = ["User-agent: *", "Allow: /"];
   for (const route of routes) {
-    // The root is the opening `Allow:` line already; listing it twice would be
-    // a duplicate directive in a file crawlers parse literally.
-    if (route.path === "/") continue;
     lines.push(`Allow: ${route.path}`);
   }
   for (const path of disallow) {

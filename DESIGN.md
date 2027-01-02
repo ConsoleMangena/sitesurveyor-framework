@@ -118,7 +118,7 @@ focus halo, a 1rem muted label, and a flat weight-400 contained button — all s
 so every other screen keeps shadcn's controls untouched. Each page owns only its form state,
 validation and copy, which is why the screens stay identical. The chevron backdrop is decorative
 (`aria-hidden`). The band under the card carries the two things a visitor can take without an
-account — the white paper, served from `public/paper/`, and the Windows build — so someone who came
+account — the white paper, served at `/paper/`, and the Windows build — so someone who came
 to sign in can still read the method or install the app. The installer is the project's public
 `downloads` bucket, derived from `VITE_SUPABASE_URL` (or replaced by `VITE_DESKTOP_MSIX_URL`);
 because a missing object answers a public bucket URL with a 404-shaped JSON body, it is probed once

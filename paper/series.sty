@@ -1,0 +1,25 @@
+\ProvidesPackage{series}[2026/12/31 SiteSurveyor research drafts]
+\RequirePackage[T1]{fontenc}
+\RequirePackage{lmodern,booktabs,amsmath,graphicx,xcolor,microtype}
+\RequirePackage[margin=26mm,headheight=15pt]{geometry}
+\RequirePackage[colorlinks=true]{hyperref}
+\definecolor{ink}{HTML}{12554F}
+\hypersetup{allcolors=ink,pdfauthor={Consolation Mangena}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\pagestyle{empty}
+\makeatletter
+\def\@oddhead{\small\rightmark\hfil\thepage}
+\makeatother
+\newcommand{\opening}[3]{%
+  \hypersetup{pdftitle={#2}}
+  \markright{\small SiteSurveyor research series \quad / \quad #1 \hfill Working draft \quad December 2026\quad}
+  {\raggedright\color{ink}\LARGE\bfseries #2\par}
+  \textbf{Consolation Mangena} \quad Eineva Labs \quad
+  \href{https://orcid.org/0009-0006-2708-914X}{ORCID 0009-0006-2708-914X}\par
+  {\small\textbf{Abstract.} #3\par}}
+\newcommand{\sources}{\par\medskip\hrule\small
+  \textbf{Sources and reproducibility.} This draft develops part of Mangena (2026),
+  \href{https://doi.org/10.5281/zenodo.24288094}{\emph{SiteSurveyor: A Hybrid On-Chain/Off-Chain Architecture for Secure and Verifiable Surveying Systems}}.
+  The DOI identifies the original preprint. Tests refer to the
+  \href{https://github.com/ConsoleMangena/sitesurveyor-framework/tree/67f5083}{implementation at 67f5083}.}

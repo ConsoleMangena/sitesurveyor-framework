@@ -104,19 +104,18 @@ It is `build:web`, never `build`: the root task is `turbo run build`, and the
 desktop app's build is `tauri build`, which wants a Rust toolchain the host does
 not have.
 
-### The white paper and the papers directory
+### The paper PDFs
 
-`apps/web/public/paper/sitesurveyor-preprint.pdf` is committed, and `public/` is
-copied into `dist/`, which is what puts it at `/paper/sitesurveyor-preprint.pdf` —
-the address the landing page and the sign-in screen both link. That is what the
-build serves, and it needs no PDF step on any host.
+`vite.config.ts` emits the research PDFs as build assets, reading each from
+`paper/`. They are LaTeX output, so `make -C paper` produces them, and the two that
+exist are committed: `paper/main.pdf`, which ships as
+`/paper/sitesurveyor-preprint.pdf` — the address the landing page and the sign-in
+screen link — and `paper/framework.pdf`. That is what lets a runner with no LaTeX
+build the site; nothing reads a copy under `public/` any more.
 
-`paper/` is a LaTeX working tree, and the two PDFs it has produced are committed
-beside it: `paper/main.pdf` (the white paper, the source of that copy) and
-`paper/framework.pdf`. So a build that reads `paper/` instead of `public/paper/`
-also has something to emit on a runner with no LaTeX. `earth-observation.pdf` and
-`bounded-agents.pdf` are papers that have not been written yet, and are not in the
-repository.
+`earth-observation.pdf` and `bounded-agents.pdf` have not been written yet. The
+plugin warns and skips a paper it cannot read rather than failing the build, so a
+missing paper costs one 404, not a deploy.
 
 ### Other things that fail on shared hosting
 

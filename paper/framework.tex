@@ -1,0 +1,981 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+% Main-paper layout: two columns, full-width front matter, and wide floats.
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{xcolor}
+% Academic cover palette: warm paper, navy, muted teal, and neutral greys.
+\definecolor{warmwhite}{HTML}{FAF8F4}
+\definecolor{academicnavy}{HTML}{1E2A32}
+\definecolor{academicteal}{HTML}{3A6B5E}
+\definecolor{academicgrey}{HTML}{5B6470}
+\definecolor{academiclight}{HTML}{C8D0D4}
+\definecolor{academicmist}{HTML}{EEF2F0}
+\usepackage{float}
+\usepackage{needspace}
+\usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[authoryear,round,colon]{natbib}
+\usepackage[colorlinks=true,allcolors=blue]{hyperref}
+
+\setlength{\columnsep}{6mm}
+\setlength{\emergencystretch}{1em}
+
+\makeatletter
+\renewcommand\section{\Needspace{5\baselineskip}\@startsection{section}{1}{\z@}
+  {-3.5ex \@plus -1ex \@minus -.2ex}
+  {2.3ex \@plus.2ex}
+  {\normalfont\Large\bfseries\raggedright\hyphenpenalty=10000\exhyphenpenalty=10000}}
+\makeatother
+
+\begin{document}
+
+% ================= Dedicated cover page =================
+\pagestyle{plain}
+\onecolumn
+\thispagestyle{empty}
+\begingroup
+\color{academicnavy}
+\setlength{\parindent}{0pt}
+% Cover text never hyphenates: place names, labels, and short display lines.
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
+
+\null
+\begin{tikzpicture}[remember picture,overlay,x=1cm,y=1cm,line cap=round,line join=round]
+  \fill[warmwhite] (current page.south west) rectangle (current page.north east);
+  \begin{scope}[shift={(current page.north west)}]
+    % Masthead: mark left, edition and date right. One genre label only; the
+    % "RESEARCH PAPER" kicker below the rule carries the document class.
+    \node[anchor=north west,inner sep=0pt] at (2.0,-2.30)
+      {\includegraphics[height=15mm]{assets/logo-cover.png}};
+    \node[anchor=north east,inner sep=0pt,text=academicgrey,align=right,
+          font=\sffamily\fontsize{8.5}{12.5}\selectfont]
+      at (19.0,-2.45) {VERSION 1\\[3pt]JANUARY 2027};
+    \draw[academicnavy,line width=0.6pt] (2.0,-4.35) -- (19.0,-4.35);
+
+    % Title.
+    \node[anchor=north west,inner sep=0pt,text=academicteal,
+          font=\sffamily\fontsize{8}{10}\selectfont\bfseries]
+      at (2.0,-5.15) {RESEARCH PAPER};
+    \node[anchor=north west,inner sep=0pt,text=academicnavy,text width=17.0cm,align=left,
+          font=\rmfamily\fontsize{20}{25.5}\selectfont\bfseries]
+      at (2.0,-5.75) {SiteSurveyor: A Hybrid On-Chain/Off-Chain\\[4pt]
+        Architecture for Secure and Verifiable\\[4pt]
+        Surveying Systems};
+
+    % Author.
+    \node[anchor=north west,inner sep=0pt,text=academicnavy,
+          font=\sffamily\fontsize{12.5}{15}\selectfont\bfseries]
+      at (2.0,-9.85) {Consolation Mangena};
+    \node[anchor=north west,inner sep=0pt,text=academicgrey,
+          font=\sffamily\fontsize{10.5}{13}\selectfont]
+      at (2.0,-10.57) {Eineva Labs};
+    \node[anchor=north west,inner sep=0pt,text=academicgrey,
+          font=\sffamily\fontsize{9}{12}\selectfont]
+      at (2.0,-11.17) {\raisebox{-0.55mm}{\includegraphics[width=4.2mm]{assets/orcid-icon.png}}%
+        \hspace{1.6mm}ORCID\hspace{1.2mm}%
+        \href{https://orcid.org/0009-0006-2708-914X}{\textcolor{academicnavy}{0009-0006-2708-914X}}};
+
+    % Research question, set as a quiet pull quote behind a hairline.
+    \node[anchor=north west,inner sep=0pt,text=academicteal,
+          font=\sffamily\fontsize{7.8}{10}\selectfont\bfseries]
+      at (2.0,-12.60) {RESEARCH QUESTION};
+    \draw[academiclight,line width=0.8pt] (2.0,-13.05) -- (2.0,-14.70);
+    \node[anchor=north west,inner sep=0pt,text=academicnavy,text width=15.2cm,align=left,
+          font=\rmfamily\fontsize{14.5}{19}\selectfont\itshape]
+      at (2.75,-13.13) {How should storage, verification, and settlement be divided
+        between off-chain records and Solana?};
+
+    % Trust partition: three domains, two signed dependencies. The group sits
+    % 8 mm above the text grid so the foot mark keeps its air.
+    \begin{scope}[yshift=0.8cm]
+    \node[anchor=north west,inner sep=0pt,text=academicteal,
+          font=\sffamily\fontsize{7.8}{10}\selectfont\bfseries]
+      at (2.0,-18.25) {TRUST PARTITION};
+    % Off-chain domain.
+    \fill[academicmist] (2.0,-18.90) rectangle (6.6,-22.50);
+    \draw[academicgrey,line width=0.5pt] (2.0,-18.90) rectangle (6.6,-22.50);
+    \node[anchor=north west,inner sep=0pt,text=academicnavy,
+          font=\sffamily\fontsize{9}{11}\selectfont\bfseries]
+      at (2.30,-19.75) {Off-chain workspace};
+    \draw[academicgrey,line width=0.4pt] (2.30,-20.11) -- (6.30,-20.11);
+    \node[anchor=north west,inner sep=0pt,text=academicgrey,text width=3.9cm,align=left,
+          font=\sffamily\fontsize{8}{13}\selectfont]
+      at (2.30,-20.50) {Private survey records\\Original files and coordinates\\Access-controlled storage};
+    % Public ledger domain.
+    \fill[white] (8.2,-18.90) rectangle (12.8,-22.50);
+    \draw[academicnavy,line width=1.0pt] (8.2,-18.90) rectangle (12.8,-22.50);
+    \node[anchor=north west,inner sep=0pt,text=academicnavy,
+          font=\sffamily\fontsize{9}{11}\selectfont\bfseries]
+      at (8.50,-19.75) {Public Solana};
+    \node[anchor=north east,inner sep=0pt] at (12.55,-19.36)
+      {\includegraphics[width=5.4mm]{assets/solana-logomark-white.png}};
+    \draw[academicnavy,line width=0.4pt] (8.50,-20.11) -- (11.45,-20.11);
+    \node[anchor=north west,inner sep=0pt,text=academicgrey,text width=3.9cm,align=left,
+          font=\sffamily\fontsize{8}{13}\selectfont]
+      at (8.50,-20.50) {Digest anchors\\Payment transactions\\Short public records};
+    % Recipient domain.
+    \fill[academicmist] (14.4,-18.90) rectangle (19.0,-22.50);
+    \draw[academicgrey,line width=0.5pt] (14.4,-18.90) rectangle (19.0,-22.50);
+    \node[anchor=north west,inner sep=0pt,text=academicnavy,
+          font=\sffamily\fontsize{9}{11}\selectfont\bfseries]
+      at (14.70,-19.75) {Recipient verification};
+    \draw[academicgrey,line width=0.4pt] (14.70,-20.11) -- (18.70,-20.11);
+    \node[anchor=north west,inner sep=0pt,text=academicgrey,text width=3.9cm,align=left,
+          font=\sffamily\fontsize{8}{13}\selectfont]
+      at (14.70,-20.50) {Specified procedure\\Holder file and RPC record\\Recompute and compare};
+    % Signed dependencies.
+    \draw[academicnavy,line width=0.8pt,-{Latex[length=1.7mm]}] (6.6,-21.15) -- (8.2,-21.15);
+    \node[anchor=north,inner sep=0pt,text=academicgrey,font=\sffamily\fontsize{7}{9}\selectfont]
+      at (7.4,-20.65) {anchor tx};
+    \draw[academicnavy,line width=0.8pt,dash pattern=on 0pt off 2.2pt,-{Latex[length=1.7mm]}]
+      (12.8,-21.15) -- (14.4,-21.15);
+    \node[anchor=north,inner sep=0pt,text=academicgrey,font=\sffamily\fontsize{7}{9}\selectfont]
+      at (13.6,-20.65) {RPC data};
+    \end{scope}
+
+    % Issuer mark at the foot, on the same 20 mm margin as the text column,
+    % and set to the same 15 mm height as the masthead mark.
+    \node[anchor=south west,inner sep=0pt] at (2.0,-27.7)
+      {\includegraphics[height=15mm]{assets/eineva-labs-lockup.png}};
+  \end{scope}
+\end{tikzpicture}
+\par
+\endgroup
+\clearpage
+
+% ================= Full-width abstract and keywords (top of page 2, verbatim) =================
+\newsavebox{\frontmatterbox}
+\begin{lrbox}{\frontmatterbox}
+  \begin{minipage}{\textwidth}
+    \noindent\textcolor{academicteal}{\rule{\textwidth}{0.8pt}}\par
+    \vskip 0.8em
+    {\small
+    \noindent\textbf{Abstract.}\enspace
+    How can a surveyor protect confidential work while giving a client confidence that a delivered
+    file has not been changed? This paper presents and analyses an implementation that separates
+    private record-keeping from public evidence. Private survey records, original files, client
+    details, and coordinates remain in protected off-chain storage with access controls; Solana
+    keeps short public records linked to registered files and records payment transactions. At
+    present, application checks happen inside the surveyor's workspace; independent checking by a
+    recipient is a specified procedure, not a completed public feature, and requires the recipient
+    to have both the file and a trustworthy source for the blockchain record. Recording a payment
+    is not proof of settlement; some confirmation and reconciliation checks remain recommendations
+    rather than implemented controls. The approach does not prove survey correctness or replace
+    professional judgement. The goal is to protect private information, make later changes to a
+    registered file easier to detect, and keep a consistent record from quotation to payment
+    recording.
+    \par
+    \vskip 0.75em
+    \noindent\textbf{Keywords.}\enspace surveying; hybrid blockchain; off-chain storage;
+    digest anchoring; row-level security; Solana; independent verification.
+    \par}
+    \vskip 0.75em
+    \noindent\textcolor{academiclight}{\rule{\textwidth}{0.6pt}}
+  \end{minipage}
+\end{lrbox}
+\twocolumn[\usebox{\frontmatterbox}\vspace{2.0em}]
+
+\section{Introduction}
+
+A survey engagement produces a continuous record: a quotation leads to a project, scheduled
+work, field observations, evidence, costs, an invoice, and payment. When these artifacts are
+split across field books, spreadsheets, shared drives, drawing tools, and accounting software,
+two problems follow. Operationally, the current state must be reconstructed from partial views.
+Evidentially, a recipient may be unable to determine whether a delivered file matches the version
+the surveyor registered. An anchor records a file digest but does not itself prove producer
+identity, delivery to a particular recipient, or receipt unchanged.
+
+SiteSurveyor addresses these problems with a hybrid trust partition. Confidential operational
+records and file bytes remain off-chain. Solana supplies only capabilities that the off-chain
+database cannot supply independently: wallet-signed identity challenges, digest statements,
+and publicly observable stablecoin transfers. The central research question is not
+how to put surveying records on a blockchain. It is how to divide storage, authorisation,
+commitment, verification, and settlement between two trust domains without overstating what
+either domain proves.
+
+For an independent surveyor or an organisation, the intended benefit is a safer place to keep
+work: private storage and tenant isolation reduce casual exposure, while anchors make later
+changes to registered files easier to detect. This is a security boundary, not a promise that every
+cyberattack or loss scenario is prevented. The supporting evidence is architectural and code
+analysis only; no independent audit, benchmark, practitioner study, or field-usability study is
+reported.
+
+The contributions are:
+
+\begin{enumerate}
+  \item an explicit data-and-trust partition showing what remains off-chain, what becomes public,
+        and what an independent verifier can conclude;
+  \item hash-only and encrypted full-file anchoring formats connected to an off-chain operation
+        history with explicit failure and verification states;
+  \item a specified independent verification protocol that separates holder-dependent byte
+        evidence from RPC-dependent ledger evidence and distinguishes \texttt{confirmed} from
+        \texttt{finalized};
+  \item a settlement analysis that separates a wallet signature from invoice reconciliation; and
+  \item a security analysis of public metadata, plain-digest guessing, key custody, re-anchoring,
+        revocation, and the limits of database triggers.
+\end{enumerate}
+
+\section{Related work and positioning}
+
+The intended reader is a security engineer evaluating a hybrid on-chain/off-chain design;
+surveying serves as the working case, not as an evaluated application domain.
+
+Certificate Transparency established the verify-later pattern: a relying party can audit an
+append-only public log without trusting the operator \citep{rfc6962}. A usability case study of Sigstore adoption reports frictions in signing and verification
+workflows \citep{sigstore2025}. SiteSurveyor adopts the verify-later posture but uses an existing ledger
+rather than operating a transparency log. A Solana Memo instruction does not provide a Merkle
+inclusion proof, and later verification depends on the retention and honesty of the RPC or
+indexing service used to retrieve the transaction.
+
+Blockchain systems in land administration commonly anchor ownership records, titles, transfers,
+or boundary decisions \citep{zein2023,sladic2021,torun2018}. Designs that replicate whole land
+records to content-addressed storage make a different confidentiality trade-off
+\citep{boumezbeur2025}. SiteSurveyor instead anchors evidence produced during an operational
+workflow. Original coordinates, client documents, valuations, and drawings remain off-chain;
+only a minimal commitment and explicit payment transactions become public. The reviewed papers do
+not evaluate the evidence status of an operational survey deliverable within a confidential
+quotation-to-payment workflow; that workflow is the gap this paper examines.
+
+The off-chain side uses shared-schema multi-tenancy, in which a tenant key separates customers
+within common tables \citep{aulbach2008}. SiteSurveyor enforces that key through PostgreSQL
+row-level security rather than relying only on application code \citep{pg-rls}. Wallet signing
+also inherits a usability problem: a cryptographically valid signature can still be misunderstood
+by the person asked to provide it \citep{whitten1999}. The interface must therefore distinguish
+signing a digest, paying a fee, and settling an invoice rather than presenting all three as the
+same action.
+
+\section{Requirements and adversary model}
+
+Five requirements constrain the design:
+
+\begin{description}
+  \item[Confidentiality.] Client identities, coordinates, valuations, and drawings must not be
+        published to a public ledger or disclosed to an external service unless explicitly supplied.
+  \item[Continuity.] A record created at one stage must remain attached to the same project at
+        every later stage, including after a device change.
+  \item[Verifiability.] A third party must be able to compare presented bytes with a ledger
+        commitment without requiring access to the operator's database.
+  \item[Field use.] Hashing, encryption, wallet signing, and status presentation must remain usable
+        on a phone and under poor connectivity as design requirements, not evaluated results; no
+        mobile shell, field trial, or poor-connectivity study is reported, so field usability is
+        outside this paper's claims.
+  \item[Honest state.] Development clusters, sandbox payments, pending transactions, confirmed
+        transactions, and finalized transactions must not be presented as interchangeable states.
+\end{description}
+
+The adversary model follows Shostack's questions about assets, failure modes, controls, and
+sufficiency \citep{shostack2014}. The relevant actors are a malicious client or counterparty, a
+legitimate workspace member reaching beyond their tenant, a network attacker who steals a session,
+a deceptive RPC provider or explorer, and an attacker who tricks a wallet owner into signing.
+
+A compromised database, compromised wallet, or hostile operator is outside the primary security
+boundary. Those cases are still discussed as residual risks because off-chain triggers and
+row-level security cannot provide consensus-backed guarantees against them.
+
+The non-goals are equally explicit: the architecture does not certify authorship, physical truth,
+surveying accuracy, legal title, file availability, or a trusted legal timestamp. A plain digest
+also does not provide confidentiality by itself.
+
+\section{Hybrid architecture and trust partition}
+
+The application is a React progressive web app packaged for desktop with Tauri
+\citep{tauri}. Supabase provides PostgreSQL, private object storage, authentication, and edge
+functions \citep{supabase}. Solana provides the public ledger used for Memo statements
+\citep{spl-memo} and stablecoin transfers \citep{spl-token}. Figure~\ref{fig:arch} shows the resulting trust
+boundaries.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=5pt, minimum height=10mm, minimum width=3.2cm},
+  ext/.style={draw, dashed, rounded corners=2pt, align=center, inner sep=5pt, minimum height=10mm, minimum width=3.2cm},
+  ar/.style={-{Latex[length=1.6mm]}, thin},
+  holder/.style={-{Latex[length=1.6mm]}, thin, dashed}
+]
+  \node[box] (ui) at (0,0) {User device\\wallet + SHA-256\\encryption};
+  \node[box] (db) at (5.4,0) {Operator boundary\\PostgreSQL + RLS\\private storage};
+  \node[box] (fn) at (10.8,0) {Edge functions\\metadata + status};
+  \node[ext] (sol) at (0,-2.2) {Solana\\Memo + USDC};
+  \node[ext] (rpc) at (5.4,-2.2) {RPC or explorer\\transaction data};
+  \node[ext] (ver) at (10.8,-2.2) {Independent verifier\\local checks};
+  \draw[ar] (ui) -- node[above]{\scriptsize JWT + files} (db);
+  \draw[ar] (ui.north) to[bend left=18] node[above]{\scriptsize records} (fn.north);
+  \draw[ar] (fn) -- (db);
+  \draw[ar] (ui) -- node[left]{\scriptsize signed transaction} (sol);
+  \draw[ar] (fn) -- node[right]{\scriptsize status} (rpc);
+  \draw[ar] (rpc) -- node[above]{\scriptsize tx data} (ver);
+  \draw[holder] (ui.west) -- (-2.0,0) -- (-2.0,-3.55) -- (10.8,-3.55) -- (ver.south);
+  \node[below, font=\scriptsize] at (5.4,-3.55) {bytes + manifest};
+\end{tikzpicture}
+\caption{Hybrid trust partition. The operator stores confidential records, Solana stores explicit
+statements, and an RPC provider mediates ledger retrieval. The dashed path is holder-dependent
+evidence; it is not a consensus interaction.}
+\label{fig:arch}
+\end{figure*}
+
+Each domain has a limited trust role. The user device performs local hashing, encryption, and
+wallet signing; device malware is outside the model. The operator provides tenant isolation,
+storage, and operation history, but its database is not a public consensus log. Solana provides transaction ordering and persistence through Proof of History and its consensus
+protocol \citep{yakovenko2017}, subject to commitment assumptions, not truth about the physical
+survey or the legal identity of a wallet holder. An RPC provider or explorer
+is an intermediary that can return incomplete or deceptive data \citep{solana-rpc}. The verifier
+must therefore choose its data sources and perform hash and decryption checks locally.
+
+The same boundary applies to deployment configuration. Build-time variables become browser
+configuration, so server secrets must not be supplied through
+them. Private keys, service-role credentials, RPC credentials, and treasury configuration belong
+to their respective server or wallet boundaries.
+
+\section{Data placement and the continuous record}
+
+Table~\ref{tab:partition} states the central hybrid invariant: public verifiability comes from a
+small chain statement plus holder-supplied evidence, not from publishing the confidential record.
+
+\begin{table*}[t]
+\centering
+\caption{Data partition and verification consequences in the current implementation.}
+\label{tab:partition}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.15\textwidth}
+  >{\raggedright\arraybackslash}p{0.30\textwidth}
+  >{\raggedright\arraybackslash}p{0.23\textwidth}
+  >{\raggedright\arraybackslash}p{0.25\textwidth}@{}}
+\toprule
+Artifact & Off-chain location & Public chain statement & Verification consequence \\
+\midrule
+Workspace operations & PostgreSQL with row-level security & None & Tenant continuity, not public readability \\
+Original survey files & Metadata in PostgreSQL; bytes in private storage & None & Holder must present the bytes \\
+Hash-only anchor & Attachment metadata and file digest & \texttt{ssv1} identifier and plain file digest & Byte equality when bytes are supplied; public guessing and linkage risks \\
+Full-file anchor & Encrypted redundant chunks and manifest; operation row holds manifest and wrapped key & \texttt{ssv2} identifier, file digest, manifest digest, chunk count & Manifest, chunk, and whole-file checks under key custody \\
+Anchor operations & Append-oriented PostgreSQL history & Transaction signature, slot, fee, and memo & Ledger statement is public; operation history remains an operator claim \\
+Payments and credits & PostgreSQL payment state and credit ledger & USDC transfer with signature and reference & Mint, amount, destination, reference, and finality must be reconciled \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Workspaces use row-level security to separate personal, business, and administrative views of the
+same operational tables. Figure~\ref{fig:record} shows the off-chain record chain. It provides
+continuity and authorisation context; it is not itself a blockchain proof.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize, node distance=2mm,
+  st/.style={draw, rounded corners=1pt, align=center, inner sep=3pt, minimum width=1.8cm, minimum height=8mm},
+  ar/.style={-{Latex[length=1.2mm]}, thin}
+]
+  \node[st] (q) {quote};
+  \node[st, right=of q] (p) {project};
+  \node[st, right=of p] (j) {job + crew};
+  \node[st, right=of j] (e) {evidence};
+  \node[st, right=of e] (c) {costs};
+  \node[st, right=of c] (i) {invoice};
+  \node[st, right=of i] (pay) {payment};
+  \draw[ar] (q) -- (p);
+  \draw[ar] (p) -- (j);
+  \draw[ar] (j) -- (e);
+  \draw[ar] (e) -- (c);
+  \draw[ar] (c) -- (i);
+  \draw[ar] (i) -- (pay);
+\end{tikzpicture}
+\caption{The off-chain continuous record from quotation to payment.}
+\label{fig:record}
+\end{figure*}
+
+The continuous record also depends on how a user authenticates to it. Email and GitHub identity
+are off-chain account mechanisms. Sign In With Solana instead asks the
+wallet to sign a random nonce \citep{walletstandard}; that signature authenticates a wallet
+interaction but does not establish a legal identity. A cached session is presentation state only
+and must be re-authorised for remote operations.
+
+A second deployment dependency lies outside the record chain itself. Schema migrations and
+committed TypeScript types are separate artifacts. Building against the
+committed types does not prove that they match every migration, so schema/type drift remains a
+deployment risk.
+
+\section{Evidence anchoring and the operation ledger}
+\label{sec:anchoring}
+
+The browser computes a lowercase hexadecimal SHA-256 digest using the W3C Web Crypto API
+\citep{webcrypto,fips180}. Two memo formats connect that digest to Solana. The line wrap below is for page
+width; a production memo is one UTF-8 line:
+
+\begingroup\footnotesize
+\begin{verbatim}
+ssv1:<attachment-uuid>:sha256:<file-digest>
+ssv2:<attachment-uuid>:sha256:<file-digest>
+    :<manifest-digest>:<chunk-count>
+\end{verbatim}
+\endgroup
+
+The Memo v3 instruction \citep{spl-memo} takes no accounts; the fee payer is the signing wallet and no program
+state is created. The wallet therefore pays the network fee and signs the exact statement. The
+memo is small and public. Once finalized, it persists under Solana's consensus assumptions;
+later retrieval depends on the retention policy of the RPC provider or indexer used.
+
+\paragraph{Hash-only mode.} In \texttt{ssv1}, the attachment UUID and plain SHA-256 file digest
+are written to the memo. The original file remains in private storage. A verifier who receives
+the file can recompute its digest and compare it with the public statement. Because the digest is
+unkeyed and public, this mode also permits candidate-file confirmation and equality linkage;
+Section~\ref{sec:privacy} analyses that trade-off.
+
+\paragraph{Encrypted full-file mode.} In \texttt{ssv2}, the implementation uses envelope
+encryption rather than deriving the chunk-encryption key directly from the passphrase. A random
+32-byte AES-256 data key \citep{fips197} is generated for each operation. The source file is hashed and split
+into 256\,KiB chunks by default. A canonical manifest, defined by the implementation (Table~\ref{tab:evidence},
+\texttt{fullFileAnchor.ts}), records the attachment identifier, file
+name, MIME type, file size, whole-file digest, chunk size, and each chunk's index, plaintext size,
+and plaintext digest.
+
+Each redundant chunk is encrypted with AES-256-GCM using a fresh 12-byte IV
+\citep{sp800-38d}. In the inspected full-file anchoring path, the canonical manifest is also
+encrypted before being placed in object storage.
+A 16-byte random salt and 250{,}000 PBKDF2-SHA256 iterations derive a key-encryption key from the
+user's passphrase \citep{rfc8018}. That key wraps the random data key with AES-GCM. The wrapped
+key is stored in the operation row, while the original workspace file remains under the normal
+private-storage policy.
+
+The on-chain \texttt{ssv2} memo contains the plain whole-file digest, the canonical manifest
+digest, and the chunk count. Recovery unlocks the data key from the operation row, reads the
+canonical manifest from that row, and downloads and decrypts the chunks from object storage
+before checking manifest structure, chunk order, sizes, per-chunk digests, and the whole-file
+digest. The encrypted manifest copy in object storage is written at anchoring time but is not
+read back by the implemented verification path. Encryption therefore protects the redundant
+copies; it does not change the fact that the public commitment describes the plaintext file.
+
+\paragraph{Verification status.} The checks implemented in the inspected code are operator-side
+integrity and recovery checks, not the independent holder-plus-RPC protocol specified in
+Section~\ref{sec:finality}. The attachment repository compares downloaded stored bytes with the
+off-chain \texttt{attachment.content\_hash} recorded at upload time, and the full-file runner
+reconstructs a file from the operation row's \texttt{manifest} and checks the chunks against
+that manifest; neither path fetches the transaction over RPC or compares the result with the
+on-chain memo. No public end-to-end verifier was found in the inspected application, Supabase
+function, package, or script sources. Operator-side verification therefore exists, but the
+independent protocol remains a specification rather than a deployed end-to-end feature.
+
+\paragraph{Operation history.} Both modes share the states \texttt{preparing},
+\texttt{submitting}, \texttt{submitted}, \texttt{confirming}, and \texttt{anchored}, with
+\texttt{failed} and \texttt{cancelled} as alternatives, but their successful paths differ.
+Hash-only \texttt{ssv1} moves directly from \texttt{preparing} to \texttt{submitting}, skipping
+\texttt{uploading} and \texttt{ready}; full-file \texttt{ssv2} additionally traverses those
+stages while storing chunks and the manifest. Either mode can fail or be cancelled at several
+stages. Figure~\ref{fig:lifecycle} shows the lifecycle.
+Database triggers block deletion and pre-submission reset of chain-reached operations, and all
+ownership reassignment. Chunk rows are update-immutable; rows for \texttt{submitted}, \texttt{confirming},
+or \texttt{anchored} operations cannot be deleted. A unique index prevents duplicate transaction
+signatures. Verification status is separate: \texttt{unverified}, \texttt{verified}, or
+\texttt{mismatch}.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize, node distance=2mm,
+  st/.style={draw, rounded corners=1pt, align=center, inner sep=3pt, minimum height=8mm},
+  fl/.style={st, dashed},
+  ar/.style={-{Latex[length=1.2mm]}, thin},
+  er/.style={-{Latex[length=1.2mm]}, thin, dashed}
+]
+  \node[st] (p) {preparing};
+  \node[st, right=of p] (u) {uploading\\{\scriptsize ssv2}};
+  \node[st, right=of u] (r) {ready\\{\scriptsize ssv2}};
+  \node[st, right=of r] (s) {submitting};
+  \node[st, right=of s] (t) {submitted};
+  \node[st, right=of t] (c) {confirming};
+  \node[st, right=of c] (a) {anchored};
+  \node[fl, below=6mm of r] (f) {failed / cancelled};
+  \draw[ar] (p) -- (u);
+  \draw[ar] (u) -- (r);
+  \draw[ar] (r) -- (s);
+  \draw[ar] (s) -- (t);
+  \draw[ar] (t) -- (c);
+  \draw[ar] (c) -- (a);
+  \draw[ar] (p.north) to[bend left=45] node[above]{\scriptsize ssv1 bypass} (s.north);
+  \draw[er] (u.south) -- (f.north west);
+  \draw[er] (t.south) to[bend left=18] (f.north);
+  \draw[er] (c.south) to[bend left=20] (f.north east);
+\end{tikzpicture}
+\caption{Off-chain anchoring lifecycle: shared states with mode-dependent successful paths.
+Hash-only \texttt{ssv1} moves from \texttt{preparing} directly to \texttt{submitting}, bypassing
+the \texttt{uploading} and \texttt{ready} stages that encrypted full-file \texttt{ssv2}
+traverses, and both modes can fail or be cancelled at several points. The confirmation step
+currently accepts either \texttt{confirmed} or \texttt{finalized}; see Section~\ref{sec:finality}.}
+\label{fig:lifecycle}
+\end{figure*}
+
+These triggers organise operator-held evidence, not consensus, and cannot edit or revoke a Solana
+memo. Finalized statements persist under network consensus assumptions and remain retrievable
+only while an RPC provider or indexer retains it.
+
+\section{Independent verification and finality}
+\label{sec:finality}
+
+Verification has two evidence paths. The holder-dependent path supplies bytes and, for
+\texttt{ssv2}, the manifest and chunk material. The ledger-dependent path supplies the
+transaction signature, signer, slot, fee, memo, and commitment status through an RPC provider or
+explorer. Figure~\ref{fig:verify} separates them.
+
+This section specifies the independent holder-plus-RPC protocol. The inspected implementation
+provides narrower operator-side integrity and recovery checks
+(Section~\ref{sec:anchoring}), and no public end-to-end verifier implementing the full procedure
+below was found in the searched application, function, package, or script sources.
+
+\begin{enumerate}
+  \item Obtain the transaction signature and presented file bytes from the holder.
+  \item Fetch the transaction at a stated commitment level. Read the signer, fee payer, slot,
+        memo, and confirmation status rather than assuming that a signature alone is sufficient.
+  \item Recompute SHA-256 over the presented file and compare it with the memo digest.
+  \item For \texttt{ssv2}, obtain the canonical manifest and chunk material. Check the manifest
+        digest and chunk count, unlock the data key locally, decrypt, and verify chunk order,
+        sizes, chunk digests, and the reconstructed whole-file digest.
+  \item \emph{Recommended deployment practice, not an implemented step:} check finality and, for
+        high-value evidence, compare independent RPC providers before recording a verification
+        result.
+\end{enumerate}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  ar/.style={-{Latex[length=1.4mm]}, thin},
+  ll/.style={dashed, thin}
+]
+  \node (V) at (0,0) {Verifier};
+  \node (H) at (5.4,0) {File holder};
+  \node (R) at (10.8,0) {Solana RPC};
+  \draw[ll] (0,-0.35) -- (0,-6.7);
+  \draw[ll] (5.4,-0.35) -- (5.4,-6.7);
+  \draw[ll] (10.8,-0.35) -- (10.8,-6.7);
+  \draw[ar] (0,-0.9) -- node[above]{\scriptsize request signature + bytes} (5.4,-0.9);
+  \draw[ar] (5.4,-1.6) -- node[above]{\scriptsize signature + bytes} (0,-1.6);
+  \draw[ar] (0,-2.3) -- node[above, fill=white]{\scriptsize getTransaction(signature, commitment)} (10.8,-2.3);
+  \draw[ar] (10.8,-3.0) -- node[above, fill=white]{\scriptsize signer, slot, memo, status} (0,-3.0);
+  \draw[ar] (0,-3.7) -- ++(0.8,0) -- ++(0,-0.55) -- ++(-0.8,0);
+  \node[anchor=west, font=\scriptsize] at (0.95,-3.95) {recompute SHA-256 and compare};
+  \draw[ar] (0,-4.7) -- node[above]{\scriptsize optional manifest + chunks} (5.4,-4.7);
+  \draw[ar] (5.4,-5.35) -- node[above]{\scriptsize manifest + encrypted chunks} (0,-5.35);
+  \draw[ar] (0,-6.0) -- ++(0.8,0) -- ++(0,-0.5) -- ++(-0.8,0);
+  \node[anchor=west, font=\scriptsize] at (0.95,-6.2) {decrypt, re-hash, reassemble};
+\end{tikzpicture}
+\caption{Independent verification. The passphrase and decryption remain on the verifier's local
+side; they are never sent to the RPC provider. Withheld bytes permit only a ledger-observation
+claim, not byte equivalence.}
+\label{fig:verify}
+\end{figure*}
+
+\paragraph{Confirmation is not finality.} Solana documents processed, confirmed, and finalized
+commitment levels, and recommends finalized for irreversible actions \citep{solana-confirmation}.
+The current anchor polling loop returns when the signature is either \texttt{confirmed} or
+\texttt{finalized}, and the shared connection defaults to \texttt{confirmed}. The operation row
+does not record which level was observed. Consequently, the current \texttt{anchored} label must
+not be read as proof of finality. A deployment that requires irreversible evidence should wait
+for \texttt{finalized} and record the observed commitment level explicitly.
+
+\paragraph{A slot is not a legal timestamp.} The implementation records a client-generated
+\texttt{anchoredAt} value and an RPC-reported \texttt{tx\_slot}. A slot is a ledger position, not
+a trusted wall-clock time. Solana's block-time estimate is derived from validator vote timestamps
+\citep{solana-blocktime}, and the client clock is independently controlled by the user device.
+Neither value alone provides a legally trusted timestamp.
+
+\paragraph{RPC trust and retention.} An RPC provider or explorer can fabricate, omit, or delay a
+response. Historical \texttt{getTransaction} availability also depends on the provider's retention
+and indexing policy \citep{solana-gettransaction,solana-providers}. The edge proxy's method
+allowlist includes \texttt{getSignatureStatuses} but not \texttt{getTransaction}; it is not a
+complete independent verification path. Cross-checking independent providers and verifying the
+raw signed message where tooling permits are hardening measures, not features claimed here.
+
+Table~\ref{tab:proves} states the resulting claim boundary.
+
+\begin{table*}[t]
+\centering
+\caption{What the hybrid verification protocol does and does not establish.}
+\label{tab:proves}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.46\textwidth}>{\raggedright\arraybackslash}p{0.46\textwidth}@{}}
+\toprule
+Established under the stated checks & Not established \\
+\midrule
+Presented bytes match the file digest in the memo & Who authored the file or legally controlled the wallet \\
+A transaction with the stated memo was observed at a slot with a stated commitment status & That the survey is correct, complete, or legally valid \\
+The supplied canonical manifest matches its digest and chunk count & That the file remains available or confidential \\
+Decrypted chunks reassemble to the committed whole-file digest & That a slot or client clock is a trusted legal timestamp \\
+A parsed transfer contains the stated mint, amount, destination, and reference & That an invoice is settled without finality and reconciliation checks \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+If the holder withholds the bytes, the verifier may observe that a statement exists but cannot
+claim byte equivalence.
+
+\section{Settlement and reconciliation}
+\label{sec:settlement}
+
+Settlement crosses the same hybrid boundary but requires additional semantic checks. Fiat
+checkout uses an off-chain \texttt{pending} $\rightarrow$ \texttt{completed} state machine with
+\texttt{failed}, \texttt{cancelled}, and \texttt{refunded} alternatives. The payment provider is
+queried server-side. Provider-reconciliation code and an hourly schedule exist in the
+repository, but the migration creates that schedule only when the pg\_cron and pg\_net extensions
+and a vault service-role key are available, so deployed scheduling was not verified; each sweep
+checks up to 25 pending orders. Sandbox and pending labels must remain visible; a sandbox
+response is not settlement.
+
+For USDC, the client builds an SPL Token \texttt{TransferChecked} instruction to the treasury's
+associated token account \citep{spl-token}. A fresh public key is attached as a read-only, non-signer reference,
+following the Solana Pay correlation pattern \citep{solana-pay}. The wallet signs and sends the
+transaction. The client then records the invoice identifier, amount, reference, token mint,
+transaction signature, and wallet address.
+
+That recording step is not equivalent to reconciliation. A signature proves that a transaction
+was signed; it does not by itself prove finality or that the transfer settles the intended
+invoice. A server must independently verify:
+
+\begin{itemize}
+  \item the expected USDC mint and decimal base-unit amount;
+  \item the source and destination associated token accounts and treasury owner;
+  \item the fresh reference key and its binding to the intended invoice;
+  \item the payer, transaction signature, and observed commitment level; and
+  \item uniqueness of the signature and reference so that one transfer cannot settle two records.
+\end{itemize}
+
+The inspected USDC client path does not include an equivalent server-side reconciliation job.
+The fiat gateway's conditional reconciliation schedule is not a USDC control. The current interface already
+uses the narrower notice \emph{Solana payment sent and recorded.} That wording should be preserved
+until those checks exist and must not be strengthened to \emph{finalized} or \emph{settled}.
+Refunds likewise require a new verified transfer rather than deletion of the original payment
+history.
+
+Internal credit balances are separate off-chain accounting state. Each credit-ledger row records
+\texttt{balance\_after}, and the balance update and ledger insert occur in one database operation.
+That atomicity does not prove an on-chain payment, just as a USDC signature does not update the
+off-chain credit balance by itself. Token-issuer, mint-configuration, and chain-governance risks
+remain outside the application's control.
+
+The payment trail also has a public side. A recorded USDC transfer exposes the payer wallet, the
+treasury destination, the amount, and the reference key, so settlement evidence becomes part of
+the linkable activity graph examined in the next section.
+
+\section{Privacy, key custody, and revocation}
+\label{sec:privacy}
+
+\paragraph{Public metadata and plain-digest guessing.} The memo publishes an attachment UUID, a
+plain file digest, and for \texttt{ssv2} a manifest digest and chunk count. The signer and fee
+payer are public, and slots expose timing. Anchors and USDC payments from a persistent wallet
+therefore form a linkable activity graph. Deploying a fresh wallet can reduce correlation but
+adds key-management and fee-funding costs; a relayer or paymaster shifts trust and metadata to
+another party. Neither alternative is implemented here.
+
+A plain SHA-256 digest is also a guess-and-check oracle. A candidate template, standard form, or
+previously leaked document can be hashed and compared with the public on-chain memo. Equal digests
+reveal equal files across tenants. Full-file encryption does not remove this oracle because the
+plaintext file digest remains on-chain. Possible alternatives include a salted commitment with
+carefully controlled salt disclosure, a verifier-keyed HMAC that introduces shared trust, or a
+ciphertext commitment that proves only the encrypted bytes. These are design alternatives, not
+current features, and each changes the verification protocol.
+
+The full-file operation row additionally stores the canonical manifest, including file name, MIME
+type, size, and plaintext chunk digests. In the inspected anchoring path, the redundant manifest
+in object storage is encrypted, but the database copy is not. Sharing a decrypted manifest with a
+verifier discloses those fields as well. A separate \texttt{storeAnchorManifest} helper can upload
+an unencrypted manifest to the same object path. No caller was found in the searched application
+and function sources, but its presence means the encryption property should be enforced by removing
+or gating that helper rather than assumed from the main flow. Confidentiality claims must therefore
+distinguish file contents from metadata and from operator-side database access.
+
+\paragraph{Key custody and offline guessing.} The wrapped data key, ciphertext, and manifest
+material allow offline passphrase guessing without an online rate limit. The current key record
+uses the PBKDF2-SHA256 work factor described in Section~\ref{sec:anchoring}. OWASP's password-storage guidance primarily recommends
+Argon2id for password storage; the 600{,}000-iteration PBKDF2-HMAC-SHA256 figure is its
+FIPS-compliant password-storage alternative \citep{owasp-password}. This implementation uses
+PBKDF2 for passphrase-based key wrapping rather than password storage, so that figure is
+comparative hardening guidance, not a direct universal compliance requirement. Raising the work
+factor is a versioned key-rotation and re-encryption decision, not a constant that can be
+changed silently for existing records.
+
+Losing the passphrase destroys recovery of the redundant encrypted copies. Losing both the
+passphrase and the original file causes permanent loss; no escrow, recovery, or key-rotation
+mechanism is claimed. Conversely, a strong passphrase cannot restore availability after storage
+loss.
+
+\paragraph{Re-anchoring and revocation.} A finalized memo cannot be edited or revoked through
+the application under Solana's consensus assumptions, and later retrieval depends on RPC or
+indexer retention. Before finality, an observed transaction must not be treated as irreversible.
+Re-anchoring creates a new statement but leaves the old statement capable of verifying the old
+bytes while it remains retrievable.
+The off-chain history can record a mismatch or a later anchor, but it cannot erase the public
+statement.
+Verifiers therefore need an authority rule, such as accepting only the latest finalized anchor
+for an attachment from an authoritative registry. Latest-slot ordering alone is insufficient if
+a wallet is compromised. Wallet rotation, revocation registries, and correction or erasure
+procedures remain open design questions.
+
+\section{Threat coverage, controls, and residual risk}
+
+Table~\ref{tab:threats} consolidates the principal hybrid threats. ``Gap'' identifies a hardening
+need rather than an implemented control.
+
+\begin{table*}[!t]
+\centering
+\caption{Hybrid threat coverage and remaining evidence gaps.}
+\label{tab:threats}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.19\textwidth}
+  >{\raggedright\arraybackslash}p{0.31\textwidth}
+  >{\raggedright\arraybackslash}p{0.28\textwidth}
+  >{\raggedright\arraybackslash}p{0.15\textwidth}@{}}
+\toprule
+Threat & Current control & Residual risk & Status \\
+\midrule
+Cross-tenant access & Workspace RLS and server-side scope & Missing or incorrect policy & Implemented; review required \\
+Pre-anchor tampering (\texttt{ssv1}) & Upload-time recorded \texttt{attachment.content\_hash} anchored without re-reading storage & Earlier tampering is not detected & Boundary stated \\
+Pre-anchor tampering (\texttt{ssv2}) & Stored bytes downloaded by the inspected UI and hashed during preparation & Earlier tampering is not detected & Boundary stated \\
+Premature anchored label & Polling observes signature status & \texttt{confirmed} accepted; level not recorded & Gap: require and record finality \\
+Deceptive RPC response & Direct RPC or explorer retrieval & Fabrication, omission, and retention limits & Gap: independent cross-checks \\
+Public metadata linkage & Minimal memo and opaque UUID & Wallet, digest, slot, and payment correlation & Gap: commitment and wallet design \\
+Plain-digest guessing & SHA-256 commitment & Candidate confirmation and equal-file leakage & Gap: keyed or salted design \\
+Passphrase loss or guessing & Envelope encryption and PBKDF2 & Offline guessing and unrecoverable key loss & Gap: KDF and rotation review \\
+Re-anchoring or revocation & Finalized memo under Solana consensus assumptions; operation history & Old bytes verify while the memo remains retrievable; no application revocation & Gap: authority rule required \\
+Off-chain history rewrite & Triggers and unique signature index & Privileged database bypass and restore & Operator claim only \\
+USDC mispayment or replay & \texttt{TransferChecked} and fresh reference & Client recording is not server reconciliation & Gap: verify all payment fields \\
+Fiat status fraud & Provider checks and conditional hourly reconciliation (up to 25 pending orders per sweep) & Gateway, sandbox, and issuer risks; deployed schedule not verified & Fiat only; not a USDC control \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Privileged maintenance functions use a shared service-key check rather than trusting an
+unverified JWT role claim, applying least privilege as a structural control
+\citep{saltzer1975,sp800-53r5}. Private buckets and short-lived signed URLs limit casual file
+access, but a leaked URL works until expiry. Rate limits are best effort when counters are held
+in memory or per isolate. \needspace{4\baselineskip}A Content-Security-Policy header is available on the optional Node
+gateway; the static host does not supply one. Backup and restore posture remains a deployment
+duty.
+
+\section{Engineering evidence and reproducibility}
+
+\textbf{Evidence status.} This article is an architectural and security analysis. It does not
+report a new performance benchmark, practitioner study, or independent audit.
+Table~\ref{tab:evidence} identifies implementation artifacts and their instruction-level test
+coverage; these are tests of operator-side code, not a deployed independent chain-verification
+path. The review and test run reported here were executed on 2027-01-01 against code HEAD
+{\scriptsize\texttt{67f508319eacf4bbd6069a3d09035f5c2f03afa1}}. The overall worktree contained unrelated
+pre-existing tracked modifications and the manuscript was untracked, while the cited anchoring
+and payment source files were unmodified.
+
+\begin{table*}[t]
+\centering
+\caption{Implementation artifacts and instruction-level test coverage of operator-side code; not a deployed independent chain-verification path.}
+\label{tab:evidence}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.17\textwidth}
+  >{\raggedright\arraybackslash}p{0.46\textwidth}
+  >{\raggedright\arraybackslash}p{0.30\textwidth}@{}}
+\toprule
+Mechanism & Implementation artifact (repo-relative path) & Instruction-level check or gap \\
+\midrule
+Memo and anchor flow & \path{apps/web/src/features/phantom/anchor/fileAnchor.ts} & Tests cover memo encoding, fees, polling, and lifecycle; finality policy remains a gap \\
+Envelope encryption & \path{apps/web/src/features/phantom/anchor/chunkCrypto.ts} & Tests cover round-trip, wrong passphrase, tampering, and plaintext-proof preservation \\
+Manifest and reconstruction & \path{apps/web/src/features/phantom/anchor/fullFileAnchor.ts} & Tests cover fixed vectors, Unicode, chunk order, missing or altered chunks, and whole-file mismatch \\
+Operation triggers & \path{supabase/migrations/20261103130000_full_file_anchor.sql} & No direct automated trigger test was found in the inspected test directories \\
+USDC instruction & \path{apps/web/src/features/phantom/payments/phantomPay.ts} & Tests cover account order, amount and decimals, and fresh references; server reconciliation remains a gap \\
+Fiat reconciliation & \path{supabase/functions/pesepay/index.ts} and \path{supabase/migrations/20270102000000_payment_reconciliation_cron.sql} & Provider-reconciliation code and a conditional hourly schedule exist (up to 25 pending orders per sweep); deployed scheduling was not verified; not evidence for USDC \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The focused browser checks can be reproduced with:
+
+\begingroup\scriptsize
+\begin{verbatim}
+cd apps/web
+npx vitest run \
+  src/features/phantom/anchor/chunkCrypto.test.ts \
+  src/features/phantom/anchor/fileAnchor.test.ts \
+  src/features/phantom/anchor/fullFileAnchor.test.ts \
+  src/features/phantom/payments/phantomPay.test.ts
+\end{verbatim}
+\endgroup
+
+The exact four-file command above was run on 2027-01-01 in the inspected working tree based at
+the pinned HEAD and passed 64/64 tests: chunkCrypto 4, fileAnchor 19, fullFileAnchor 31, and
+phantomPay 10 (Vitest 4.1.12).
+Database-trigger verification requires a local Supabase stack, the migration sequence, and a
+Docker daemon; no trigger test was run for this manuscript. This result does not prove RPC
+honesty, finality, key custody, database triggers, or server-side settlement.
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Commitment scope.} The anchored label does not establish finality; see Section~\ref{sec:finality}.
+  \item \textbf{RPC dependence.} Verification relies on provider honesty, availability, and
+        historical retention; see Section~\ref{sec:finality}.
+  \item \textbf{Time semantics.} A slot, validator-derived block-time estimate, and client clock
+        are different evidence sources and are not a legal timestamp by themselves.
+  \item \textbf{Public metadata.} Plain digests, persistent wallets, slots, and payment references
+        permit correlation and candidate-file confirmation; see Section~\ref{sec:privacy}.
+  \item \textbf{Key custody.} Offline passphrase guessing and permanent key loss remain possible.
+  \item \textbf{No revocation.} Finalized old memos continue to verify old bytes after
+        re-anchoring; retrieval depends on RPC or indexer retention.
+  \item \textbf{Off-chain perimeter.} Row-level security and triggers depend on correct policies
+        and can be bypassed by sufficiently privileged database access or restoration.
+  \item \textbf{Settlement semantics.} A USDC signature and reference do not reconcile an invoice
+        without the checks in Section~\ref{sec:settlement}.
+  \item \textbf{Deployment defaults.} Development-cluster and sandbox states must remain visibly
+        distinct from production and finalized states.
+\end{itemize}
+
+\Needspace{12\baselineskip}
+\section{Availability}
+
+The software is MIT-licensed at
+\url{https://github.com/ConsoleMangena/sitesurveyor-framework}. The maintainer documents a web
+instance at \url{https://sitesurveyor.tech}; it is not a shared demo and provides no adopter
+workspace. Adopters supply and deploy their own database, object storage, RPC provider,
+wallet/treasury configuration, token mint, and fiat-gateway credentials.
+
+This manuscript can be built from the \texttt{paper/} directory with:
+
+\begingroup\footnotesize
+\begin{verbatim}
+tectonic framework.tex
+\end{verbatim}
+\endgroup
+
+\section{Conclusion}
+
+SiteSurveyor answers the central research question with a hybrid partition rather than a promise:
+confidential operational storage remains off-chain, while Solana carries public digest statements
+and explicit stablecoin transfers. PostgreSQL and private object storage preserve tenant context
+and file bytes, and the off-chain history connects quotation, work, invoicing, and payment
+recording without turning the ledger into proof of survey correctness or delivery.
+
+The implemented and analysed components are operator-side storage, the two anchoring formats
+(\texttt{ssv1} and \texttt{ssv2}), operation history, and client-side payment recording. Public
+independent verification by a recipient and server-side USDC reconciliation are specified but not
+completed features.
+
+The claim boundaries are explicit: verification requires holder-supplied bytes and a trustworthy,
+retaining ledger source; the current \texttt{anchored} state accepts \texttt{confirmed} or
+\texttt{finalized} without recording the level; payment recording is not settlement; off-chain
+triggers are not consensus; and public digests and wallets permit linkage. Old \texttt{finalized}
+anchors cannot be edited or revoked under Solana consensus assumptions, while retrieval depends
+on RPC or indexer retention.
+
+\section*{Declarations}
+
+\paragraph{Funding.} No external funding is declared for this work.
+
+\paragraph{Competing interests.} The author is the sole developer and maintainer of SiteSurveyor
+and has a direct interest in its adoption.
+
+\paragraph{Ethics.} No human participants or live client data are reported in this manuscript.
+
+\paragraph{Licence.} The manuscript is released under CC BY 4.0; the software is available under
+the MIT licence.
+
+\begin{thebibliography}{99}
+\small
+
+\bibitem[Aulbach et al.(2008)]{aulbach2008}
+Aulbach, S., Grust, T., Jacobs, D., Kemper, A. and Rittinger, J. (2008) `Multi-tenant databases for software as a service: schema-mapping techniques', in \emph{Proceedings of the 2008 ACM SIGMOD International Conference on Management of Data}, pp. 1195--1206. Available at: \url{https://doi.org/10.1145/1376616.1376736}.
+
+\bibitem[Boumezbeur et al.(2025)]{boumezbeur2025}
+Boumezbeur, I., Benoughidene, A., Harkat, I., Boutouatou, F., Keddari, D. and Zarour, K. (2025) `BACP-LRS: Blockchain and IPFS-based Land Record System', \emph{Acta Informatica Pragensia}, 14(1), pp. 42--62. Available at: \url{https://doi.org/10.18267/j.aip.252}.
+
+\bibitem[Dworkin(2007)]{sp800-38d}
+Dworkin, M. (2007) \emph{Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC}, NIST Special Publication 800-38D. Gaithersburg, MD: National Institute of Standards and Technology.
+
+\bibitem[Kalu et al.(2025)]{sigstore2025}
+Kalu, K.G., Okorafor, S., Singla, T., Chen, S., Torres-Arias, S. and Davis, J.C. (2025) `Why Johnny Adopts Identity-Based Software Signing: A Usability Case Study of Sigstore', arXiv preprint arXiv:2503.00271.
+
+\bibitem[Laurie et al.(2013)]{rfc6962}
+Laurie, B., Langley, A. and Kasper, E. (2013) \emph{Certificate Transparency}, IETF RFC 6962. Available at: \url{https://www.rfc-editor.org/rfc/rfc6962}.
+
+\bibitem[Moriarty et al.(2017)]{rfc8018}
+Moriarty, K., Kaliski, B. and Rusch, A. (2017) \emph{PKCS \#5: Password-Based Cryptography Specification Version 2.1}, IETF RFC 8018. Available at: \url{https://www.rfc-editor.org/rfc/rfc8018}.
+
+\bibitem[NIST(2001)]{fips197}
+National Institute of Standards and Technology (2001) \emph{Advanced Encryption Standard (AES)}, FIPS PUB 197. Available at: \url{https://doi.org/10.6028/NIST.FIPS.197}.
+
+\bibitem[NIST(2015)]{fips180}
+National Institute of Standards and Technology (2015) \emph{Secure Hash Standard (SHS)}, FIPS PUB 180-4. Gaithersburg, MD: National Institute of Standards and Technology.
+
+\bibitem[NIST(2025)]{sp800-53r5}
+National Institute of Standards and Technology (2025) \emph{Security and Privacy Controls for Information Systems and Organizations}, NIST Special Publication 800-53 Revision 5, Release 5.2.0.
+
+\bibitem[OWASP(n.d.)]{owasp-password}
+OWASP (n.d.) \emph{Password Storage Cheat Sheet}. Available at: \url{https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html}.
+
+\bibitem[PostgreSQL(n.d.)]{pg-rls}
+PostgreSQL Global Development Group (n.d.) `PostgreSQL Documentation: Row Security Policies'. Available at: \url{https://www.postgresql.org/docs/current/ddl-rowsecurity.html}.
+
+\bibitem[Saltzer and Schroeder(1975)]{saltzer1975}
+Saltzer, J.H. and Schroeder, M.D. (1975) `The Protection of Information in Computer Systems', \emph{Proceedings of the IEEE}, 63(9), pp. 1278--1308.
+
+\bibitem[Shostack(2014)]{shostack2014}
+Shostack, A. (2014) \emph{Threat Modeling: Designing for Security}. Wiley.
+
+\bibitem[Sladi\'{c} et al.(2021)]{sladic2021}
+Sladi\'{c}, G., Milosavljevi\'{c}, B., Nikoli\'{c}, S., Sladi\'{c}, D. and Radulovi\'{c}, A. (2021) `A Blockchain Solution for Securing Real Property Transactions: A Case Study for Serbia', \emph{ISPRS International Journal of Geo-Information}, 10(1), p. 35. Available at: \url{https://doi.org/10.3390/ijgi10010035}.
+
+\bibitem[Solana Block Time Docs(n.d.)]{solana-blocktime}
+Solana Block Time Docs (n.d.) \emph{getBlockTime}. Solana RPC Documentation. Available at: \url{https://solana.com/docs/rpc/http/getblocktime}.
+
+\bibitem[Solana Confirmation Docs(n.d.)]{solana-confirmation}
+Solana Confirmation Docs (n.d.) \emph{Transaction Confirmation and Expiration}. Solana Developer Documentation. Available at: \url{https://solana.com/docs/core/transactions/confirmation}.
+
+\bibitem[Solana Pay Docs(n.d.)]{solana-pay}
+Solana Pay Docs (n.d.) \emph{Solana Pay Specification v1}. Available at: \url{https://solana.com/docs/tools/solana-pay/specification/version1}.
+
+\bibitem[Solana Program Library(2021)]{spl-memo}
+Solana Program Library (2021) \emph{SPL Memo Program v3.0.0}. Official release. Available at: \url{https://github.com/solana-labs/solana-program-library/releases/tag/memo-v3.0.0}.
+
+\bibitem[Solana Provider Docs(n.d.)]{solana-providers}
+Solana Provider Docs (n.d.) \emph{Choosing an RPC Provider}. Solana Developer Documentation. Available at: \url{https://solana.com/docs/rpc/providers}.
+
+\bibitem[Solana RPC Docs(n.d.)]{solana-rpc}
+Solana RPC Docs (n.d.) \emph{Solana RPC Overview}. Solana Developer Documentation. Available at: \url{https://solana.com/docs/rpc}.
+
+\bibitem[Solana Transaction Docs(n.d.)]{solana-gettransaction}
+Solana Transaction Docs (n.d.) \emph{getTransaction}. Solana RPC Documentation. Available at: \url{https://solana.com/docs/rpc/http/gettransaction}.
+
+\bibitem[SPL Token Documentation(n.d.)]{spl-token}
+SPL Token Documentation (n.d.) \emph{Token Program: TransferChecked Instruction and Associated Token Account Program}. Available at: \url{https://spl.solana.com/token} and \url{https://spl.solana.com/associated-token-account}.
+
+\bibitem[Supabase Inc.(n.d.)]{supabase}
+Supabase Inc. (n.d.) \emph{Supabase Documentation}. Available at: \url{https://supabase.com/docs}.
+
+\bibitem[Tauri Programme(n.d.)]{tauri}
+Tauri Programme within The Commons Conservancy (n.d.) \emph{Tauri v2 Documentation}. Available at: \url{https://v2.tauri.app}.
+
+\bibitem[Torun(2018)]{torun2018}
+Torun, A. (2018) `Geodata Enabled Hierarchical Blockchain Architecture for Resolving Boundary Conflicts in Cadastre Surveys and Land Registration', in \emph{Proceedings of the FIG Congress 2018}, Istanbul, Turkey.
+
+\bibitem[Wallet Standard Contributors(n.d.)]{walletstandard}
+Wallet Standard Contributors (n.d.) \emph{Wallet Standard and Sign In With Solana Specification}. Available at: \url{https://github.com/wallet-standard/wallet-standard}.
+
+\bibitem[Whitten and Tygar(1999)]{whitten1999}
+Whitten, A. and Tygar, J.D. (1999) `Why Johnny Can't Encrypt: A Usability Evaluation of PGP 5.0', in \emph{Proceedings of the 8th USENIX Security Symposium}, Washington, DC, pp. 169--184.
+
+\bibitem[W3C(2017)]{webcrypto}
+World Wide Web Consortium (2017) \emph{Web Cryptography API}, W3C Recommendation, 26 January 2017. Available at: \url{https://www.w3.org/TR/2017/REC-WebCryptoAPI-20170126/}.
+
+\bibitem[Yakovenko(2017)]{yakovenko2017}
+Yakovenko, A. (2017) \emph{Solana: A new architecture for a high performance blockchain}. Available at: \url{https://solana.com/solana-whitepaper.pdf}.
+
+\bibitem[Zein and Twinomurinzi(2023)]{zein2023}
+Zein, R.M. and Twinomurinzi, H. (2023) `Blockchain Technology in Lands Registration: A Systematic Literature Review', \emph{JeDEM -- Journal of eDemocracy and Open Government}, 15(2), pp. 1--36. Available at: \url{https://doi.org/10.29379/jedem.v15i2.748}.
+
+\end{thebibliography}
+
+\end{document}

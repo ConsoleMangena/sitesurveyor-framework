@@ -63,17 +63,6 @@ export const DEFAULT_SHARE_IMAGE = "/og/site.jpg";
  */
 export const PUBLIC_ROUTES: PublicRoute[] = [
   {
-    // The landing page. Without this entry the build warns that the table has no
-    // landing route and gives the site a head but no canonical and no sitemap
-    // line — the one page that everything else hangs from was the only one a
-    // crawler could not find by following the sitemap.
-    path: "/",
-    title: `${SITE_NAME} — ${SITE_TAGLINE}`,
-    description: SITE_DESCRIPTION,
-    priority: 1,
-    changefreq: "weekly",
-  },
-  {
     path: "/paper",
     title: "The SiteSurveyor white paper",
     description:
