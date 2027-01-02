@@ -50,6 +50,95 @@ VITE_PUBLIC_APP_URL=https://sitesurveyor.tech
 Every `VITE_*` value is public by definition — it is compiled into the bundle.
 There is no engine variable: the bundle has no engine to point at.
 
+## Frontend — cPanel (self-hosted)
+
+The same artefact, served by Apache or LiteSpeed instead of Render. Nothing runs
+on the host: no Node process, no PHP, no proxy. The document root holds files,
+`apps/web/public/.htaccess` is what turns them into an app, and Supabase stays
+exactly where it is — the edge functions are Deno and cannot run on cPanel at
+all, so `supabase functions deploy` remains the way they ship.
+
+| What | Where |
+| --- | --- |
+| repository | `~/sitesurveyor`, **outside** the document root |
+| document root | `~/public_html` (or a subdomain's root), the contents of `apps/web/dist` |
+| `.htaccess` | `apps/web/public/.htaccess` — committed, copied into `dist/` by every build |
+| Supabase | unchanged: database, storage, auth and the seven edge functions |
+
+The Render blueprint stays canonical; this is the path when the site has to live
+on a hosting plan. The rules below are the ones that cost a deploy to discover.
+
+### The Node.js Selector is a build host, not a runtime
+
+*Setup Node.js App* creates a Passenger application **and** a per-app virtualenv
+(`~/nodevenv/…`). Only the virtualenv is wanted here: it supplies a Node 20/22
+binary for building. The Passenger half must never own the site.
+
+| Field | Value | Why |
+| --- | --- | --- |
+| Node.js version | `20.20.2` verified; anything `^20.19` or `>=22.12` | Vite 8's own `engines` floor |
+| Application root | `sitesurveyor` | the repo, outside the document root |
+| Application URL | a throwaway host, e.g. `node.example.com` | never the site's own URL |
+| Application startup file | `server.js` (a three-line placeholder) | the panel insists on one |
+
+Pointing the Application root at `public_html`, or the Application URL at the
+domain, makes cPanel write a Passenger `.htaccess` that hands **every** request
+to Node: the shell, the rewrite and the per-route documents all stop being
+served. Keep the app on its own path and the static host keeps the site.
+
+The panel prints the activation line to copy:
+
+```bash
+source /home/<user>/nodevenv/sitesurveyor/20/bin/activate
+cd ~/sitesurveyor
+./scripts/deploy-web.sh --venv /home/<user>/nodevenv/sitesurveyor/20/bin/activate
+```
+
+`scripts/deploy-web.sh` is the whole cycle: activate, check the Node floor, check
+that `apps/web/.env.production` actually carries `VITE_SUPABASE_URL`, `npm ci`,
+`npm run build:web`, then `rsync -a --delete` into the document root. `--dry-run`
+shows the rsync plan first; the first run is worth it, because `--delete` clears
+anything else living in the document root.
+
+It is `build:web`, never `build`: the root task is `turbo run build`, and the
+desktop app's build is `tauri build`, which wants a Rust toolchain the host does
+not have.
+
+### The paper PDFs are not in the repository
+
+`vite.config.ts` emits four research PDFs as build assets and reads each from
+`paper/`. They are built artefacts: `paper/main.pdf`, `framework.pdf`,
+`earth-observation.pdf` and `bounded-agents.pdf` have never been committed, so
+**a fresh clone fails the build** with `ENOENT` on the first one it cannot open —
+before a single chunk is written. Build them (`make -C paper`) or copy them from
+the machine that did, then rebuild. `deploy-web.sh` checks for all four up front
+so the failure costs a second rather than an `npm ci`.
+
+### Other things that fail on shared hosting
+
+- **glibc.** rolldown, esbuild and sharp ship native binaries. CloudLinux /
+  AlmaLinux 8+ (glibc 2.28) is fine; CloudLinux 7 (2.17) is not. `ldd --version`.
+- **LVE memory.** `tsc -b` plus rolldown under a ~1 GB per-process cap can OOM.
+  `NODE_OPTIONS=--max-old-space-size=1024`, then fall back to building elsewhere
+  and uploading `dist` — the host then needs no Node at all.
+- **Caching the shell.** `sw.js`, `workbox-*.js` and every `index.html` are
+  `no-cache` in the `.htaccess` on purpose: a PWA that caches those keeps serving
+  the previous release to repeat visitors no matter how often you deploy.
+
+### Verifying a self-hosted deploy
+
+```bash
+curl -sI https://<domain>/workbench | head -3      # 200, not 404 (the SPA rewrite)
+curl -sI https://<domain>/sw.js | grep -i cache    # no-cache, must-revalidate
+curl -s  https://<domain>/sitemap.xml | head -3    # built origin, not a placeholder
+```
+
+A 404 on `/workbench` means the document root has no `.htaccess`. Supabase →
+Auth → URL Configuration must also list the origin and `<origin>/auth/callback`,
+or confirmation mail and OAuth bounce; and a new origin means rebuilding with
+`VITE_PUBLIC_APP_URL` set to it, because the desktop shell finishes its sign-in
+on that page.
+
 ## Engine — a container on the analyst's machine
 
 The engine is `apps/engine-rs`: an axum binary with no Python and no GDAL, so

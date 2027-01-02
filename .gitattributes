@@ -1,0 +1,4 @@
+# Shell scripts run on whatever host they are deployed to, and a CRLF
+# interpreter line makes them unrunnable there. `core.autocrlf` is on for Windows
+# checkouts, so pin the ending rather than trusting the setting.
+*.sh text eol=lf
