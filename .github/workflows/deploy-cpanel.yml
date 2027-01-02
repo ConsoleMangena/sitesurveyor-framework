@@ -104,15 +104,32 @@ jobs:
           bye
           LFTP
 
-      # The document root must answer the SPA rewrite, or every deep link 404s on
-      # a reload. Failing here is worth it: a deploy that silently dropped
-      # `.htaccess` looks healthy on the landing page and broken everywhere else.
-      - name: Verify the rewrite is live
+      # A status code alone proves nothing here. cPanel's Node.js Selector
+      # answers every path on its domain with its own "It works!" page — 200,
+      # `text/plain` — so a deploy that never reached the document root passes a
+      # plain 200 check. Assert the app's own shell, the content type that
+      # produces it, and the cache policy the PWA depends on.
+      - name: Verify the document root serves the app
         env:
           APP_URL: ${{ vars.VITE_PUBLIC_APP_URL }}
         run: |
           set -euo pipefail
           base="${APP_URL:-https://sitesurveyor.tech}"
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/workbench")
-          echo "$base/workbench -> $code"
-          [ "$code" = "200" ] || { echo "::error::$base/workbench answered $code, not 200 — the document root is missing its .htaccess"; exit 1; }
+          body=$(curl -sS --max-time 30 "$base/workbench")
+          if ! printf '%s' "$body" | grep -q 'id="root"'; then
+            echo "::error::$base/workbench did not serve the app shell — first line was: $(printf '%s' "$body" | head -n 1)"
+            echo "Either .htaccess did not mirror, or a Passenger Node.js app is answering this domain."
+            exit 1
+          fi
+          ctype=$(curl -sS -o /dev/null -w '%{content_type}' --max-time 30 "$base/workbench")
+          echo "GET /workbench -> text/html expected, got: $ctype"
+          case "$ctype" in
+            text/html*) ;;
+            *) echo "::error::/workbench served '$ctype', not text/html"; exit 1 ;;
+          esac
+          cache=$(curl -sSI --max-time 30 "$base/sw.js" | tr -d '\r' | awk 'tolower($1)=="cache-control:"{print $2" "$3}')
+          echo "GET /sw.js cache-control: ${cache:-<none>}"
+          case "$cache" in
+            *no-cache*) ;;
+            *) echo "::error::sw.js is not no-cache (got '${cache:-none}'); the PWA would pin the old build"; exit 1 ;;
+          esac
