@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
 
+import { WindowsLogo } from "@/components/brand/WindowsLogo";
 import {
   DESKTOP_MSIX_FILENAME,
   DESKTOP_MSIX_URL,
@@ -92,7 +92,7 @@ export default function AuthDownloads({
           download={DESKTOP_MSIX_FILENAME}
           title={`SiteSurveyor for ${DESKTOP_RELEASE.platform}, version ${DESKTOP_RELEASE.version}`}
         >
-          <Download size={14} aria-hidden="true" />
+          <WindowsLogo size={14} />
           <span>Download for Windows</span>
           <span className="auth-download-meta">MSIX</span>
         </a>

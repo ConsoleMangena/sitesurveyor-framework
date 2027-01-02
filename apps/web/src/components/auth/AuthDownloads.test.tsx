@@ -42,6 +42,22 @@ describe("AuthDownloads", () => {
     expect(document.querySelector("a[href$='.pdf']")).toBeNull();
   });
 
+  it("badges the Windows download with the Windows mark", () => {
+    render(<AuthDownloads msixUrl={MSIX} verify={false} />);
+
+    const link = screen.getByRole("link", { name: /download for windows/i });
+    const mark = link.querySelector("svg");
+
+    // The platform is legible from the mark before the label is read, so the
+    // artwork has to be inside the link, ahead of the text.
+    expect(mark).not.toBeNull();
+    expect(link.firstElementChild).toBe(mark);
+    // Decorative: "Download for Windows" already says it out loud.
+    expect(mark).toHaveAttribute("aria-hidden", "true");
+    expect(mark).toHaveAttribute("viewBox", "0 0 88 88");
+    expect(mark?.querySelectorAll("path")).toHaveLength(1);
+  });
+
   it("keeps the Windows action when the bucket has the object", async () => {
     const fetchMock = stubFetch(ok());
     render(<AuthDownloads msixUrl={MSIX} verify />);
