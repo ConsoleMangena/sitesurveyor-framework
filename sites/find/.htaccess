@@ -1,0 +1,60 @@
+# ==============================================================================
+# SiteSurveyor Find — Apache rules for a static page
+# ==============================================================================
+# There is no build step here and no SPA fallback: every path this site offers is
+# a real file in the directory. Three jobs are left, and they are the three a
+# hand-written page usually forgets: keep port 80 from serving a page, keep the
+# repository's own metadata out of the web, and keep caches honest.
+#
+# The sibling site under `sites/academy` carries the same file. If you change one,
+# change both.
+
+Options -MultiViews -Indexes
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # AutoSSL validates through /.well-known/, and a redirect here would break the
+  # renewal quietly months later.
+  RewriteRule ^\.well-known/ - [L]
+
+  # cPanel answers plain HTTP with 200, so without this the page — and anything it
+  # posts — travels in the clear. `X-Forwarded-Proto` covers TLS terminated in
+  # front of this server, where `%{HTTPS}` never becomes `on`.
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/plain \
+    application/javascript application/json image/svg+xml
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Markup revalidates; the supporting files get a week. Nothing here is
+  # fingerprinted, so a year would outlive a replaced logo by a year.
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "\.(css|js|svg|png|jpe?g|webp|woff2?|ico)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+
+  # The domain redirect above makes this HTTPS-only, so say so.
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
+</IfModule>
+
+# This directory is the document root, so `.git` sits inside the web space. A
+# clone is not a secret exactly, but its history, remotes and any stray `.env`
+# are not something to serve.
+<IfModule mod_authz_core.c>
+  <FilesMatch "^\.(git|gitignore|gitattributes|env)">
+    Require all denied
+  </FilesMatch>
+</IfModule>

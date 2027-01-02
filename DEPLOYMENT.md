@@ -143,6 +143,42 @@ or confirmation mail and OAuth bounce; and a new origin means rebuilding with
 `VITE_PUBLIC_APP_URL` set to it, because the desktop shell finishes its sign-in
 on that page.
 
+### Static sites — `find` and `academy`
+
+Two hand-written landing pages live under `sites/`, one per subdomain. They are
+deliberately **not** npm workspaces: there is no `package.json`, no dependency and
+no build, so `npm ci` and turbo ignore them and the folder name says what they are
+— files served as they sit in the repository.
+
+| Site | Subdomain | Document root |
+| --- | --- | --- |
+| `sites/find` | `find.sitesurveyor.tech` | `~/sites/find` |
+| `sites/academy` | `academy.sitesurveyor.tech` | `~/sites/academy` |
+
+Both roots sit **outside** `public_html`, which is what keeps the main site's
+`mirror --delete` from removing them: that deploy owns `public_html` and nothing
+else. Each needs its own cPanel FTP account rooted at its directory — an account
+rooted at `public_html` cannot see `~/sites` — and the workflow's `static-sites`
+job takes them both in a matrix, six secrets in all:
+
+```text
+FIND_FTP_SERVER  FIND_FTP_USERNAME  FIND_FTP_PASSWORD
+ACADEMY_FTP_SERVER  ACADEMY_FTP_USERNAME  ACADEMY_FTP_PASSWORD
+```
+
+The job is gated on a repository **variable**, `DEPLOY_STATIC_SITES=true`, so a
+push does not fail while those accounts are still being created. Once it is on, it
+mirrors `sites/<name>/` and then asserts the two things the site's own `.htaccess`
+exists to provide: `https://` answering `text/html`, and `http://` answering `301`
+with HSTS on the response. Both sites are plain multi-page files, so there is no
+SPA rewrite in that file — a missing path is a 404, not the shell.
+
+cPanel's *Git Version Control* is the alternative if six more secrets are
+unwelcome: clone this repository once to `~/repos/sitesurveyor-framework`, point
+each subdomain's document root at `sites/find` and `sites/academy` inside that
+clone, and *Update from Remote* on a pull. No CI, no credentials — the cost is that
+a pull drags the whole repository and the redeploy happens on the host.
+
 ## Engine — a container on the analyst's machine
 
 The engine is `apps/engine-rs`: an axum binary with no Python and no GDAL, so

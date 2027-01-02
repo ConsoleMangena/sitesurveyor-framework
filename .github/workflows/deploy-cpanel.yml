@@ -33,6 +33,7 @@ on:
       - 'apps/web/**'
       - 'packages/**'
       - 'paper/**'
+      - 'sites/**'
       - 'package.json'
       - 'package-lock.json'
       - 'turbo.json'
@@ -133,3 +134,67 @@ jobs:
             *no-cache*) ;;
             *) echo "::error::sw.js is not no-cache (got '${cache:-none}'); the PWA would pin the old build"; exit 1 ;;
           esac
+
+  # The two landing pages: no build, no dependencies, just files. Gated on a
+  # repository variable so a push cannot fail while the FTP accounts are still
+  # being created — set DEPLOY_STATIC_SITES=true once the six secrets exist.
+  static-sites:
+    if: vars.DEPLOY_STATIC_SITES == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - prefix: FIND
+            site: find
+            host: find.sitesurveyor.tech
+          - prefix: ACADEMY
+            site: academy
+            host: academy.sitesurveyor.tech
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Publish over FTPS
+        env:
+          PREFIX: ${{ matrix.prefix }}
+          SITE: ${{ matrix.site }}
+          FTP_SERVER: ${{ secrets[format('{0}_FTP_SERVER', matrix.prefix)] }}
+          FTP_USERNAME: ${{ secrets[format('{0}_FTP_USERNAME', matrix.prefix)] }}
+          FTP_PASSWORD: ${{ secrets[format('{0}_FTP_PASSWORD', matrix.prefix)] }}
+        run: |
+          set -euo pipefail
+          for v in FTP_SERVER FTP_USERNAME FTP_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::secret ${PREFIX}_$v is not set"; exit 1; }
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<LFTP
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate yes
+          set net:max-retries 3
+          set net:timeout 20
+          mirror -R --delete --verbose "sites/${SITE}/" /
+          bye
+          LFTP
+
+      # Each site ships its own `.htaccess`, so this proves the mirror carried it:
+      # an HTTPS-only origin and HSTS are the two things the file adds.
+      - name: Verify the page is served over HTTPS
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://$HOST/")
+          ctype=$(curl -s -o /dev/null -w '%{content_type}' "https://$HOST/")
+          echo "https://$HOST/ -> $code $ctype"
+          [ "$code" = "200" ] || { echo "::error::$HOST answered $code, not 200"; exit 1; }
+          case "$ctype" in
+            text/html*) ;;
+            *) echo "::error::$HOST served $ctype, not text/html"; exit 1 ;;
+          esac
+          curl -sSI "https://$HOST/" | grep -qi 'strict-transport-security'             || { echo "::error::$HOST has no HSTS — the site's .htaccess did not deploy"; exit 1; }
+          redirect=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST/")
+          echo "http://$HOST/ -> $redirect"
+          [ "$redirect" = "301" ] || { echo "::error::http://$HOST answered $redirect, expected a 301"; exit 1; }
