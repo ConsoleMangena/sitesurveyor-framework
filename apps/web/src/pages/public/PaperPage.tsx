@@ -197,27 +197,6 @@ export default function PaperPage() {
             <p className="paper-cite-text">{HARVARD_CITATION}</p>
           </div>
 
-          <section aria-labelledby="drafts" className="mt-10 border-t border-border pt-6">
-            <h2 id="drafts" className="text-lg font-semibold sm:text-xl">
-              Research series · Working drafts
-            </h2>
-            <p className="mt-3 text-base leading-relaxed">
-              Each two-page paper explores one question from the preprint. The Zenodo citation above applies only to the original paper.
-            </p>
-            <ol className="mt-4 list-decimal space-y-3 pl-5">
-              {[
-                ["framework", "How can a client verify a delivered survey file?"],
-                ["earth-observation", "SiteSurveyor Earth Observation Engine: Open-Source Software Written in Rust"],
-                ["bounded-agents", "What can an AI assistant verify after changing a record?"],
-              ].map(([slug, question]) => (
-                <li key={slug}>
-                  <a href={`/paper/${slug}.pdf`} className="font-medium underline underline-offset-4 hover:text-primary">
-                    {question} (PDF)
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </section>
 
           <p className="mt-10 border-t border-border pt-6 text-sm">
             <Link

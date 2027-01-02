@@ -11,11 +11,18 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { VitePWA } from 'vite-plugin-pwa'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+/**
+ * Where each built PDF is served from, and which file in `paper/` it is.
+ *
+ * `paper/framework.pdf` is the deposited edition, so it is both the document
+ * and the download. The old `paper/sitesurveyor-preprint.pdf` address is kept
+ * as an alias of it: that URL is in published citations and search indexes, and
+ * a reader following an old link must land on the current edition rather than a
+ * superseded one. Nothing emits `main.pdf` any more.
+ */
 const papers = new Map([
-  ['paper/sitesurveyor-preprint.pdf', 'main.pdf'],
   ['paper/framework.pdf', 'framework.pdf'],
-  ['paper/earth-observation.pdf', 'earth-observation.pdf'],
-  ['paper/bounded-agents.pdf', 'bounded-agents.pdf'],
+  ['paper/sitesurveyor-preprint.pdf', 'framework.pdf'],
 ])
 const readPaper = (name: string) => readFile(path.resolve(__dirname, '../../paper', name))
 const requireFromConfig = createRequire(import.meta.url)
@@ -127,8 +134,8 @@ export default defineConfig({
       /**
        * Emit the papers this checkout actually has.
        *
-       * The four PDFs are build output: `make -C paper` writes them, and none of
-       * them are repository content. Failing the whole web build on the first
+       * The PDFs are build output: `make -C paper` writes them, and none of them
+       * are repository content. Failing the whole web build on the first
        * one that cannot be read meant a host with no LaTeX — or one where a
        * paper has not been written yet — could not produce a site at all. The
        * useful outcome is a warning plus the papers that do exist: a missing one

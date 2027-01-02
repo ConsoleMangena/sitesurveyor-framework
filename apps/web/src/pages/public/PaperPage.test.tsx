@@ -27,14 +27,17 @@ function contentOf(name: string): string | null {
 }
 
 describe("paper page", () => {
-  it("links the three working drafts separately from the deposited paper", () => {
+  it("links no paper the site does not serve", () => {
     renderPaper();
-    const drafts = screen.getByRole("region", { name: /Working drafts/ });
-    expect(Array.from(drafts.querySelectorAll("a"), (link) => link.pathname)).toEqual([
-      "/paper/framework.pdf",
-      "/paper/earth-observation.pdf",
-      "/paper/bounded-agents.pdf",
-    ]);
+
+    // Every PDF address on the page has to be one the build emits. The working
+    // drafts that used to be listed here were never built, so each answered
+    // with the app shell instead of a document; the deposited paper is the only
+    // PDF this page offers, and it is the file Zenodo holds.
+    const hrefs = Array.from(document.querySelectorAll("a[href$='.pdf']"), (a) =>
+      a.getAttribute("href"),
+    );
+    expect(hrefs).toEqual(["/paper/framework.pdf"]);
   });
 
   it("prints the deposited abstract as body text", () => {
@@ -70,7 +73,7 @@ describe("paper page", () => {
 
     expect(
       screen.getByRole("link", { name: /Download the PDF/ }),
-    ).toHaveAttribute("href", "/paper/sitesurveyor-preprint.pdf");
+    ).toHaveAttribute("href", "/paper/framework.pdf");
 
     // Absolute, because it leaves the site: the DOI resolver has to be named,
     // not a path on this host.

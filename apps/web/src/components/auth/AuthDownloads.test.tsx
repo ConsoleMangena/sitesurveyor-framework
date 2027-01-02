@@ -27,7 +27,7 @@ describe("AuthDownloads", () => {
     render(<AuthDownloads msixUrl={null} />);
 
     const link = screen.getByRole("link", { name: /download white paper/i });
-    expect(link).toHaveAttribute("href", "/paper/sitesurveyor-preprint.pdf");
+    expect(link).toHaveAttribute("href", "/paper/framework.pdf");
     // The served file keeps the repo's name; the download is named for a reader.
     expect(link).toHaveAttribute("download", "SiteSurveyor-white-paper.pdf");
   });

@@ -192,7 +192,7 @@ describe("paper citation tags", () => {
 
     // A relative address is discarded by the index, so the origin has to be in
     // it — and a trailing slash on the origin must not double up.
-    expect(pdf?.content).toBe(`${ORIGIN}/paper/sitesurveyor-preprint.pdf`);
+    expect(pdf?.content).toBe(`${ORIGIN}/paper/framework.pdf`);
     expect(paperCitationTags(`${ORIGIN}/`)).toEqual(tags);
   });
 });

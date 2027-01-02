@@ -194,7 +194,7 @@ export function paperCitationTags(origin: string): {
     // relative, because it has no host to fetch the file from.
     {
       name: "citation_pdf_url",
-      content: absoluteUrl(origin, "/paper/sitesurveyor-preprint.pdf"),
+      content: absoluteUrl(origin, "/paper/framework.pdf"),
     },
     { name: "citation_doi", content: doi },
     { name: "citation_language", content: "en" },

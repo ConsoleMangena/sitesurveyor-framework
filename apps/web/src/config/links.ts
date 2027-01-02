@@ -8,13 +8,19 @@
 export const WHITE_PAPER_URL = "https://doi.org/10.5281/zenodo.24288094";
 
 /**
- * The app serves the repository's `paper/main.pdf` at its stable download URL.
+ * The app serves the deposited edition — the repository's `paper/framework.pdf`
+ * — at its stable download URL.
  *
  * The DOI resolves to a landing page that needs a second click and an account
  * on some networks; a surveyor who wants the method before signing up gets the
  * PDF in one. Both stay: the DOI is the citable address, this is the download.
+ *
+ * What is served here must be byte-identical to the file deposited at Zenodo,
+ * so a reader who arrives by either route reads the same document. The older
+ * `paper/main.pdf` build is not offered: it is a superseded edition, and two
+ * editions of one paper on one site is how a citation goes wrong.
  */
-export const WHITE_PAPER_PDF_URL = "/paper/sitesurveyor-preprint.pdf";
+export const WHITE_PAPER_PDF_URL = "/paper/framework.pdf";
 
 /** The filename suggested to the browser when saving the preprint. */
 export const WHITE_PAPER_PDF_FILENAME = "SiteSurveyor-white-paper.pdf";
