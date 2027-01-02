@@ -1,59 +1,70 @@
-# Surveyor's Market project-description site
+# SiteSurveyor Find
 
-A self-contained, static one-page site that presents the Surveyor's Market — the
-public marketplace of SiteSurveyor — separate from the system itself, like its
-sibling repo [sitesurveyor-portfolio](https://github.com/ConsoleMangena/sitesurveyor-portfolio).
+A self-contained, static one-page site that presents **Find** — the trade directory
+of the SiteSurveyor workspace: surveyors, geomaticians, firms, instruments and
+training, searchable by discipline and by distance, served at
+`find.sitesurveyor.tech`.
 
-Like the portfolio site, it is intentionally independent of the workspace codebase:
+It lives in the monorepo under `sites/find`, beside its sibling `sites/academy`,
+and it is intentionally independent of the workspace codebase:
 
 - **No build step, no dependencies.** Plain HTML, CSS and a few lines of vanilla JS.
+  No `package.json`, so `npm ci` and turbo never touch it.
 - **Own assets.** `assets/` carries its own copy of the brand mark, which the header
-  draws and the tab uses as its favicon, so nothing
-  in `apps/` is referenced at runtime. The market's CC BY-SA listing photographs are
+  draws and the tab uses as its favicon, so nothing in `apps/` is referenced at
+  runtime. The CC BY-SA listing photographs behind the app's directory are
   deliberately *not* copied: attribution for them lives with the app's
   `ATTRIBUTIONS.json`, and a description site does not need to re-host them.
-- **The market's own character.** The product brief keeps the public market's character
-  (map, chart, ticker, mono data chrome) on the shared tokens, so this site uses the
-  same DLS family as the portfolio site plus the market's mono data labels and a ticker
-  strip. The ticker is decorative, `aria-hidden`, and labelled a specimen — the live
-  SOL/USDC terminal runs in the app.
+- **A directory, not a marketplace.** Find is where a visitor finds a practitioner,
+  a firm or a tool. Buying, hiring and settlement happen in the workspace that
+  published the entry, which is why the page describes discovery and points at the
+  app for the transaction.
+- **The trade's own character.** The page keeps the directory's character (map,
+  chart, ticker, mono data chrome) on the shared DLS tokens, so it uses the same
+  family as the app plus the mono data labels and a ticker strip. The ticker is
+  decorative, `aria-hidden`, and labelled a specimen — the live SOL/USDC terminal
+  runs in the app.
 
 ## View it locally
 
 Any static file server works. For example:
 
 ```bash
-npx serve marketplace
+npx serve sites/find
 # or
-python -m http.server -d marketplace 8000
+python -m http.server -d sites/find 8000
 ```
 
 Then open the served URL (e.g. http://localhost:8000).
 
 ## Deploy
 
-Upload the folder as-is to any static host (Render static site, Netlify, GitHub
-Pages, Cloudflare Pages, Nginx). `index.html` is the entry point; no configuration
-is required beyond serving the folder at the root of a (sub)domain.
+`.github/workflows/deploy-cpanel.yml` mirrors this folder over FTPS to
+`~/sites/find` on the cPanel host, and `find.sitesurveyor.tech` serves that
+directory — outside `public_html`, so the main site's mirror cannot reach it. Any
+static host works the same way: the folder is served as-is, and `.htaccess` carries
+the HTTPS redirect, HSTS, caching and the `.git` deny where the host is Apache or
+LiteSpeed.
 
 ## Structure
 
 ```text
-marketplace/
+sites/find/
   index.html     The one-page site
-  styles.css      DLS family tokens + the market's mono data chrome
-  script.js       Mobile navigation toggle
+  styles.css     DLS family tokens + the directory's mono data chrome
+  script.js      Mobile navigation toggle
+  .htaccess      HTTPS-only, HSTS, cache policy, `.git`/`.env` denied
   assets/
-    logo.svg      Brand mark and favicon (copied from apps/web/public/logo.svg)
-  README.md       This file
+    logo.svg     Brand mark and favicon (copied from apps/web/public/logo.svg)
+  README.md      This file
 ```
 
 ## Content sources
 
-All copy is drawn from the framework repository's own documentation and the
-market page as it was when the public site shipped: the hero, the five listing
-categories, discovery mechanics (search, filters, saved searches, the synchronized
-map), the two settlement rails and the on-chain verification rule, and the
-synthetic-demo-data honesty note from `PRODUCT.md`. The market now lives inside
-the workspace (sign in to browse); if the product changes, update this site to
-match.
+All copy is drawn from the framework repository's own documentation: who the
+directory lists (surveyors, geomaticians, firms, instruments and software,
+training), the discovery mechanics (search, filters, saved searches, the
+synchronized map), where a purchase or commission actually settles, and the
+synthetic-demo-data honesty note from `PRODUCT.md`. The directory itself lives
+inside the workspace (sign in to search); if the product changes, update this site
+to match.

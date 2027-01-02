@@ -1,13 +1,14 @@
-# SiteSurveyor Academy project-description site
+# SiteSurveyor Academy
 
 A self-contained, static one-page site that presents SiteSurveyor Academy — the
-free, hands-on training arm of the product — as a sibling of the
-[sitesurveyor-portfolio](https://github.com/ConsoleMangena/sitesurveyor-portfolio)
-and
-[sitesurveyor-marketplace](https://github.com/ConsoleMangena/sitesurveyor-marketplace)
-description sites.
+free, hands-on training arm of the product — served at
+`academy.sitesurveyor.tech`.
 
-Like its siblings, it is intentionally independent of the workspace codebase:
+It lives in the monorepo under `sites/academy`, beside its sibling `sites/find`,
+the trade directory; both ran as separate repositories until they were folded in
+here.
+
+Like its sibling, it is intentionally independent of the workspace codebase:
 
 - **No build step, no dependencies.** Plain HTML, CSS and a few lines of vanilla JS.
 - **Own assets.** `assets/` carries its own copy of the brand mark, which the header

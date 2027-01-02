@@ -1,6 +1,6 @@
-/* Surveyor's Market — project-description site.
+/* SiteSurveyor Find — trade-directory site.
    Same family as portfolio/ (DLS tokens: white/ink/Rausch, Manrope) with the
-   market's own character: mono data chrome, a specimen ticker, ruled cards. */
+   directory's own character: mono data chrome, a specimen ticker, ruled cards. */
 
 :root {
   --bg: #ffffff;
@@ -387,7 +387,7 @@ h2 {
   padding: 1px 6px;
 }
 
-/* Data chrome: the market's own mono micro-label above a card's heading. */
+/* Data chrome: the directory's own mono micro-label above a card's heading. */
 .data-card .data-label {
   font-family: var(--mono);
   font-size: 12px;
