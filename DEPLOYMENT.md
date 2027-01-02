@@ -104,14 +104,19 @@ It is `build:web`, never `build`: the root task is `turbo run build`, and the
 desktop app's build is `tauri build`, which wants a Rust toolchain the host does
 not have.
 
-### The white paper travels as a static asset
+### The white paper and the papers directory
 
 `apps/web/public/paper/sitesurveyor-preprint.pdf` is committed, and `public/` is
 copied into `dist/`, which is what puts it at `/paper/sitesurveyor-preprint.pdf` —
-the address the landing page and the sign-in screen both link. Nothing in the web
-build reads `paper/`: that directory is LaTeX for a working tree, not an input to
-the bundle. So a fresh clone on the host needs no PDF step, and a deploy serves
-the white paper as long as the file under `public/paper/` stays there.
+the address the landing page and the sign-in screen both link. That is what the
+build serves, and it needs no PDF step on any host.
+
+`paper/` is a LaTeX working tree, and the two PDFs it has produced are committed
+beside it: `paper/main.pdf` (the white paper, the source of that copy) and
+`paper/framework.pdf`. So a build that reads `paper/` instead of `public/paper/`
+also has something to emit on a runner with no LaTeX. `earth-observation.pdf` and
+`bounded-agents.pdf` are papers that have not been written yet, and are not in the
+repository.
 
 ### Other things that fail on shared hosting
 

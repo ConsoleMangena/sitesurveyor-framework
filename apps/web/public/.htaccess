@@ -25,8 +25,18 @@ DirectoryIndex index.html
   # RewriteBase /
 
   # AutoSSL renews through /.well-known/acme-challenge, and the real file must
-  # win over the app shell or renewal fails quietly months later.
+  # win over the app shell — and over the HTTPS redirect below, which would
+  # otherwise run on every renewal — or renewal fails quietly months later.
   RewriteRule ^\.well-known/ - [L]
+
+  # Plain HTTP is a working site without this: cPanel answers 200 on port 80, so
+  # a sign-in page, its password and its session token travel in the clear. Send
+  # everything to the same host over TLS, permanently, before any other rule can
+  # answer it. `X-Forwarded-Proto` covers the case where TLS terminates in front
+  # of this server and `%{HTTPS}` never becomes `on`.
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
   # A path that exists on disk — assets, fonts, images, the `paper/` PDFs, and
   # the per-route shells `generate-seo.mjs` emits (privacy/, terms/) — is served
@@ -89,10 +99,19 @@ ErrorDocument 404 /404.html
   Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(self)"
   Header always set X-Frame-Options "SAMEORIGIN"
 
-  # Uncomment once the domain is HTTPS-only. Leave `includeSubDomains` off until
-  # every subdomain is too: it is a browser-side commitment that is painful to
-  # undo, and this zone also carries mail.
-  # Header always set Strict-Transport-Security "max-age=31536000"
+  # The redirect above makes this domain HTTPS-only, so the browser can be told
+  # so: a year, and every later visit to `http://` is upgraded before it leaves
+  # the machine. `includeSubDomains` stays off — it is a browser-side commitment
+  # that is painful to undo, and this zone also carries mail.
+  Header always set Strict-Transport-Security "max-age=31536000"
+</IfModule>
+
+<IfModule mod_mime.c>
+  # `.json` is served as `application/json`; the manifest's own type is
+  # `application/manifest+json`. Browsers accept either, but the spec names one.
+  <FilesMatch "^manifest\.json$">
+    ForceType application/manifest+json
+  </FilesMatch>
 </IfModule>
 
 # Defence in depth. The deploy publishes `dist/`, never the repository, but a
