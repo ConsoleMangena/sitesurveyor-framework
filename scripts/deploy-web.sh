@@ -54,6 +54,9 @@ done
 
 [ -f "$WEB_DIR/package.json" ] || die "no apps/web/package.json under $REPO_ROOT"
 command -v npm >/dev/null 2>&1 || [ -n "$VENV_ACTIVATE" ] || die "npm not found; pass --venv or enable the Node.js app"
+# Publish mirrors with rsync, and finding that out after a one-minute build is
+# a waste of the wait: cPanel ships it, and a host without it can still copy.
+command -v rsync >/dev/null 2>&1 || die "rsync not found; publish with tar -C \"$DIST_DIR\" -cf - . | tar -C \"$DOCROOT\" -xf - after building"
 
 if [ -n "$VENV_ACTIVATE" ]; then
   [ -f "$VENV_ACTIVATE" ] || die "virtualenv activate script not found: $VENV_ACTIVATE"
