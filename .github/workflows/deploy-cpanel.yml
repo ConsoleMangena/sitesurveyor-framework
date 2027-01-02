@@ -172,6 +172,9 @@ jobs:
           done
           sudo apt-get update -qq
           sudo apt-get install -y -qq lftp
+          # The connection lives in the script, not in argv: `lftp` parses options
+          # only before the host, and a password on the command line is visible in
+          # the process list anyway.
           cat > "$RUNNER_TEMP/publish.lftp" <<LFTP
           set ftp:ssl-force true
           set ftp:ssl-protect-data true
@@ -181,6 +184,7 @@ jobs:
           set net:reconnect-interval-base 5
           set net:reconnect-interval-multiplier 1.5
           set ftp:passive-mode true
+          open -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER"
           mirror -R --delete --verbose "sites/${SITE}/" /
           bye
           LFTP
@@ -188,7 +192,7 @@ jobs:
           # spaced attempts is enough to ride out a busy shared host.
           ok=0
           for attempt in 1 2 3; do
-            if lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -f "$RUNNER_TEMP/publish.lftp"; then
+            if lftp -f "$RUNNER_TEMP/publish.lftp"; then
               ok=1; break
             fi
             echo "::warning::publish attempt $attempt failed; retrying in 15s"
