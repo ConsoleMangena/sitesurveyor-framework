@@ -186,15 +186,25 @@ jobs:
           HOST: ${{ matrix.host }}
         run: |
           set -euo pipefail
-          code=$(curl -s -o /dev/null -w '%{http_code}' "https://$HOST/")
-          ctype=$(curl -s -o /dev/null -w '%{content_type}' "https://$HOST/")
-          echo "https://$HOST/ -> $code $ctype"
+          # An FTP write lands while the HTTP layer can still answer the previous
+          # state of the directory, so the first look after a mirror is not
+          # trustworthy: give it a few seconds before calling the deploy wrong.
+          for attempt in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://$HOST/")
+            ctype=$(curl -s -o /dev/null -w '%{content_type}' "https://$HOST/")
+            hsts=$(curl -sSI "https://$HOST/" | grep -ic 'strict-transport-security' || true)
+            redirect=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST/")
+            echo "attempt $attempt: https=$code $ctype hsts=$hsts http=$redirect"
+            if [ "$code" = "200" ] && [ "$hsts" -ge 1 ] && [ "$redirect" = "301" ]; then
+              break
+            fi
+            sleep 5
+          done
           [ "$code" = "200" ] || { echo "::error::$HOST answered $code, not 200"; exit 1; }
           case "$ctype" in
             text/html*) ;;
             *) echo "::error::$HOST served $ctype, not text/html"; exit 1 ;;
           esac
-          curl -sSI "https://$HOST/" | grep -qi 'strict-transport-security'             || { echo "::error::$HOST has no HSTS — the site's .htaccess did not deploy"; exit 1; }
-          redirect=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST/")
-          echo "http://$HOST/ -> $redirect"
-          [ "$redirect" = "301" ] || { echo "::error::http://$HOST answered $redirect, expected a 301"; exit 1; }
+          [ "$hsts" -ge 1 ]             || { echo "::error::$HOST has no HSTS — the site's .htaccess did not deploy"; exit 1; }
+          [ "$redirect" = "301" ]             || { echo "::error::http://$HOST answered $redirect, expected a 301"; exit 1; }
+          echo "$HOST is live over HTTPS with HSTS and an HTTP redirect."
