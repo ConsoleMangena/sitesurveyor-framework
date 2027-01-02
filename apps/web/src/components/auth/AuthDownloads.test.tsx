@@ -23,15 +23,6 @@ afterEach(() => {
 });
 
 describe("AuthDownloads", () => {
-  it("offers the white paper out of the app's own bundle", () => {
-    render(<AuthDownloads msixUrl={null} />);
-
-    const link = screen.getByRole("link", { name: /download white paper/i });
-    expect(link).toHaveAttribute("href", "/paper/framework.pdf");
-    // The served file keeps the repo's name; the download is named for a reader.
-    expect(link).toHaveAttribute("download", "SiteSurveyor-white-paper.pdf");
-  });
-
   it("points the Windows action at the mirror and offers it while unanswered", () => {
     render(<AuthDownloads msixUrl={MSIX} verify={false} />);
 
@@ -40,6 +31,15 @@ describe("AuthDownloads", () => {
     expect(link).toHaveAttribute("download", "SiteSurveyor_2.3.0_x64.msix");
     // Nothing has been checked, so nothing is claimed.
     expect(screen.queryByText(/not published yet/i)).not.toBeInTheDocument();
+  });
+
+  it("leaves the paper to its own page", () => {
+    render(<AuthDownloads msixUrl={MSIX} verify={false} />);
+
+    // The sign-in screen offers the installer and nothing else: no second
+    // download beside it, and no PDF in the row.
+    expect(screen.queryByText(/white paper/i)).not.toBeInTheDocument();
+    expect(document.querySelector("a[href$='.pdf']")).toBeNull();
   });
 
   it("keeps the Windows action when the bucket has the object", async () => {
@@ -65,7 +65,6 @@ describe("AuthDownloads", () => {
     expect(
       screen.queryByRole("link", { name: /download for windows/i }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /download white paper/i })).toBeInTheDocument();
   });
 
   it("keeps the Windows action when the probe cannot answer", async () => {
@@ -79,12 +78,14 @@ describe("AuthDownloads", () => {
     expect(screen.queryByText(/not published yet/i)).not.toBeInTheDocument();
   });
 
-  it("offers only the paper when the build has no mirror", () => {
+  it("renders nothing when the build has no mirror", () => {
     const fetchMock = stubFetch(ok());
-    render(<AuthDownloads msixUrl={null} verify />);
+    const { container } = render(<AuthDownloads msixUrl={null} verify />);
 
-    expect(screen.getByRole("link", { name: /download white paper/i })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /download for windows/i })).not.toBeInTheDocument();
+    // No installer to offer means no row: an empty one would still draw the
+    // border and read as a page that failed to load.
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByText(/not published yet/i)).not.toBeInTheDocument();
     // No URL, no probe.
     expect(fetchMock).not.toHaveBeenCalled();

@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
-import { Download, FileText } from "lucide-react";
+import { Download } from "lucide-react";
 
 import {
   DESKTOP_MSIX_FILENAME,
   DESKTOP_MSIX_URL,
   DESKTOP_RELEASE,
-  WHITE_PAPER_PDF_FILENAME,
-  WHITE_PAPER_PDF_URL,
 } from "@/config/links";
 
 /** What the bucket has told us, if anything. */
@@ -34,17 +32,21 @@ interface AuthDownloadsProps {
 }
 
 /**
- * The two things a visitor can take away without an account: the white paper
- * and the Windows desktop build.
+ * The one thing a visitor can take away without an account: the Windows
+ * desktop build.
  *
- * The paper is a file this app serves, so it is always a plain link. The
- * installer is a mirror on the project's public storage bucket, and that file
- * may not have been uploaded for this version yet — `apps/desktop/msix/README.md`
- * warns that a missing object answers a public URL with a 404-shaped JSON body,
- * which reads to a reader as a broken app rather than a missing upload. So it
- * is probed once, and only a *definitive* 404 takes the button away; anything
- * else (offline, CORS, a proxy) leaves the link in place, because hiding a
- * download we cannot check is worse than offering one that might be there.
+ * The installer is a mirror on the project's public storage bucket, and that
+ * file may not have been uploaded for this version yet —
+ * `apps/desktop/msix/README.md` warns that a missing object answers a public
+ * URL with a 404-shaped JSON body, which reads to a reader as a broken app
+ * rather than a missing upload. So it is probed once, and only a *definitive*
+ * 404 takes the button away; anything else (offline, CORS, a proxy) leaves the
+ * link in place, because hiding a download we cannot check is worse than
+ * offering one that might be there.
+ *
+ * The paper is not offered here. It is a public page — `/paper` — where a
+ * reader sees the abstract, the citation and the DOI before downloading an
+ * install-or-read choice they did not ask for on a sign-in screen.
  */
 export default function AuthDownloads({
   msixUrl = DESKTOP_MSIX_URL,
@@ -74,19 +76,13 @@ export default function AuthDownloads({
     };
   }, [msixUrl, verify]);
 
+  // Nothing to stage: a row with an empty slot reads as a broken page, so a
+  // build with no mirror renders no row at all.
+  if (!msixUrl) return null;
+
   return (
     <div className="auth-downloads">
-      <a
-        className="auth-download"
-        href={WHITE_PAPER_PDF_URL}
-        download={WHITE_PAPER_PDF_FILENAME}
-      >
-        <FileText size={14} aria-hidden="true" />
-        <span>Download white paper</span>
-        <span className="auth-download-meta">PDF</span>
-      </a>
-
-      {msixUrl && availability !== "missing" ? (
+      {availability !== "missing" ? (
         <a
           className="auth-download"
           href={msixUrl}
@@ -102,7 +98,7 @@ export default function AuthDownloads({
         </a>
       ) : null}
 
-      {msixUrl && availability === "missing" ? (
+      {availability === "missing" ? (
         <p className="auth-download-note">
           The Windows build (v{DESKTOP_RELEASE.version}) is not published yet.
         </p>

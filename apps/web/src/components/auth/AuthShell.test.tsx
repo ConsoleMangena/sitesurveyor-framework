@@ -71,17 +71,19 @@ describe("AuthShell", () => {
     expect(screen.getByText("Card body")).toBeInTheDocument();
   });
 
-  it("always draws the footer band, carrying the downloads", () => {
-    // The band is no longer conditional: it holds the two things a visitor can
-    // take without an account, so a band with nothing in it cannot happen.
+  it("always draws the footer band, carrying the installer", () => {
+    // The band is no longer conditional, and the only download a visitor can
+    // take without an account is the installer.
     const { container } = renderShell();
 
     const band = container.querySelector("footer");
     expect(band).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /download white paper/i }),
+      screen.getByRole("link", { name: /download for windows/i }),
     ).toBeInTheDocument();
-    expect(band).toHaveTextContent(/download white paper/i);
+    expect(band).toHaveTextContent(/download for windows/i);
+    // The paper lives on its own page, not beside the sign-in form.
+    expect(screen.queryByText(/white paper/i)).not.toBeInTheDocument();
   });
 
   it("puts a stale session at the top of the card, above the heading", () => {
@@ -109,7 +111,7 @@ describe("AuthShell", () => {
 
     expect(screen.getByText("New to SiteSurveyor?")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /download white paper/i }),
+      screen.getByRole("link", { name: /download for windows/i }),
     ).toBeInTheDocument();
   });
 });

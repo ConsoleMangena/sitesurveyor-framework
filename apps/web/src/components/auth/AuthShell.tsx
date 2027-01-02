@@ -28,8 +28,8 @@ export interface AuthShellProps {
   showBrand?: boolean;
   /**
    * Extra content rendered in the band under the card, after the downloads
-   * (cross-links, escapes). The band itself is always drawn: it carries the
-   * white paper and the desktop build on every screen.
+   * (cross-links, escapes). The band itself is always drawn, so a page's own
+   * footer text has somewhere to sit even when this build offers no download.
    */
   footer?: ReactNode;
   className?: string;
@@ -48,9 +48,10 @@ export interface AuthShellProps {
  * and loading states; this component owns only the chrome around it, which is
  * what keeps the eight screens visually identical.
  *
- * The band under the card holds the two things a visitor can take without an
- * account — the white paper and the Windows build — so a reader who arrived to
- * sign in can still read the method or install the app.
+ * The band under the card holds what a visitor can take without an account —
+ * the Windows build — so a reader who arrived to sign in can still install the
+ * app. The paper is not offered here: `/paper` is the page for it, with the
+ * abstract, the citation and the DOI in view before anything is downloaded.
  */
 export default function AuthShell({
   title,
