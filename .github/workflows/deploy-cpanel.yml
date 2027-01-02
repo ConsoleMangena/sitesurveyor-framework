@@ -1,0 +1,118 @@
+# ==============================================================================
+# SiteSurveyor web — deploy to cPanel from GitHub
+# ==============================================================================
+# Builds `apps/web` on a runner instead of on the host. The cPanel account that
+# hosts the site cannot finish this build: `vite build` spawns worker threads,
+# and the account's LVE process limit kills the run with "cagefs_enter: Unable to
+# fork". A runner has no such ceiling, and a push replaces the manual
+# pull → activate → build → rsync cycle.
+#
+# What it needs, all set in Settings → Secrets and variables → Actions:
+#
+#   secrets.CPANEL_FTP_SERVER     ftp.<domain> (or the server hostname)
+#   secrets.CPANEL_FTP_USERNAME   the FTP account's login, e.g. deploy@<domain>
+#   secrets.CPANEL_FTP_PASSWORD   that account's password
+#   secrets.VITE_SUPABASE_URL     https://<project-ref>.supabase.co
+#   secrets.VITE_SUPABASE_ANON_KEY
+#   vars.VITE_PUBLIC_APP_URL      https://<domain>   (a *variable*, not a secret)
+#
+# Create the FTP account in cPanel → Files → FTP Accounts with its directory set
+# to `public_html`, so the mirror's `/` is the document root and it cannot reach
+# anything else on the account. Do not use the cPanel login itself.
+#
+# `VITE_*` values are compiled into the bundle, so a build without them produces
+# a site that loads and then cannot reach Supabase. The env step below fails the
+# job rather than shipping that.
+
+name: deploy-cpanel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'paper/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'turbo.json'
+      - '.github/workflows/deploy-cpanel.yml'
+  workflow_dispatch:
+
+# Two deploys writing the same document root at once would interleave their
+# mirrors, so let a newer push cancel an older one.
+concurrency:
+  group: deploy-cpanel
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Write the build env
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          APP_URL: ${{ vars.VITE_PUBLIC_APP_URL }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_URL" ] || { echo "::error::secret VITE_SUPABASE_URL is not set"; exit 1; }
+          [ -n "$SUPABASE_ANON_KEY" ] || { echo "::error::secret VITE_SUPABASE_ANON_KEY is not set"; exit 1; }
+          {
+            echo "VITE_SUPABASE_URL=$SUPABASE_URL"
+            echo "VITE_SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+            echo "VITE_PUBLIC_APP_URL=${APP_URL:-https://sitesurveyor.tech}"
+            echo "VITE_SOLANA_CLUSTER=devnet"
+            echo "VITE_SOLANA_TREASURY_ADDRESS="
+          } > apps/web/.env.production
+          # Report which origin the sitemap and the desktop bridge will use.
+          grep '^VITE_PUBLIC_APP_URL=' apps/web/.env.production
+
+      - run: npm ci
+
+      # `build:web`, never `build`: the root task is `turbo run build`, and the
+      # desktop app's build is `tauri build`, which wants Rust and a GUI host.
+      - run: npm run build:web
+
+      - name: Publish over FTPS
+        env:
+          FTP_SERVER: ${{ secrets.CPANEL_FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.CPANEL_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.CPANEL_FTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in FTP_SERVER FTP_USERNAME FTP_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::secret CPANEL_$v is not set"; exit 1; }
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<'LFTP'
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate yes
+          set net:max-retries 3
+          set net:timeout 20
+          mirror -R --delete --verbose --exclude cgi-bin apps/web/dist/ /
+          bye
+          LFTP
+
+      # The document root must answer the SPA rewrite, or every deep link 404s on
+      # a reload. Failing here is worth it: a deploy that silently dropped
+      # `.htaccess` looks healthy on the landing page and broken everywhere else.
+      - name: Verify the rewrite is live
+        env:
+          APP_URL: ${{ vars.VITE_PUBLIC_APP_URL }}
+        run: |
+          set -euo pipefail
+          base="${APP_URL:-https://sitesurveyor.tech}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/workbench")
+          echo "$base/workbench -> $code"
+          [ "$code" = "200" ] || { echo "::error::$base/workbench answered $code, not 200 — the document root is missing its .htaccess"; exit 1; }
