@@ -60,8 +60,14 @@ command -v rsync >/dev/null 2>&1 || die "rsync not found; publish with tar -C \"
 
 if [ -n "$VENV_ACTIVATE" ]; then
   [ -f "$VENV_ACTIVATE" ] || die "virtualenv activate script not found: $VENV_ACTIVATE"
+  # CloudLinux's `activate` reads variables it never defines (`CL_VIRTUAL_ENV`
+  # among them), and this script runs with `set -u`, so sourcing it under nounset
+  # aborts on the venv's own line rather than on anything of ours. Relax the one
+  # option for the source, then put it back.
+  set +u
   # shellcheck disable=SC1090
   . "$VENV_ACTIVATE"
+  set -u
   say "virtualenv: $VENV_ACTIVATE"
 fi
 
