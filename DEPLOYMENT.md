@@ -104,15 +104,14 @@ It is `build:web`, never `build`: the root task is `turbo run build`, and the
 desktop app's build is `tauri build`, which wants a Rust toolchain the host does
 not have.
 
-### The paper PDFs are not in the repository
+### The white paper travels as a static asset
 
-`vite.config.ts` emits four research PDFs as build assets and reads each from
-`paper/`. They are built artefacts: `paper/main.pdf`, `framework.pdf`,
-`earth-observation.pdf` and `bounded-agents.pdf` have never been committed, so
-**a fresh clone fails the build** with `ENOENT` on the first one it cannot open —
-before a single chunk is written. Build them (`make -C paper`) or copy them from
-the machine that did, then rebuild. `deploy-web.sh` checks for all four up front
-so the failure costs a second rather than an `npm ci`.
+`apps/web/public/paper/sitesurveyor-preprint.pdf` is committed, and `public/` is
+copied into `dist/`, which is what puts it at `/paper/sitesurveyor-preprint.pdf` —
+the address the landing page and the sign-in screen both link. Nothing in the web
+build reads `paper/`: that directory is LaTeX for a working tree, not an input to
+the bundle. So a fresh clone on the host needs no PDF step, and a deploy serves
+the white paper as long as the file under `public/paper/` stays there.
 
 ### Other things that fail on shared hosting
 

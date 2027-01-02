@@ -91,20 +91,6 @@ else
   say "env: $ENV_FILE"
 fi
 
-# `vite.config.ts` emits four research PDFs as build assets, reading each one
-# from `paper/`. They are build artefacts, not repository content: nothing under
-# `paper/*.pdf` has ever been committed, so a fresh clone fails the build with
-# ENOENT on whichever one is missing. Check before spending minutes on `npm ci`.
-MISSING_PAPERS=()
-for paper in main.pdf framework.pdf earth-observation.pdf bounded-agents.pdf; do
-  [ -f "$REPO_ROOT/paper/$paper" ] || MISSING_PAPERS+=("paper/$paper")
-done
-if [ "${#MISSING_PAPERS[@]}" -gt 0 ]; then
-  printf 'deploy-web: the build reads these PDFs from paper/, and they are missing:\n' >&2
-  printf '  %s\n' "${MISSING_PAPERS[@]}" >&2
-  die "run 'make -C paper' or copy them from the machine that built them, then retry"
-fi
-
 cd "$REPO_ROOT"
 if [ "$SKIP_INSTALL" -eq 1 ]; then
   say "skipping npm ci"
