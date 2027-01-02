@@ -1,13 +1,15 @@
 # ==============================================================================
-# SiteSurveyor Find — Apache rules for a static page
+# SiteSurveyor Find — the subdomain is an address, not a page
 # ==============================================================================
-# There is no build step here and no SPA fallback: every path this site offers is
-# a real file in the directory. Three jobs are left, and they are the three a
-# hand-written page usually forgets: keep port 80 from serving a page, keep the
-# repository's own metadata out of the web, and keep caches honest.
+# `find.sitesurveyor.tech` stays because the address is the one the trade
+# directory is known by: a printed card, a QR code or a years-old bookmark can
+# carry it without a path and still land. The directory itself is a signed-in
+# page of the portal, at https://sitesurveyor.tech/find/, where the session and
+# the row-level rules that guard the workspace guard it too.
 #
-# The sibling site under `sites/academy` carries the same file. If you change one,
-# change both.
+# So nothing is served from this directory except the redirect below. The
+# sibling site under `sites/academy` carries the same file with its own target;
+# if you change one, change both.
 
 Options -MultiViews -Indexes
 DirectoryIndex index.html
@@ -15,34 +17,19 @@ DirectoryIndex index.html
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
-  # AutoSSL validates through /.well-known/, and a redirect here would break the
-  # renewal quietly months later.
+  # AutoSSL validates through /.well-known/, and a redirect here would break
+  # the renewal quietly — and a lapsed certificate takes the redirect with it.
   RewriteRule ^\.well-known/ - [L]
 
-  # cPanel answers plain HTTP with 200, so without this the page — and anything it
-  # posts — travels in the clear. `X-Forwarded-Proto` covers TLS terminated in
-  # front of this server, where `%{HTTPS}` never becomes `on`.
-  RewriteCond %{HTTPS} !=on
-  RewriteCond %{HTTP:X-Forwarded-Proto} !^https$ [NC]
-  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
-</IfModule>
-
-<IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/css text/plain \
-    application/javascript application/json image/svg+xml
+  # Every other request, on either scheme: one hop straight to the canonical
+  # page. A plain-HTTP visitor is sent there too rather than being funnelled to
+  # HTTPS on this host first, because the page is not on this host at all.
+  RewriteRule ^ https://sitesurveyor.tech/find/ [R=301,L]
 </IfModule>
 
 <IfModule mod_headers.c>
-  # Markup revalidates; the supporting files get a week. Nothing here is
-  # fingerprinted, so a year would outlive a replaced logo by a year.
-  <FilesMatch "\.html$">
-    Header set Cache-Control "no-cache, must-revalidate"
-  </FilesMatch>
-  <FilesMatch "\.(css|js|svg|png|jpe?g|webp|woff2?|ico)$">
-    Header set Cache-Control "public, max-age=604800"
-  </FilesMatch>
-
-  # The domain redirect above makes this HTTPS-only, so say so.
+  # A 301 is still a response from this host's certificate, so it keeps saying
+  # the host is HTTPS-only.
   Header always set Strict-Transport-Security "max-age=31536000"
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"

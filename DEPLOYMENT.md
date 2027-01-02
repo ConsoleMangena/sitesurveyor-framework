@@ -142,12 +142,23 @@ or confirmation mail and OAuth bounce; and a new origin means rebuilding with
 `VITE_PUBLIC_APP_URL` set to it, because the desktop shell finishes its sign-in
 on that page.
 
-### Static sites — `find` and `academy`
+### Redirect subdomains — `find` and `academy`
 
-Two hand-written landing pages live under `sites/`, one per subdomain. They are
-deliberately **not** npm workspaces: there is no `package.json`, no dependency and
-no build, so `npm ci` and turbo ignore them and the folder name says what they are
-— files served as they sit in the repository.
+`find.sitesurveyor.tech` and `academy.sitesurveyor.tech` are the addresses people
+were given, so they keep working; the pages behind them no longer live here. Both
+subdomains answer `301` into `https://sitesurveyor.tech/find/` and
+`https://sitesurveyor.tech/academy/`, which are signed-in routes of the app, on
+the portal's own origin. That is the whole point of the move: the directory and
+the academy read the workspace's records under row-level security, and a session
+established on one origin is not visible from another.
+
+Each directory under `sites/` therefore holds two small files — a minimal
+`index.html` (a `noindex` document with a meta-refresh fallback, for a host with
+`mod_rewrite` switched off) and the `.htaccess` that does the redirect, keeps
+HSTS and the security headers, denies `.git` and `.env`, and exempts
+`/.well-known/` so AutoSSL can still validate the certificate that makes the
+redirect work. They are deliberately **not** npm workspaces: there is no
+`package.json`, no dependency and no build, so `npm ci` and turbo ignore them.
 
 | Site | Subdomain | Document root |
 | --- | --- | --- |
@@ -172,10 +183,13 @@ the deploy succeeds and the page stays empty.
 
 The job is gated on a repository **variable**, `DEPLOY_STATIC_SITES=true`, so a
 push does not fail while those accounts are still being created. Once it is on, it
-mirrors `sites/<name>/` and then asserts the two things the site's own `.htaccess`
-exists to provide: `https://` answering `text/html`, and `http://` answering `301`
-with HSTS on the response. Both sites are plain multi-page files, so there is no
-SPA rewrite in that file — a missing path is a 404, not the shell.
+mirrors `sites/<name>/` and then asserts what each `.htaccess` exists to provide:
+`https://<host>/` answering `301` (or `302`, if cPanel terminates the rule itself)
+whose `Location` is that subdomain's target in the matrix, with HSTS on the
+redirect response. It retries for two minutes, because the document root behind a
+shared host has been seen to answer from the previous state of the directory for
+about that long after a mirror lands — a shorter window reports a working deploy as
+broken.
 
 cPanel's *Git Version Control* is the alternative if six more secrets are
 unwelcome: clone this repository once to `~/repos/sitesurveyor-framework`, point

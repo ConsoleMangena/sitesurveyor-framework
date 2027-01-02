@@ -12,6 +12,9 @@ import {
   Search,
   X,
   Download,
+  Loader2,
+  Tag,
+  Trash2,
 } from "lucide-react";
 
 import PageLoader from "@/components/PageLoader.tsx";
@@ -52,7 +55,13 @@ import { getWorkspaceById } from "../../lib/repositories/workspaces.ts";
 import { listProjects, type ProjectWithOrg } from "../../lib/repositories/projects.ts";
 import { mapAssetRowToInstrument, type UiInstrument } from "../../lib/mappers.ts";
 import { AssetPhotosField } from "../../components/assets/AssetPhotosField.tsx";
+import { AssetListingDialog } from "../../components/assets/AssetListingDialog.tsx";
 import { assetMediaUrl } from "../../lib/repositories/assetMedia.ts";
+import {
+  listWorkspaceListings,
+  removeAssetListing,
+  type AssetListingRow,
+} from "../../lib/repositories/findDirectory.ts";
 
 type Instrument = UiInstrument;
 
@@ -94,6 +103,19 @@ function calLabel(days: number): string {
   if (days < 0) return `${Math.abs(days)}d overdue`;
   if (days === 0) return "Due today";
   return `${days}d remaining`;
+}
+
+/**
+ * A listing price exactly as it was entered, in the listing's own currency.
+ *
+ * Find compares rates inside one currency only, so converting here would show a
+ * figure the owner never agreed to.
+ */
+function formatListingPrice(listing: AssetListingRow): string {
+  return `${listing.currency} ${Number(listing.price).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 const statusVariant: Record<string, BadgeProps["variant"]> = {
@@ -224,20 +246,48 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
   const [deployTargetAssetId, setDeployTargetAssetId] = useState<string | null>(null);
   const [deployTargetProjectName, setDeployTargetProjectName] = useState("");
 
+  // Find listings for this workspace, keyed by asset so each card can show its
+  // own state without another query.
+  const [listingsByAsset, setListingsByAsset] = useState<
+    Map<string, AssetListingRow[]>
+  >(new Map());
+  const [workspaceCurrency, setWorkspaceCurrency] = useState("USD");
+  const [listingDialog, setListingDialog] = useState<{
+    assetId: string;
+    assetName: string;
+    listing: AssetListingRow | null;
+  } | null>(null);
+  const [listingBusyAssetId, setListingBusyAssetId] = useState<string | null>(null);
+
   const fetchAssets = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const [assets, calibrations, maintenance, workspace, projList] = await Promise.all([
-        listAssets(workspaceId),
-        listCalibrations(workspaceId),
-        listMaintenanceEvents(workspaceId),
-        getWorkspaceById(workspaceId).catch(() => null),
-        listProjects(workspaceId).catch(() => []),
-      ]);
+      const [assets, calibrations, maintenance, workspace, projList, listings] =
+        await Promise.all([
+          listAssets(workspaceId),
+          listCalibrations(workspaceId),
+          listMaintenanceEvents(workspaceId),
+          getWorkspaceById(workspaceId).catch(() => null),
+          listProjects(workspaceId).catch(() => []),
+          // Listings are secondary to the register: a failure to read them must
+          // not stop the owner seeing and editing their fleet.
+          listWorkspaceListings(workspaceId).catch(() => []),
+        ]);
 
       setProjects(projList);
-      if (workspace) setWorkspaceName(workspace.name);
+      if (workspace) {
+        setWorkspaceName(workspace.name);
+        setWorkspaceCurrency(workspace.currency_code || "USD");
+      }
+
+      const listingsByAssetId = new Map<string, AssetListingRow[]>();
+      for (const listing of listings) {
+        const arr = listingsByAssetId.get(listing.asset_id) ?? [];
+        arr.push(listing);
+        listingsByAssetId.set(listing.asset_id, arr);
+      }
+      setListingsByAsset(listingsByAssetId);
 
       const calByAsset = new Map<string, typeof calibrations>();
       for (const c of calibrations) {
@@ -358,6 +408,57 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
     setDeployTargetAssetId(assetId);
     setDeployTargetProjectName("");
     setShowDeployModal(true);
+  };
+
+  const openListingDialog = (asset: Instrument) => {
+    setListingDialog({
+      assetId: asset.dbId,
+      assetName: asset.name,
+      // The repository returns newest first, so an asset offered both ways opens
+      // on the offer made last. The mode is switchable in the form either way.
+      listing: listingsByAsset.get(asset.dbId)?.[0] ?? null,
+    });
+  };
+
+  const handleListingSaved = (listing: AssetListingRow) => {
+    setListingsByAsset((prev) => {
+      const next = new Map(prev);
+      // One row per asset and mode, so a hire offer replaces this asset's hire
+      // row and leaves a sale offer on the same asset untouched.
+      const others = (next.get(listing.asset_id) ?? []).filter(
+        (row) => row.mode !== listing.mode,
+      );
+      next.set(listing.asset_id, [...others, listing]);
+      return next;
+    });
+    setSuccessMessage(
+      listing.mode === "hire"
+        ? "Asset offered for hire in Find."
+        : "Asset offered for sale in Find.",
+    );
+  };
+
+  const handleRemoveListing = async (assetId: string) => {
+    const rows = listingsByAsset.get(assetId) ?? [];
+    if (rows.length === 0) return;
+    setListingBusyAssetId(assetId);
+    try {
+      // Both modes come down together: "Remove listing" takes the asset off
+      // Find, and re-offering a single mode is one form away.
+      for (const row of rows) {
+        await removeAssetListing(row.id);
+      }
+      setListingsByAsset((prev) => {
+        const next = new Map(prev);
+        next.delete(assetId);
+        return next;
+      });
+      setSuccessMessage("Listing removed. The asset no longer appears in Find.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove the listing.");
+    } finally {
+      setListingBusyAssetId(null);
+    }
   };
 
   const handleOpenEdit = useCallback(async () => {
@@ -1168,6 +1269,7 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
               {filtered.map((inst) => {
                 const days = daysUntil(inst.nextCalibration);
                 const deployed = inst.status === "Deployed";
+                const assetListings = listingsByAsset.get(inst.dbId) ?? [];
                 return (
                   <Card
                     key={inst.id}
@@ -1227,6 +1329,48 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
                         ) : (
                           <span className="text-xs text-muted-foreground">View details</span>
                         )}
+                      </div>
+                      <div className="space-y-2 border-t pt-3" onClick={(e) => e.stopPropagation()}>
+                        {assetListings.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {assetListings.map((listing) => (
+                              <Badge key={listing.id} variant="outline" className="gap-1 font-normal">
+                                <Tag size={10} />
+                                {listing.mode === "hire" ? "For hire" : "For sale"} ·{" "}
+                                {formatListingPrice(listing)}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="gap-1.5"
+                            onClick={() => openListingDialog(inst)}
+                          >
+                            <Tag size={13} />
+                            {assetListings.length > 0
+                              ? "Update listing"
+                              : "Offer for hire or sale"}
+                          </Button>
+                          {assetListings.length > 0 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="gap-1.5 text-destructive hover:text-destructive"
+                              onClick={() => void handleRemoveListing(inst.dbId)}
+                              disabled={listingBusyAssetId === inst.dbId}
+                            >
+                              {listingBusyAssetId === inst.dbId ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={13} />
+                              )}
+                              Remove listing
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -1505,6 +1649,24 @@ export default function AssetManagementPage({ workspaceId }: AssetManagementPage
           </div>
         </form>
       </DialogTemplate>
+
+      {/* Offered from the register card; mounted while open and keyed by asset so
+          each offer starts from that asset's own listing. */}
+      {listingDialog && (
+        <AssetListingDialog
+          key={listingDialog.assetId}
+          open
+          onOpenChange={(open) => {
+            if (!open) setListingDialog(null);
+          }}
+          workspaceId={workspaceId}
+          assetId={listingDialog.assetId}
+          assetName={listingDialog.assetName}
+          listing={listingDialog.listing}
+          defaultCurrency={workspaceCurrency}
+          onSaved={handleListingSaved}
+        />
+      )}
 
     </DashboardShell>
   );

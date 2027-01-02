@@ -27,6 +27,19 @@ const PublicSurveyPage = lazy(() => import("./pages/public/PublicSurveyPage"));
 const TermsPage = lazy(() => import("./pages/public/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/public/PrivacyPage"));
 const PaperPage = lazy(() => import("./pages/public/PaperPage"));
+/**
+ * The two former subdomains.
+ *
+ * `find.sitesurveyor.tech` and `academy.sitesurveyor.tech` are 301s now — the
+ * deploys under `sites/` send every request to `/find/` and `/academy/` — so
+ * the printed and bookmarked addresses keep working while the pages
+ * themselves are served from here. They are imported with the other lazy
+ * pages but mounted inside the `ProtectedRoute` block below, not with the
+ * public routes above: the reader is signed in, and the session is what makes
+ * the directory and the material theirs.
+ */
+const FindPage = lazy(() => import("./pages/public/FindPage"));
+const AcademyPage = lazy(() => import("./pages/public/AcademyPage"));
 const WorkbenchPage = lazy(() => import("./features/workbench/WorkbenchPage"));
 
 /**
@@ -543,6 +556,20 @@ export default function App() {
                 </DesktopOnlySandbox>
               }
             />
+            {/* Find and the Academy, the two pages the subdomains used to
+                serve. They sit inside this block on purpose: same origin as
+                the portal, so the session and the row-level rules that guard
+                the workspace guard them too, and a reader with no session is
+                sent to the door the same way `/workspace` would send them.
+                The public chrome they wear (`PublicPage`) is layout, not
+                permission. Neither path is in `PUBLIC_ROUTES`, which is what
+                makes the app write `noindex` on them, and both are named in
+                `APP_ONLY_PREFIXES`, which is what writes the `Disallow:` lines
+                in `robots.txt`. Each is wrapped by the same per-route Suspense
+                boundary the auth pages use, so a chunk arriving late costs a
+                loader rather than the router. */}
+            <Route path="/find" element={authPage(<FindPage />)} />
+            <Route path="/academy" element={authPage(<AcademyPage />)} />
             <Route path="*" element={<AppErrorPage kind="not-found" />} />
           </Route>
           <Route

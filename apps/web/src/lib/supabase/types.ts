@@ -415,6 +415,64 @@ export type Database = {
           },
         ]
       }
+      asset_listings: {
+        Row: {
+          asset_id: string
+          created_at: string
+          created_by: string | null
+          currency: string
+          id: string
+          is_listed: boolean
+          mode: Database["public"]["Enums"]["asset_listing_mode"]
+          price: number
+          terms: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_id: string
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          is_listed?: boolean
+          mode: Database["public"]["Enums"]["asset_listing_mode"]
+          price: number
+          terms?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          asset_id?: string
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          is_listed?: boolean
+          mode?: Database["public"]["Enums"]["asset_listing_mode"]
+          price?: number
+          terms?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "asset_listings_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "asset_listings_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       asset_maintenance_events: {
         Row: {
           _deleted: boolean
@@ -2192,10 +2250,12 @@ export type Database = {
           experience: string
           id: string
           is_global: boolean
+          is_listed: boolean
           is_remote: boolean
           is_verified: boolean
           languages: string[]
           latitude: number | null
+          listed_at: string | null
           location: string
           longitude: number | null
           name: string
@@ -2226,10 +2286,12 @@ export type Database = {
           experience: string
           id?: string
           is_global?: boolean
+          is_listed?: boolean
           is_remote?: boolean
           is_verified?: boolean
           languages?: string[]
           latitude?: number | null
+          listed_at?: string | null
           location: string
           longitude?: number | null
           name: string
@@ -2259,10 +2321,12 @@ export type Database = {
           experience?: string
           id?: string
           is_global?: boolean
+          is_listed?: boolean
           is_remote?: boolean
           is_verified?: boolean
           languages?: string[]
           latitude?: number | null
+          listed_at?: string | null
           location?: string
           longitude?: number | null
           name?: string
@@ -4141,6 +4205,158 @@ export type Database = {
         }
         Relationships: []
       }
+      find_asset_listings: {
+        Row: {
+          asset_category: string | null
+          asset_current_value: number | null
+          asset_id: string
+          asset_kind: Database["public"]["Enums"]["asset_kind"]
+          asset_make: string | null
+          asset_model: string | null
+          asset_name: string
+          asset_photos: string[]
+          asset_serial_number: string | null
+          created_at: string
+          created_by: string | null
+          currency: string
+          id: string
+          is_listed: boolean
+          mode: Database["public"]["Enums"]["asset_listing_mode"]
+          price: number
+          terms: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          asset_category?: string | null
+          asset_current_value?: number | null
+          asset_id?: string
+          asset_kind?: Database["public"]["Enums"]["asset_kind"]
+          asset_make?: string | null
+          asset_model?: string | null
+          asset_name?: string
+          asset_photos?: string[]
+          asset_serial_number?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          is_listed?: boolean
+          mode?: Database["public"]["Enums"]["asset_listing_mode"]
+          price?: number
+          terms?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Update: {
+          asset_category?: string | null
+          asset_current_value?: number | null
+          asset_id?: string
+          asset_kind?: Database["public"]["Enums"]["asset_kind"]
+          asset_make?: string | null
+          asset_model?: string | null
+          asset_name?: string
+          asset_photos?: string[]
+          asset_serial_number?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          id?: string
+          is_listed?: boolean
+          mode?: Database["public"]["Enums"]["asset_listing_mode"]
+          price?: number
+          terms?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: []
+      }
+      find_professionals: {
+        Row: {
+          availability: string
+          avatar_path: string | null
+          banner_path: string | null
+          bio: string | null
+          certifications: string[] | null
+          city: string | null
+          country: string | null
+          created_at: string
+          currency: string
+          discipline: string
+          experience: string
+          id: string
+          is_remote: boolean
+          is_verified: boolean
+          languages: string[]
+          listed_at: string | null
+          location: string
+          name: string
+          rate: number
+          rate_per: string
+          rating: number | null
+          reviews: number | null
+          skills: string[] | null
+          title: string
+          travel_radius_km: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          availability?: string
+          avatar_path?: string | null
+          banner_path?: string | null
+          bio?: string | null
+          certifications?: string[] | null
+          city?: string | null
+          country?: string | null
+          created_at?: string
+          currency?: string
+          discipline?: string
+          experience?: string
+          id?: string
+          is_remote?: boolean
+          is_verified?: boolean
+          languages?: string[]
+          listed_at?: string | null
+          location?: string
+          name?: string
+          rate?: number
+          rate_per?: string
+          rating?: number | null
+          reviews?: number | null
+          skills?: string[] | null
+          title?: string
+          travel_radius_km?: number | null
+        }
+        Update: {
+          availability?: string
+          avatar_path?: string | null
+          banner_path?: string | null
+          bio?: string | null
+          certifications?: string[] | null
+          city?: string | null
+          country?: string | null
+          created_at?: string
+          currency?: string
+          discipline?: string
+          experience?: string
+          id?: string
+          is_remote?: boolean
+          is_verified?: boolean
+          languages?: string[]
+          listed_at?: string | null
+          location?: string
+          name?: string
+          rate?: number
+          rate_per?: string
+          rating?: number | null
+          reviews?: number | null
+          skills?: string[] | null
+          title?: string
+          travel_radius_km?: number | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       admin_ai_activity: {
@@ -4808,6 +5024,7 @@ export type Database = {
     }
     Enums: {
       asset_kind: "instrument" | "vehicle" | "equipment" | "other"
+      asset_listing_mode: "hire" | "sale"
       asset_status: "available" | "deployed" | "maintenance" | "retired"
       assignment_status:
         | "draft"
@@ -4974,6 +5191,7 @@ export const Constants = {
   public: {
     Enums: {
       asset_kind: ["instrument", "vehicle", "equipment", "other"],
+      asset_listing_mode: ["hire", "sale"],
       asset_status: ["available", "deployed", "maintenance", "retired"],
       assignment_status: [
         "draft",

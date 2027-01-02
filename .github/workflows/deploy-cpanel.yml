@@ -135,9 +135,14 @@ jobs:
             *) echo "::error::sw.js is not no-cache (got '${cache:-none}'); the PWA would pin the old build"; exit 1 ;;
           esac
 
-  # The two landing pages: no build, no dependencies, just files. Gated on a
-  # repository variable so a push cannot fail while the FTP accounts are still
-  # being created — set DEPLOY_STATIC_SITES=true once the six secrets exist.
+  # The two former landing pages. `sites/find` and `sites/academy` now hold a
+  # stub and a `.htaccess` and nothing else: the subdomains are kept for the
+  # printed and vanity URLs, and every request to one is 301d to its page
+  # inside the portal, which is where the directory and the academy are read —
+  # signed in, on the same origin, under the same rules as the workspace. No
+  # build, no dependencies. Gated on a repository variable so a push cannot
+  # fail while the FTP accounts are still being created — set
+  # DEPLOY_STATIC_SITES=true once the six secrets exist.
   static-sites:
     if: vars.DEPLOY_STATIC_SITES == 'true'
     runs-on: ubuntu-latest
@@ -152,9 +157,11 @@ jobs:
           - prefix: FIND
             site: find
             host: find.sitesurveyor.tech
+            target: "https://sitesurveyor.tech/find/"
           - prefix: ACADEMY
             site: academy
             host: academy.sitesurveyor.tech
+            target: "https://sitesurveyor.tech/academy/"
     steps:
       - uses: actions/checkout@v7
 
@@ -200,11 +207,14 @@ jobs:
           done
           [ "$ok" = 1 ] || { echo "::error::publish failed after 3 attempts"; exit 1; }
 
-      # Each site ships its own `.htaccess`, so this proves the mirror carried it:
-      # an HTTPS-only origin and HSTS are the two things the file adds.
-      - name: Verify the page is served over HTTPS
+      # Each site ships its own `.htaccess`, so this proves the mirror carried
+      # it — and that the subdomain does the one job left to it: send every
+      # request to the page inside the portal, over HTTPS, with HSTS still on
+      # the response.
+      - name: Verify the subdomain redirects into the portal
         env:
           HOST: ${{ matrix.host }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           # An FTP write lands while the HTTP layer can still answer the previous
@@ -218,24 +228,41 @@ jobs:
           # still fails when the site is genuinely wrong.
           for attempt in $(seq 1 12); do
             # A unique query string and `no-cache` keep this probe out of the
-            # server's cache: a cached response from before the mirror lands has
-            # no HSTS header, whatever `.htaccess` now says.
+            # server's cache: a cached response from before the mirror lands is
+            # the old page answering 200, whatever `.htaccess` now says.
             probe="?probe=$attempt$(date +%s)"
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "https://$HOST/$probe")
-            ctype=$(curl -s -o /dev/null -w '%{content_type}' -H 'Cache-Control: no-cache' "https://$HOST/$probe")
-            hsts=$(curl -sSI -H 'Cache-Control: no-cache' "https://$HOST/$probe" | grep -ic 'strict-transport-security' || true)
-            redirect=$(curl -s -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "http://$HOST/$probe")
-            echo "attempt $attempt: https=$code $ctype hsts=$hsts http=$redirect"
-            if [ "$code" = "200" ] && [ "$hsts" -ge 1 ] && [ "$redirect" = "301" ]; then
+            # The status and the target in one request. `redirect_url` is the
+            # Location resolved against the request address, so a Location
+            # written relative — which cPanel has been known to do — is still
+            # compared as the address a browser would actually go to.
+            result=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' \
+              -H 'Cache-Control: no-cache' "https://$HOST/$probe")
+            code=${result%% *}
+            location=${result#* }
+            # The probe's own query string rides along with the redirect, so
+            # the target is compared on its path rather than on the whole
+            # address the probe happened to arrive with.
+            base=${location%%\?*}
+            hsts=$(curl -sSI -H 'Cache-Control: no-cache' "https://$HOST/$probe" \
+              | grep -ic 'strict-transport-security' || true)
+            echo "attempt $attempt: https=$code location=${location:-<none>} hsts=$hsts"
+            if { [ "$code" = "301" ] || [ "$code" = "302" ]; } \
+              && [ "$base" = "$TARGET" ] && [ "$hsts" -ge 1 ]; then
               break
             fi
             sleep 10
           done
-          [ "$code" = "200" ] || { echo "::error::$HOST answered $code, not 200"; exit 1; }
-          case "$ctype" in
-            text/html*) ;;
-            *) echo "::error::$HOST served $ctype, not text/html"; exit 1 ;;
+          # 301 is what `.htaccess` asks for. 302 is accepted because cPanel has
+          # been seen to answer a permanent rule with a temporary redirect when
+          # it terminates the rule itself; both land the reader on the same
+          # page, so both pass — and the message below says which one answered.
+          case "$code" in
+            301) landed="301 (permanent, as the .htaccess asks)" ;;
+            302) landed="302 (cPanel replaced the permanent redirect; accepted)" ;;
+            *) echo "::error::$HOST answered $code, not a 301 or 302 redirect"; exit 1 ;;
           esac
-          [ "$hsts" -ge 1 ]             || { echo "::error::$HOST has no HSTS — the site's .htaccess did not deploy"; exit 1; }
-          [ "$redirect" = "301" ]             || { echo "::error::http://$HOST answered $redirect, expected a 301"; exit 1; }
-          echo "$HOST is live over HTTPS with HSTS and an HTTP redirect."
+          [ "$base" = "$TARGET" ] \
+            || { echo "::error::$HOST redirects to '${location:-<none>}', not $TARGET"; exit 1; }
+          [ "$hsts" -ge 1 ] \
+            || { echo "::error::$HOST has no HSTS on the redirect — the site's .htaccess did not deploy"; exit 1; }
+          echo "$HOST answers $landed to $TARGET, over HTTPS with HSTS."

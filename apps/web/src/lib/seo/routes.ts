@@ -109,6 +109,13 @@ export const APP_ONLY_PREFIXES = [
   "/onboarding",
   "/account",
   "/workspace",
+  // Find and the Academy came off subdomains of their own and still wear the
+  // public chrome (`PublicPage`), which is exactly why they are named here:
+  // neither is a public page. Both are signed-in routes, so the directory and
+  // the training material stay out of the sitemap and out of the index, and a
+  // crawler is told not to spend its budget on them.
+  "/find",
+  "/academy",
 ];
 
 /** The route table entry for a path, if it is one of the public pages. */

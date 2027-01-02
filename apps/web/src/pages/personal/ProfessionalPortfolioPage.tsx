@@ -1,6 +1,7 @@
 import { Briefcase } from "lucide-react";
 
 import { DashboardHeader, DashboardShell } from "@/components/dashboard/DashboardShell";
+import { ProfessionalFindListingControl } from "@/features/personal/components/ProfessionalFindListingControl";
 import { ProfessionalPortfolioCard } from "@/features/personal/components/ProfessionalPortfolioCard";
 
 interface ProfessionalPortfolioPageProps {
@@ -23,6 +24,9 @@ export default function ProfessionalPortfolioPage({ workspaceId, userName }: Pro
         description="Present your expertise, availability and project work to potential clients. Publish when you are ready to be discovered in the professional registry."
         meta={`Signed in as ${userName || "Professional"}`}
       />
+      {/* Whether Find shows the profile is a page-level decision, so it sits above
+          the editor rather than inside it. */}
+      <ProfessionalFindListingControl workspaceId={workspaceId} />
       <ProfessionalPortfolioCard workspaceId={workspaceId} userName={userName} />
     </DashboardShell>
   );

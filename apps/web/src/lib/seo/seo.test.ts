@@ -61,15 +61,27 @@ describe("public route table", () => {
     }
     expect(findPublicRoute("/about")).toBeUndefined();
     expect(findPublicRoute("/workspace")).toBeUndefined();
+    // The two former subdomains are signed-in surfaces now, so the app marks
+    // them `noindex` and the sitemap must not carry them either.
+    expect(findPublicRoute("/find")).toBeUndefined();
+    expect(findPublicRoute("/academy")).toBeUndefined();
   });
 
   it("recognises the signed-in surfaces, and only them", () => {
     expect(isAppOnlyPath("/login")).toBe(true);
     expect(isAppOnlyPath("/workspace/projects")).toBe(true);
     expect(isAppOnlyPath("/auth/callback")).toBe(true);
+    // Find and the Academy wear the public chrome but are not public pages:
+    // they sit behind the session, so their paths are app-only.
+    expect(isAppOnlyPath("/find")).toBe(true);
+    expect(isAppOnlyPath("/academy")).toBe(true);
     expect(isAppOnlyPath("/about")).toBe(false);
     expect(isAppOnlyPath("/journal")).toBe(false);
     expect(isAppOnlyPath("/workspaces")).toBe(false);
+    // A prefix matches a segment, not a word: a page that merely starts with
+    // the same letters is not a signed-in surface.
+    expect(isAppOnlyPath("/findings")).toBe(false);
+    expect(isAppOnlyPath("/academies")).toBe(false);
   });
 });
 
@@ -265,6 +277,19 @@ describe("robots", () => {
     expect(robots).toContain("Allow: /");
     expect(robots).toContain("Disallow: /workspace");
     expect(robots).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+  });
+
+  it("disallows the two former subdomains, which are signed-in pages now", () => {
+    const robots = buildRobotsTxt(ORIGIN, APP_ONLY_PREFIXES, PUBLIC_ROUTES);
+    const lines = robots.split("\n");
+
+    // Find and the Academy answer on the portal's origin and sit behind the
+    // session, so the crawl is kept off them and the sitemap never lists them.
+    for (const path of ["/find", "/academy"]) {
+      expect(APP_ONLY_PREFIXES).toContain(path);
+      expect(lines).toContain(`Disallow: ${path}`);
+      expect(PUBLIC_ROUTES.some((route) => route.path.startsWith(path))).toBe(false);
+    }
   });
 
   it("allows every public route explicitly, ahead of the disallow list", () => {
