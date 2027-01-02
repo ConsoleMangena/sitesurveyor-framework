@@ -144,6 +144,9 @@ jobs:
     timeout-minutes: 10
     strategy:
       fail-fast: false
+      # Both accounts live on the same FTP server. Running the legs one at a time
+      # keeps two sessions from racing for the same host's connection limit.
+      max-parallel: 1
       matrix:
         include:
           - prefix: FIND
@@ -169,15 +172,29 @@ jobs:
           done
           sudo apt-get update -qq
           sudo apt-get install -y -qq lftp
-          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<LFTP
+          cat > "$RUNNER_TEMP/publish.lftp" <<LFTP
           set ftp:ssl-force true
           set ftp:ssl-protect-data true
           set ssl:verify-certificate yes
-          set net:max-retries 3
-          set net:timeout 20
+          set net:timeout 30
+          set net:max-retries 6
+          set net:reconnect-interval-base 5
+          set net:reconnect-interval-multiplier 1.5
+          set ftp:passive-mode true
           mirror -R --delete --verbose "sites/${SITE}/" /
           bye
           LFTP
+          # A single dropped control connection should not fail a deploy; three
+          # spaced attempts is enough to ride out a busy shared host.
+          ok=0
+          for attempt in 1 2 3; do
+            if lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -f "$RUNNER_TEMP/publish.lftp"; then
+              ok=1; break
+            fi
+            echo "::warning::publish attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          [ "$ok" = 1 ] || { echo "::error::publish failed after 3 attempts"; exit 1; }
 
       # Each site ships its own `.htaccess`, so this proves the mirror carried it:
       # an HTTPS-only origin and HSTS are the two things the file adds.
