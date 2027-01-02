@@ -190,10 +190,14 @@ jobs:
           # state of the directory, so the first look after a mirror is not
           # trustworthy: give it a few seconds before calling the deploy wrong.
           for attempt in 1 2 3 4 5; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "https://$HOST/")
-            ctype=$(curl -s -o /dev/null -w '%{content_type}' "https://$HOST/")
-            hsts=$(curl -sSI "https://$HOST/" | grep -ic 'strict-transport-security' || true)
-            redirect=$(curl -s -o /dev/null -w '%{http_code}' "http://$HOST/")
+            # A unique query string and `no-cache` keep this probe out of the
+            # server's cache: a cached response from before the mirror lands has
+            # no HSTS header, whatever `.htaccess` now says.
+            probe="?probe=$attempt$(date +%s)"
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "https://$HOST/$probe")
+            ctype=$(curl -s -o /dev/null -w '%{content_type}' -H 'Cache-Control: no-cache' "https://$HOST/$probe")
+            hsts=$(curl -sSI -H 'Cache-Control: no-cache' "https://$HOST/$probe" | grep -ic 'strict-transport-security' || true)
+            redirect=$(curl -s -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "http://$HOST/$probe")
             echo "attempt $attempt: https=$code $ctype hsts=$hsts http=$redirect"
             if [ "$code" = "200" ] && [ "$hsts" -ge 1 ] && [ "$redirect" = "301" ]; then
               break
