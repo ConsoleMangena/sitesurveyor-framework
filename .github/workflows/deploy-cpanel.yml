@@ -210,7 +210,13 @@ jobs:
           # An FTP write lands while the HTTP layer can still answer the previous
           # state of the directory, so the first look after a mirror is not
           # trustworthy: give it a few seconds before calling the deploy wrong.
-          for attempt in 1 2 3 4 5; do
+          # Two minutes, not twenty-five seconds: the document root behind a
+          # shared host has been seen to answer from the previous state of the
+          # directory for around two minutes after the mirror lands, then settle.
+          # A probe window shorter than that lag reports a working deploy as
+          # broken, so the loop waits long enough for the host to catch up and
+          # still fails when the site is genuinely wrong.
+          for attempt in $(seq 1 12); do
             # A unique query string and `no-cache` keep this probe out of the
             # server's cache: a cached response from before the mirror lands has
             # no HSTS header, whatever `.htaccess` now says.
@@ -223,7 +229,7 @@ jobs:
             if [ "$code" = "200" ] && [ "$hsts" -ge 1 ] && [ "$redirect" = "301" ]; then
               break
             fi
-            sleep 5
+            sleep 10
           done
           [ "$code" = "200" ] || { echo "::error::$HOST answered $code, not 200"; exit 1; }
           case "$ctype" in
