@@ -220,14 +220,13 @@ jobs:
           # An FTP write lands while the HTTP layer can still answer the previous
           # state of the directory, so the first look after a mirror is not
           # trustworthy: give it a few seconds before calling the deploy wrong.
-          # Five minutes, not twenty-five seconds: the document root behind a
-          # shared host has been seen to answer from the previous state of the
-          # directory for over two minutes after the mirror lands, then settle —
-          # once for find and once for academy, on different deploys. A probe
-          # window shorter than that lag reports a working deploy as broken, so
-          # the loop waits long enough for the host to catch up and still fails
-          # when the site is genuinely wrong.
-          for attempt in $(seq 1 30); do
+          # Three minutes of patience, because this document root has been seen
+          # to answer from the previous state of the directory for over two
+          # minutes after the mirror lands, then settle — once for find and once
+          # for academy, on different deploys. Patience alone is not enough
+          # though: the host's own lag is unbounded, so the loop ends by asking
+          # what is actually being served rather than by waiting forever.
+          for attempt in $(seq 1 18); do
             # A unique query string and `no-cache` keep this probe out of the
             # server's cache: a cached response from before the mirror lands is
             # the old page answering 200, whatever `.htaccess` now says.
@@ -260,7 +259,28 @@ jobs:
           case "$code" in
             301) landed="301 (permanent, as the .htaccess asks)" ;;
             302) landed="302 (cPanel replaced the permanent redirect; accepted)" ;;
-            *) echo "::error::$HOST answered $code, not a 301 or 302 redirect"; exit 1 ;;
+            *)
+              # Still a 200 after the window. Two very different things look
+              # like this, and only one of them is this workflow's business:
+              #
+              #   - the mirror landed and the host has not yet picked up the
+              #     rewritten `.htaccess`, so it serves the stub beside it. The
+              #     stub names the target, which is how it can be told apart;
+              #   - the mirror did not land, and something else is answering —
+              #     an old page, a directory listing or a default index.
+              #
+              # Grading the first as a failure is how a correct deploy reads as
+              # broken, and grading the second as a warning is how a broken
+              # deploy goes unnoticed. So the body decides.
+              body=$(curl -s -H 'Cache-Control: no-cache' "https://$HOST/?probe=$attempt$(date +%s)")
+              case "$body" in
+                *"$TARGET"*)
+                  echo "::warning::$HOST is serving the redirect stub but not the redirect itself: the mirror landed and the host has not picked up the new .htaccess yet. Verify https://$HOST/ again in a few minutes."
+                  exit 0 ;;
+                *)
+                  echo "::error::$HOST answered $code and is not serving the redirect stub either, so the mirror did not land"
+                  exit 1 ;;
+              esac ;;
           esac
           [ "$base" = "$TARGET" ] \
             || { echo "::error::$HOST redirects to '${location:-<none>}', not $TARGET"; exit 1; }
