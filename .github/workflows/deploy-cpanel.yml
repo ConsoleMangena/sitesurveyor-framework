@@ -220,13 +220,14 @@ jobs:
           # An FTP write lands while the HTTP layer can still answer the previous
           # state of the directory, so the first look after a mirror is not
           # trustworthy: give it a few seconds before calling the deploy wrong.
-          # Two minutes, not twenty-five seconds: the document root behind a
+          # Five minutes, not twenty-five seconds: the document root behind a
           # shared host has been seen to answer from the previous state of the
-          # directory for around two minutes after the mirror lands, then settle.
-          # A probe window shorter than that lag reports a working deploy as
-          # broken, so the loop waits long enough for the host to catch up and
-          # still fails when the site is genuinely wrong.
-          for attempt in $(seq 1 12); do
+          # directory for over two minutes after the mirror lands, then settle —
+          # once for find and once for academy, on different deploys. A probe
+          # window shorter than that lag reports a working deploy as broken, so
+          # the loop waits long enough for the host to catch up and still fails
+          # when the site is genuinely wrong.
+          for attempt in $(seq 1 30); do
             # A unique query string and `no-cache` keep this probe out of the
             # server's cache: a cached response from before the mirror lands is
             # the old page answering 200, whatever `.htaccess` now says.
